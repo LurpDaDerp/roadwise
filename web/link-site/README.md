@@ -21,7 +21,8 @@ unlinked folder would quietly create a new project named after it.
   two association files.
 - `_pages/*.html` are page bodies with a comment header (`title`, `description`, and `hero: true`
   or `heading` / `intro`); each becomes `<name>/index.html` in the shared layout (sky header, footer).
-  `{{stores}}` becomes the store buttons, or "Coming soon" until there is a store id.
+  `{{stores}}` becomes the App Store QR code and link (and a Google Play button once it is live),
+  or "Coming soon" until there is a store id.
 - `/privacy` and `/terms` come from the local legal drafts in `legal/` (git-ignored), through the
   app's own Markdown parser, so the site says what the app says. Run `npm run legal:sync` and
   `npm run site:deploy` together after any legal change.
@@ -38,7 +39,7 @@ unlinked folder would quietly create a new project named after it.
 | Key | What it turns on |
 |---|---|
 | `appleTeamId` | The 10-character Apple Developer team ID: writes `/.well-known/apple-app-site-association`, so iOS opens `/w/*` links in RoadWise |
-| `appStoreId` | The numeric App Store id: the App Store button and the share page's "Get RoadWise" |
+| `appStoreId` | The numeric App Store id: the App Store QR code and link, and the share page's "Get RoadWise". `app-store-qr.svg` encodes the listing URL, so regenerate it if the id ever changes |
 | `playStoreLive` | `true` once the Google Play listing is public: the Google Play button |
 | `androidCertSha256` | The Play app signing key's and the upload key's SHA-256 (`AB:CD:...`, 32 pairs): writes `/.well-known/assetlinks.json`, so Android opens `/w/*` links in RoadWise |
 

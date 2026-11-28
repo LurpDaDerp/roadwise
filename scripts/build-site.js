@@ -20,7 +20,9 @@
  *
  * `web/link-site/site.json` (committed; nothing in it is secret):
  *   appleTeamId        the 10-character Apple Developer team ID: writes the apple-app-site-association
- *   appStoreId         the app's numeric App Store id: the App Store button and the share page's link
+ *   appStoreId         the app's numeric App Store id: the App Store QR code and link, and the share
+ *                      page's link (`app-store-qr.svg` encodes the listing URL: regenerate it if the
+ *                      id changes)
  *   playStoreLive      true once the Google Play listing is public: the Google Play button
  *   androidCertSha256  the Play app signing and upload key SHA-256 fingerprints: writes assetlinks.json
  * Until there is a store id, the landing page says RoadWise is coming soon.
@@ -44,6 +46,7 @@ const ORIGIN = 'https://getroadwise.app';
 const VERCEL_PROJECT = 'getroadwise';
 const BUNDLE_ID = 'com.lurp.safedrive';
 const PLAY_URL = `https://play.google.com/store/apps/details?id=${BUNDLE_ID}`;
+const appStoreUrl = (id) => `https://apps.apple.com/us/app/roadwise-safe-driving/id${id}`;
 
 const TEAM_RE = /^[A-Z0-9]{10}$/;
 const SHA256_RE = /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/;
@@ -100,10 +103,16 @@ function readPage(file) {
 
 function storesHtml(config) {
   const buttons = [];
-  if (config.appStoreId) buttons.push(`<a class="button" href="https://apps.apple.com/app/id${config.appStoreId}">Download on the App Store</a>`);
+  if (config.appStoreId) {
+    const url = appStoreUrl(config.appStoreId);
+    buttons.push(`<div class="app-qr">
+          <a href="${url}" tabindex="-1" aria-hidden="true"><img src="/app-store-qr.svg" alt="" width="132" height="132"></a>
+          <a class="app-qr-link" href="${url}">Download on the App Store</a>
+        </div>`);
+  }
   if (config.playStoreLive) buttons.push(`<a class="button${buttons.length ? ' ghost' : ''}" href="${PLAY_URL}">Get it on Google Play</a>`);
   if (buttons.length === 0) return '<p class="soon">Coming soon to iPhone and Android. Free.</p>';
-  return `${buttons.join('\n        ')}\n        <p class="soon">Free.</p>`;
+  return buttons.join('\n        ');
 }
 
 const NAV = `<nav aria-label="Site">
@@ -253,7 +262,7 @@ function buildLegal() {
 function buildShareLinks(config) {
   // The share page: "Get RoadWise" goes to the App Store listing once there is one, else home.
   const page = path.join(OUT, 'w', 'index.html');
-  const appStore = config.appStoreId ? `https://apps.apple.com/app/id${config.appStoreId}` : `${ORIGIN}/`;
+  const appStore = config.appStoreId ? appStoreUrl(config.appStoreId) : `${ORIGIN}/`;
   fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('https://apps.apple.com/app/idAPP_STORE_ID', appStore), 'utf8');
   // Android: Google Play once the listing is public, home until then (open.js reads it from here).
   const openJs = path.join(OUT, 'w', 'open.js');
