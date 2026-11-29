@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { layerPath } from '@/features/drives/meritReveal';
-import { CARD_GIF, cardGif, cardSheenSpec, decodePng, displayP3ToSrgb, encodeSheenGif, gifTier, layStill, nearestFinder, shineTake, type SheenSpec } from '@/lib/gif';
+import { CARD_GIF, cardGif, cardSheenSpec, decodePng, displayP3ToSrgb, encodeSheenGif, gifTier, nearestFinder, shineTake, type SheenSpec } from '@/lib/gif';
 
 import { syntheticCard } from '../__fixtures__/card';
 import { composite, makePng, readGif } from '../__fixtures__/codec';
@@ -167,15 +167,6 @@ describe('encodeSheenGif', () => {
     expect(await lit(0.4)).toBeGreaterThan(await lit(0));
   });
 
-  test('light laid in once (layStill) lightens the image where it reaches, nowhere else', () => {
-    const img = { ...quarters, data: quarters.data.slice() };
-    layStill(img, { layers: [layers[0]!], color: [255, 255, 255], frame: [{ centres: [20], strength: 0.5 }] });
-    const mid = ((H / 2) * W + 20) * 4;
-    expect(img.data[mid]!).toBeGreaterThan(quarters.data[mid]!);
-    const far = ((H - 1) * W + (W - 1)) * 4;
-    expect([...img.data.subarray(far, far + 4)]).toEqual([...quarters.data.subarray(far, far + 4)]);
-  });
-
   test('a pixel that takes none of the shine never changes', async () => {
     const take = new Uint8Array(W * H).fill(255);
     for (let y = 0; y < H; y++) for (let x = 15; x < 25; x++) take[y * W + x] = 0;
@@ -197,22 +188,20 @@ describe('the share card GIF', () => {
     expect([1, 2, 3, 4, 5, null].map((t) => gifTier(t as never))).toEqual([false, false, false, true, true, false]);
   });
 
-  test('one cycle of the loop: even frames, the streaks moving on by one step each, the last leading into the first', () => {
+  test('one cycle of the loop: even frames, the band moving on by one step each, the last leading into the first', () => {
     const [w, h] = [CARD_GIF.width, CARD_GIF.height];
     const s5 = cardSheenSpec(5, w, h);
     const f = s5.frames;
     expect(f).toHaveLength(CARD_GIF.frames);
     expect(f.every((x) => x.delay === CARD_GIF.frameMs)).toBe(true);
     expect(CARD_GIF.frames * CARD_GIF.frameMs).toBeLessThanOrEqual(2600);
-    // Only the streaks move; the glare is laid in once, resting.
+    // One band, at the share card's core.
     expect(s5.layers).toHaveLength(1);
-    expect(s5.still.layers).toHaveLength(1);
-    expect(s5.still.frame[0]!.strength).toBe(0.12);
-    expect(f[0]!.layers[0]!.strength).toBe(0.32);
-    expect(cardSheenSpec(4, w, h).frames[0]!.layers[0]!.strength).toBe(0.26);
+    expect(f[0]!.layers[0]!.strength).toBe(0.36);
+    expect(cardSheenSpec(4, w, h).frames[0]!.layers[0]!.strength).toBe(0.3);
     // Copy k of frame j sits at from + (p + j / n + k) × gap: one even step a frame, so a step past
     // the last frame lands every copy where a copy of the first frame sits (or wholly off the card).
-    const { from, gap } = layerPath('streaks', w, h);
+    const { from, gap } = layerPath('band', w, h);
     const stepX = gap / CARD_GIF.frames;
     const lead = (k: number) => Math.min(...f[k]!.layers[0]!.centres);
     for (let k = 1; k < f.length; k++) {
@@ -237,8 +226,8 @@ describe('the share card GIF', () => {
     const [w, h] = [CARD_GIF.width, CARD_GIF.height];
     const bytes = await cardGif(makePng(w, h, syntheticCard(tier, w, h)), tier, { pause });
     expect(String.fromCharCode(...bytes.subarray(0, 6))).toBe('GIF89a');
-    // Well under the cap: about 0.6 MB.
-    expect(bytes.length).toBeLessThan(800 * 1024);
+    // Well under the cap: about 0.4 MB.
+    expect(bytes.length).toBeLessThan(600 * 1024);
     const gif = readGif(bytes);
     expect(gif.loops).toBe(0);
     expect(gif.frames).toHaveLength(CARD_GIF.frames);
@@ -258,9 +247,9 @@ describe('the share card GIF', () => {
     const bands = Math.ceil(h / 60);
     let pauses = 0;
     await cardGif(png, 5, { pause: async () => void pauses++ });
-    // After the decode, the bands of the shine mask, the glare laid in, the palette's samples and
-    // its 4 sampled frames, the quantizer, the bands of colour lookups, then the frames.
-    expect(pauses).toBe(1 + bands + 1 + 1 + 4 + 1 + bands + CARD_GIF.frames);
+    // After the decode, the bands of the shine mask, the palette's samples and its 4 sampled
+    // frames, the quantizer, the bands of colour lookups, then the frames.
+    expect(pauses).toBe(1 + bands + 1 + 4 + 1 + bands + CARD_GIF.frames);
     // Cancelled while the mask is still being worked out: nothing after it runs.
     let n = 0;
     await expect(cardGif(png, 5, { pause: async () => void n++, cancelled: () => n >= 3 })).rejects.toThrow('cancelled');

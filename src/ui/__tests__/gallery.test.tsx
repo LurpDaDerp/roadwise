@@ -45,14 +45,14 @@ test('the gallery shows the five merit cards, each shining from tier 3, and Paus
   const H = { includeHiddenElements: true } as const;
   for (const tier of [1, 2, 3, 4, 5]) expect(screen.getByTestId(`gallery-merit-card-${tier}`)).toBeOnTheScreen();
   expect(screen.queryByTestId('gallery-merit-shine-2', H)).toBeNull();
-  expect(screen.getAllByTestId('gallery-merit-shine-3-streaks', H).length).toBeGreaterThan(0);
-  expect(screen.getAllByTestId('gallery-merit-shine-5-glare', H).length).toBeGreaterThan(0);
+  expect(screen.getAllByTestId('gallery-merit-shine-3-band', H).length).toBeGreaterThan(0);
+  expect(screen.getAllByTestId('gallery-merit-shine-5-band', H).length).toBeGreaterThan(0);
   await fireEvent.press(screen.getByTestId('gallery-merit-pause'));
   await act(async () => {
     jest.advanceTimersByTime(3000);
   });
   expect(screen.getByTestId('gallery-merit-pause')).toHaveTextContent('Play');
-  expect(screen.getAllByTestId('gallery-merit-shine-4-streaks', H).length).toBeGreaterThan(0);
+  expect(screen.getAllByTestId('gallery-merit-shine-4-band', H).length).toBeGreaterThan(0);
 });
 
 test('the gallery previews any hour with any weather: the page sky, its weather layer and a scene card', async () => {

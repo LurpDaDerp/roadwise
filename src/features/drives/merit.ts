@@ -29,14 +29,14 @@ const CARD_STOP_MIX = [
 
 /**
  * How vivid each tier's card is: the HSL saturation (and, for gold, hue and lightness) each stop
- * is set to after the mix. Tier 1 a near-neutral slate, tier 2 a muted green, tier 3 a bright clear
+ * is set to after the mix. Tier 1 a near-neutral slate, tier 2 a muted green, tier 3 a vivid clear
  * blue, tier 4 a richer violet, tier 5 a metallic gold that warms toward its deep corner. Null
  * keeps the mix's own tone.
  */
 const CARD_TONE: Readonly<Record<MeritTier, { s: readonly [number, number]; h?: readonly [number, number]; l?: readonly [number, number] } | null>> = {
   1: { s: [0.06, 0.06] },
   2: { s: [0.32, 0.32] },
-  3: { s: [0.55, 0.55], l: [0.32, 0.18] },
+  3: { s: [0.58, 0.58], h: [213, 216], l: [0.36, 0.2] },
   4: { s: [0.6, 0.58], l: [0.34, 0.18] },
   5: { s: [0.94, 0.9], h: [44, 36], l: [0.22, 0.115] },
 };

@@ -268,28 +268,6 @@ function paletteFrames(frames: readonly SheenFrame[]): SheenFrame[] {
   return [...out];
 }
 
-/**
- * Lays light that doesn't move into `img` itself (its RGB, where opaque): `layers` at `frame`'s
- * places and strengths, in `color`, each pixel taking its share by `take`. Done once, before
- * encoding, it costs nothing per frame.
- */
-export function layStill(img: RgbaImage, still: { layers: readonly LayerSpec[]; color: Rgb; frame: SheenFrame['layers']; take?: Uint8Array }): void {
-  const { width, height, data } = img;
-  const n = width * height;
-  const opaque = new Uint8Array(n);
-  for (let i = 0; i < n; i++) opaque[i] = data[i * 4 + 3]! >= OPAQUE_MIN ? 1 : 0;
-  const spec: SheenSpec = { layers: still.layers, color: still.color, frames: [], take: still.take };
-  const luts = still.layers.map((l) => profileTable(l.locations, l.profile));
-  const [lr, lg, lb] = still.color;
-  light(spec, luts, { layers: still.frame, delay: 0 }, width, height, opaque, new Float32Array(width), (i, level) => {
-    const a = level / LEVELS;
-    const o = i * 4;
-    data[o] = (data[o]! + (lr - data[o]!) * a + 0.5) | 0;
-    data[o + 1] = (data[o + 1]! + (lg - data[o + 1]!) * a + 0.5) | 0;
-    data[o + 2] = (data[o + 2]! + (lb - data[o + 2]!) * a + 0.5) | 0;
-  });
-}
-
 /** Encodes `img` with `spec`'s light moving over it as a looping GIF. */
 export async function encodeSheenGif(img: RgbaImage, spec: SheenSpec, opts: SheenOptions = {}): Promise<Uint8Array> {
   const { width, height, data } = img;

@@ -6,12 +6,11 @@
  * confetti, the strongest thump and the brightest, quickest shine. The landing itself is short
  * (within `tokens.motion.reward.max`); only the shine keeps moving after it.
  *
- * The shine is two layers of light, as on a foil card: a broad soft glare, and over it a cluster
- * of parallel streaks (a bright one with thinner ones beside it and a faint haze around them),
- * each leaning a little differently, moving left to right at slightly different speeds and
- * repeating seamlessly, so it reads as light across a shiny card rather than one band. Its
- * geometry is exported (`SHINE_LAYERS`, `layerCentres`, `shineAlphaAt`) so a frame-by-frame export
- * of the card draws the same light in pixels. Pure: no React.
+ * The shine is one wide band of light, as on a polished metal card: a bright soft core in a broad
+ * glow that fades into the card at both edges, leaning from upper right to lower left and gliding
+ * left to right, each pass leading into the next without a seam. Its geometry is exported
+ * (`SHINE_LAYERS`, `layerCentres`, `shineAlphaAt`) so a frame-by-frame export of the card draws
+ * the same light in pixels. Pure: no React.
  */
 import type { MeritTier } from '@scoring';
 
@@ -27,8 +26,8 @@ const R = tokens.motion.reward;
 /** Where a shine is drawn: the share card, or the recap's hero on the dark or the light scheme. */
 export type ShineGround = 'card' | 'dark' | 'light';
 
-/** The shine's two layers, drawn in this order: the glare under the streaks. */
-export const SHINE_LAYER_NAMES = ['glare', 'streaks'] as const;
+/** The shine's layers, drawn in this order: one, the band. */
+export const SHINE_LAYER_NAMES = ['band'] as const;
 export type ShineLayerName = (typeof SHINE_LAYER_NAMES)[number];
 
 /** A tier's strength per layer: the share of the shine's colour at the layer's brightest point. */
@@ -72,8 +71,9 @@ export type MeritRevealParams = {
   shine: {
     mode: 'none' | 'still' | 'loop';
     /**
-     * One cycle of the loop, ms: in it the streaks move on by one spacing and the glare crosses
-     * once, so every cycle looks the same and joins the next without a seam. 0 when it doesn't loop.
+     * One cycle of the loop, ms: the bands moving on by one spacing (each band takes about 1.6
+     * cycles to cross from wholly off one side to wholly off the other), so every cycle looks the
+     * same and joins the next without a seam. 0 when it doesn't loop.
      */
     periodMs: number;
     core: Readonly<Record<ShineGround, LayerCore>>;
@@ -90,9 +90,9 @@ export type MeritRevealParams = {
 };
 
 const NO_CORE: Readonly<Record<ShineGround, LayerCore>> = {
-  card: { glare: 0, streaks: 0 },
-  dark: { glare: 0, streaks: 0 },
-  light: { glare: 0, streaks: 0 },
+  card: { band: 0 },
+  dark: { band: 0 },
+  light: { band: 0 },
 };
 
 const glow = (c: string, alpha: number, blur: number, spread: number, breathe = false) => ({ color: withAlpha(c, alpha), blur, spread, breathe });
@@ -125,11 +125,11 @@ export const MERIT_REVEAL: Readonly<Record<MeritTier, MeritRevealParams>> = {
     enter: { y: 10, scale: 0.97, spring: 'gentle' },
     thump: null,
     haptics: [{ feel: 'medium', at: 0 }],
-    glow: glow(MERIT_BASE[3], 0.45, 22, 2),
+    glow: glow(MERIT_BASE[3], 0.5, 22, 2),
     shine: {
       mode: 'still',
       periodMs: 0,
-      core: { card: { glare: 0.08, streaks: 0.16 }, dark: { glare: 0.07, streaks: 0.14 }, light: { glare: 0.24, streaks: 0.4 } },
+      core: { card: { band: 0.16 }, dark: { band: 0.14 }, light: { band: 0.4 } },
       rest: 1,
       ridge: null,
     },
@@ -144,8 +144,8 @@ export const MERIT_REVEAL: Readonly<Record<MeritTier, MeritRevealParams>> = {
     glow: glow(MERIT_BASE[4], 0.38, 22, 2),
     shine: {
       mode: 'loop',
-      periodMs: 4600,
-      core: { card: { glare: 0.1, streaks: 0.26 }, dark: { glare: 0.08, streaks: 0.2 }, light: { glare: 0.26, streaks: 0.48 } },
+      periodMs: 5000,
+      core: { card: { band: 0.3 }, dark: { band: 0.22 }, light: { band: 0.5 } },
       rest: 0.5,
       ridge: { color: '#6A30CF', alpha: 0.3 },
     },
@@ -173,8 +173,8 @@ export const MERIT_REVEAL: Readonly<Record<MeritTier, MeritRevealParams>> = {
     glow: glow(MERIT_BASE[5], 0.42, 26, 3, true),
     shine: {
       mode: 'loop',
-      periodMs: 3800,
-      core: { card: { glare: 0.12, streaks: 0.32 }, dark: { glare: 0.1, streaks: 0.24 }, light: { glare: 0.3, streaks: 0.54 } },
+      periodMs: 4200,
+      core: { card: { band: 0.36 }, dark: { band: 0.26 }, light: { band: 0.56 } },
       rest: 0.5,
       ridge: { color: '#C29100', alpha: 0.2 },
     },
@@ -278,28 +278,23 @@ export function profileFromLines(lines: readonly Line[]): { locations: number[];
   return { locations, profile: raw.map((v) => Math.round((v / top) * 1000) / 1000) };
 }
 
-const STREAKS = profileFromLines([
-  // A faint haze the width of the strip, so the light spreads rather than stops at a hard band.
-  { at: 0.5, half: 0.5, peak: 0.16, shape: 'soft' },
-  // The bright streak, with thinner ones beside it.
-  { at: 0.42, half: 0.09, peak: 1, shape: 'line' },
-  { at: 0.27, half: 0.03, peak: 0.34, shape: 'line' },
-  { at: 0.58, half: 0.035, peak: 0.62, shape: 'line' },
-  { at: 0.68, half: 0.026, peak: 0.42, shape: 'line' },
+const BAND = profileFromLines([
+  // A broad glow the strip's whole width, so the light fades into the card rather than stopping…
+  { at: 0.5, half: 0.5, peak: 0.42, shape: 'soft' },
+  // …around a brighter soft core.
+  { at: 0.5, half: 0.2, peak: 1, shape: 'soft' },
 ]);
-const GLARE = profileFromLines([{ at: 0.5, half: 0.5, peak: 1, shape: 'soft' }]);
 
 /**
- * The two layers. The streaks lean like the reference card (40°) and follow each other at 62 % of
- * their travel, so a new cluster enters as the last leaves; the glare is a single wide soft sheet at
- * a shallower lean, crossing once a cycle a little faster, so the two drift past each other.
+ * The band: as wide as the card, leaning like the reference card (40°). Bands follow each other at
+ * 62 % of their travel: the next starts in at one corner as the last fades out at the other, so the
+ * card is never long without light and one band crosses it at a time.
  */
 export const SHINE_LAYERS: Readonly<Record<ShineLayerName, ShineLayer>> = {
-  glare: { angle: 22, width: 1.1, ...GLARE, spacing: 1 },
-  streaks: { angle: 40, width: 0.62, ...STREAKS, spacing: 0.62 },
+  band: { angle: 40, width: 1, ...BAND, spacing: 0.62 },
 };
 
-/** The ridge's softer profile, on its own five stops, at the streaks' lean. */
+/** The ridge's softer profile, on its own five stops, at the band's lean. */
 export const RIDGE_LOCATIONS = [0, 0.3, 0.5, 0.7, 1] as const;
 export const RIDGE_PROFILE = [0, 0.55, 1, 0.55, 0] as const;
 /** The ridge is this wide, a fraction of the card's width… */
@@ -309,12 +304,12 @@ export const RIDGE_PARK = 0.04;
 
 /**
  * Where each layer rests (and where a loop starts): its centre line at the card's mid-height sits
- * this far across. On the share card the streaks rest in the clear diagonal between the wordmark
- * and the facts (upper left) and the glare to the right; on the hero the streaks a third across.
+ * this far across. On the share card the band rests across the upper-left corner, clear of the
+ * facts (as on a metal card lit from the top left), on the hero a third across.
  */
 export const SHINE_PARK: Readonly<Record<'card' | 'hero', Readonly<Record<ShineLayerName, number>>>> = {
-  card: { glare: 0.78, streaks: 0.1 },
-  hero: { glare: 0.85, streaks: 0.3 },
+  card: { band: -0.1 },
+  hero: { band: 0.3 },
 };
 
 /** The shine's colour: white on a dark ground (warm white for gold), a light tint of the tier on paper. */
@@ -405,9 +400,33 @@ export function layerAlphaAt(name: ShineLayerName, x: number, y: number, { width
   return a;
 }
 
-/** Both layers' strength at their peaks together: the most the shine ever lays over one point. */
+/** Every layer's strength at its peak together: the most the shine ever lays over one point. */
 export function shinePeak(core: LayerCore): number {
-  return 1 - (1 - core.glare) * (1 - core.streaks);
+  return 1 - SHINE_LAYER_NAMES.reduce((left, name) => left * (1 - core[name]), 1);
+}
+
+/** A horizontal slice of a card, `top` to `top + height` pt, drawn at `opacity`. */
+export type FadeSlice = { top: number; height: number; opacity: number };
+
+/** Slices this tall where the fade changes; a run at one strength is one slice. */
+export const FADE_STEP = 4;
+
+/**
+ * A fade down a card `height` pt tall (`alphaAt(y)`, 0..1) as slices to draw the shine through:
+ * `FADE_STEP` pt tall, each at the fade's strength at its middle (to 0.01), slices of one strength
+ * joined, and none where the fade is 0. Drawing the shine once per slice at its opacity fades it
+ * exactly as the card's background fades over the map.
+ */
+export function fadeSlices(height: number, alphaAt: (y: number) => number): FadeSlice[] {
+  const out: FadeSlice[] = [];
+  for (let top = 0; top < height; top += FADE_STEP) {
+    const h = Math.min(FADE_STEP, height - top);
+    const opacity = Math.round(Math.min(1, Math.max(0, alphaAt(top + h / 2))) * 100) / 100;
+    const last = out[out.length - 1];
+    if (last && last.opacity === opacity && last.top + last.height === top) last.height += h;
+    else out.push({ top, height: h, opacity });
+  }
+  return out.filter((s) => s.opacity > 0);
 }
 
 /** The glow as a `boxShadow`. */
@@ -447,7 +466,7 @@ export function cardShineGroundAt(tier: MeritTier, x: number, y: number): string
       centreX: RIDGE_PARK * W,
       bandWidth: RIDGE_BAND * W,
       core: p.shine.ridge.alpha,
-      angle: SHINE_LAYERS.streaks.angle,
+      angle: SHINE_LAYERS.band.angle,
       locations: RIDGE_LOCATIONS,
       profile: RIDGE_PROFILE,
     });

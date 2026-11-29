@@ -622,9 +622,8 @@ describe('the merit reveal as the recap opens', () => {
     expect(screen.queryByTestId('merit-burst', H)).toBeNull();
     await advance(R.max);
     expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
-    // The glare and the streaks (two clusters, one entering as the other leaves) over the hero.
-    expect(screen.getAllByTestId('summary-shine-glare', H)).toHaveLength(1);
-    expect(screen.getAllByTestId('summary-shine-streaks', H)).toHaveLength(2);
+    // The band over the hero (two copies, one entering as the other leaves).
+    expect(screen.getAllByTestId('summary-shine-band', H)).toHaveLength(2);
     expect(screen.getByTestId('summary-glow', H)).toBeTruthy();
     // At rest the hero takes no touch (the screen scrolls freely); no more feels or bursts.
     expect(screen.getByTestId('summary-hero-tap').props.onStartShouldSetResponder()).toBe(false);
@@ -742,7 +741,7 @@ describe('the merit reveal as the recap opens', () => {
     await render(moving(<SummaryView {...top} fresh={false} />));
     await laidOut();
     expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
-    expect(screen.getAllByTestId('summary-shine-streaks', H).length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId('summary-shine-band', H).length).toBeGreaterThan(0);
     expect(screen.getByTestId('summary-glow', H)).toBeTruthy();
     await advance(R.max);
     expect(mockFeel).not.toHaveBeenCalled();
@@ -772,7 +771,7 @@ describe('the merit reveal as the recap opens', () => {
     await advance(300);
     expect(mockFeel.mock.calls).toEqual([['thump'], ['success']]);
     expect(screen.queryByTestId('merit-burst', H)).toBeNull();
-    expect(screen.getAllByTestId('summary-shine-streaks', H).length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId('summary-shine-band', H).length).toBeGreaterThan(0);
   });
 
   test('an event removed later re-scores to a higher tier: no replay, but the new tier\'s shine is there', async () => {
@@ -783,13 +782,13 @@ describe('the merit reveal as the recap opens', () => {
     expect(screen.getByTestId('summary-facts')).toHaveProp('accessibilityLabel', expect.stringMatching(/merit 4 of 5\.$/));
     await advance(R.max);
     expect(mockFeel.mock.calls).toEqual([['success']]);
-    expect(screen.getAllByTestId('summary-shine-streaks', H).length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId('summary-shine-band', H).length).toBeGreaterThan(0);
     await view.rerender(moving(<SummaryView {...base} events={[{ ...brake, removed: true }]} fresh />));
     await advance(R.max);
     expect(screen.getByTestId('summary-facts')).toHaveProp('accessibilityLabel', expect.stringMatching(/merit 5 of 5\.$/));
     expect(mockFeel).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('merit-burst', H)).toBeNull();
-    expect(screen.getAllByTestId('summary-shine-streaks', H).length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId('summary-shine-band', H).length).toBeGreaterThan(0);
   });
 
   test('leaving the screen mid-reveal skips to the still end: no feel or burst after it', async () => {

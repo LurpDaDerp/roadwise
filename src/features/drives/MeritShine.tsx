@@ -7,6 +7,7 @@ import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, wi
 import { useTheme } from '@/ui';
 
 import {
+  fadeSlices,
   layerPath,
   MERIT_REVEAL,
   parkPhase,
@@ -48,6 +49,7 @@ function Strip({
   cycles,
   opacity,
   dim = 1,
+  shiftY = 0,
   testID,
 }: {
   height: number;
@@ -60,6 +62,8 @@ function Strip({
   opacity: SharedValue<number>;
   /** A fixed share of `opacity`. */
   dim?: number;
+  /** Drawn inside a slice that starts this far down the card. */
+  shiftY?: number;
   testID: string;
 }) {
   const long = height * 3 + stripWidth;
@@ -68,7 +72,7 @@ function Strip({
     <Animated.View
       pointerEvents="none"
       testID={testID}
-      style={[{ position: 'absolute', left: -stripWidth / 2, top: (height - long) / 2, width: stripWidth, height: long }, style]}
+      style={[{ position: 'absolute', left: -stripWidth / 2, top: (height - long) / 2 - shiftY, width: stripWidth, height: long }, style]}
     >
       <LinearGradient
         colors={colors as unknown as readonly [string, string, ...string[]]}
@@ -83,8 +87,8 @@ function Strip({
 
 /**
  * A merit card's shine (tiers 3 to 5, `MERIT_REVEAL`), like light across a foil card: on the share
- * card a lighter ridge of the tier's hue (tiers 4 and 5), then a broad soft glare and a cluster of
- * thin streaks over it (`SHINE_LAYERS`), leaning from upper right to lower left. White on a dark
+ * card a lighter ridge of the tier's hue (tiers 4 and 5), then one wide soft band of light over it
+ * (`SHINE_LAYERS`), fading into the card at both edges and leaning from upper right to lower left. White on a dark
  * ground (warm white for gold), a light tint of the tier on paper. Fills its parent (which clips it
  * to its corners), under the text; decoration only, hidden from screen readers.
  * On tiers 4 and 5 in `loop` it glides left to right without end on the UI thread, every cycle
@@ -107,9 +111,14 @@ export const MeritShine = forwardRef<
     ridge?: boolean;
     /** Start hidden: a reveal will `show` it. */
     hidden?: boolean;
+    /**
+     * How strongly the shine shows `y` pt down (0..1): the share card's map fade, so over the map
+     * the shine fades out just as the card's background does. Absent: in full everywhere.
+     */
+    fade?: (y: number) => number;
     testID?: string;
   }
->(function MeritShine({ tier, ground, width, height, park, mode = 'still', running = true, ridge = false, hidden = false, testID = 'merit-shine' }, ref) {
+>(function MeritShine({ tier, ground, width, height, park, mode = 'still', running = true, ridge = false, hidden = false, fade, testID = 'merit-shine' }, ref) {
   const t = useTheme();
   const s = MERIT_REVEAL[tier].shine;
   const moving = mode === 'loop' && s.mode === 'loop' && !t.reduceMotion && running && width > 0 && height > 0;
@@ -168,22 +177,20 @@ export const MeritShine = forwardRef<
     return out;
   }, [width, height, s.core, ground, park, color]);
 
+  const slices = useMemo(() => (fade && height > 0 ? fadeSlices(height, fade) : null), [fade, height]);
+
   if (s.mode === 'none' || width <= 0 || height <= 0) return null;
-  const streaks = SHINE_LAYERS.streaks;
+  const lean = SHINE_LAYERS.band.angle;
   const ridgeX = RIDGE_PARK * width;
-  return (
-    <View
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={StyleSheet.absoluteFill}
-      testID={testID}
-    >
+  /** The ridge and the light, drawn `shiftY` pt up (inside a slice that starts there). */
+  const light = (shiftY: number) => (
+    <>
       {ridge && s.ridge ? (
         <Strip
+          shiftY={shiftY}
           height={height}
           stripWidth={RIDGE_BAND * width}
-          angle={streaks.angle}
+          angle={lean}
           colors={shineStops(s.ridge.color, s.ridge.alpha, RIDGE_PROFILE)}
           locations={RIDGE_LOCATIONS}
           centreX={() => {
@@ -199,6 +206,7 @@ export const MeritShine = forwardRef<
         ? strips.map((st) => (
             <Strip
               key={st.key}
+              shiftY={shiftY}
               height={height}
               stripWidth={st.stripWidth}
               angle={SHINE_LAYERS[st.name].angle}
@@ -212,6 +220,23 @@ export const MeritShine = forwardRef<
             />
           ))
         : null}
+    </>
+  );
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={StyleSheet.absoluteFill}
+      testID={testID}
+    >
+      {slices
+        ? slices.map((sl) => (
+            <View key={sl.top} style={{ position: 'absolute', left: 0, right: 0, top: sl.top, height: sl.height, overflow: 'hidden', opacity: sl.opacity }} testID={`${testID}-slice`}>
+              {light(sl.top)}
+            </View>
+          ))
+        : light(0)}
     </View>
   );
 });

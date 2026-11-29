@@ -29,7 +29,7 @@ export function syntheticCard(tier: MeritTier, width = 480, height = 600): Uint8
       const v = (y + 0.5) / height;
       const t = Math.min(1, Math.max(0, ((u - 0.1) * 0.8 + v) / (0.8 * 0.8 + 1)));
       const ra = ridge
-        ? shineAlphaAt(x + 0.5, y + 0.5, { height, centreX: RIDGE_PARK * width, bandWidth: RIDGE_BAND * width, core: ridge.alpha, angle: SHINE_LAYERS.streaks.angle, locations: RIDGE_LOCATIONS, profile: RIDGE_PROFILE })
+        ? shineAlphaAt(x + 0.5, y + 0.5, { height, centreX: RIDGE_PARK * width, bandWidth: RIDGE_BAND * width, core: ridge.alpha, angle: SHINE_LAYERS.band.angle, locations: RIDGE_LOCATIONS, profile: RIDGE_PROFILE })
         : 0;
       let c = [0, 1, 2].map((k) => {
         const g = a[k]! + (b[k]! - a[k]!) * t;

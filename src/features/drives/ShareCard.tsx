@@ -18,7 +18,7 @@ import { CARD_SIZE, cardSurfaces } from './meritReveal';
 import { MeritShine, type ShineMode } from './MeritShine';
 import type { Lead, Runs } from './route';
 import { RouteSketch } from './RouteSketch';
-import { mapCredit, mapOffered, ShareMapBackdrop, type Band, type Box, type MapStatus } from './ShareMap';
+import { bandAlpha, mapCredit, mapOffered, ShareMapBackdrop, type Band, type Box, type MapStatus } from './ShareMap';
 
 export type ShareCardData = {
   /** The route's runs, each drawn apart (`decodeRoute`): the whole route on a drive this phone recorded. */
@@ -54,6 +54,8 @@ export const MAP_BOX: Box = { left: 24, top: 82, right: W - 24, bottom: 202 };
  * behind the facts (their text starts near 252, over 99 % sky), and solid to the bottom.
  */
 export const MAP_BAND: Band = { topSolid: 40, topEnd: 104, bottomStart: 150, bottomSolid: 256 };
+/** With the map on, the shine fades over the map just as the card's background does. */
+const mapFade = (y: number) => bandAlpha(y, MAP_BAND);
 
 /** Text on the captured card: a fixed-size image, so its type never follows Dynamic Type (the shared PNG would clip). */
 function CardText({ children, style, testID }: { children: React.ReactNode; style?: TextStyle; testID?: string }) {
@@ -75,9 +77,9 @@ function CardText({ children, style, testID }: { children: React.ReactNode; styl
  * The Strava-style image: the "RoadWise" wordmark in white, a dark gradient of the drive's merit
  * colour (`meritCardStops`: the merit tag's hue, deepened, muted at the low tiers and richer up to
  * a metallic gold; a drive with no tier keeps the hour's sky, the same scene as the app's hero
- * cards), from tier 3 the tier's shine (`MeritShine`: a ridge on tiers 4 and 5, then a soft glare
- * and a cluster of thin streaks, resting with the streaks in the clear diagonal between the wordmark
- * and the facts, or gliding across the card without end on tiers 4 and 5), the
+ * cards), from tier 3 the tier's shine (`MeritShine`: a ridge on tiers 4 and 5, then one wide soft
+ * band of light, resting in the diagonal between the wordmark and the facts, or gliding across the
+ * card without end on tiers 4 and 5; with the map on it fades over the map as the background does), the
  * route in gold (with its dashed lead-in from where the drive began, when it has one) or, with
  * "Show map" on, the map of its area, then the drive's three facts as the recap's hero shows them
  * (`MeritFacts`): the tier's icon beside the score, then distance and time, in the tier's colour,
@@ -126,7 +128,7 @@ export const ShareCard = forwardRef<
             onStatus={map.onStatus}
           />
         ) : null}
-        {data.tier !== null ? <MeritShine tier={data.tier} ground="card" width={W} height={H} park="card" mode={shine} ridge testID="share-shine" /> : null}
+        {data.tier !== null ? <MeritShine tier={data.tier} ground="card" width={W} height={H} park="card" mode={shine} ridge fade={map ? mapFade : undefined} testID="share-shine" /> : null}
         <CardText style={{ fontStyle: 'italic', ...(tiered ? { color: WHITE } : null) }} testID="share-wordmark">
           RoadWise
         </CardText>

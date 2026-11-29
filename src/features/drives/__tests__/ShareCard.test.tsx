@@ -1,7 +1,7 @@
 import { setShareModuleForTests } from '@drive-sense';
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
 import * as rn from 'react-native';
-import { Platform, processColor } from 'react-native';
+import { Platform, processColor, StyleSheet } from 'react-native';
 import { useState } from 'react';
 
 import { setMapsKeyForTests } from '@/features/settings/maps';
@@ -450,7 +450,7 @@ describe('the card holds only time, distance and score', () => {
     expect(screen.getByTestId('share-facts-distance-label')).toBeTruthy();
   });
 
-  test('tiers 4 and 5: the ridge, the glare and the streaks under the text; tier 2 has no shine', async () => {
+  test('tiers 4 and 5: the ridge and the band under the text; tier 2 has no shine', async () => {
     await draw(sheet());
     // Every testID on screen, in render order (later draws on top).
     const order: string[] = [];
@@ -463,14 +463,15 @@ describe('the card holds only time, distance and score', () => {
     };
     walk(screen.toJSON());
     expect(order.indexOf('share-card-bg')).toBeLessThan(order.indexOf('share-shine-ridge'));
-    expect(order.indexOf('share-shine-ridge')).toBeLessThan(order.indexOf('share-shine-glare'));
-    expect(order.indexOf('share-shine-glare')).toBeLessThan(order.indexOf('share-shine-streaks'));
-    expect(order.lastIndexOf('share-shine-streaks')).toBeLessThan(order.indexOf('share-wordmark'));
+    expect(order.indexOf('share-shine-ridge')).toBeLessThan(order.indexOf('share-shine-band'));
+    expect(order.lastIndexOf('share-shine-band')).toBeLessThan(order.indexOf('share-wordmark'));
+    // No map: drawn whole, never through the map's fade.
+    expect(order).not.toContain('share-shine-slice');
     // Decoration: hidden from screen readers, never touchable.
     expect(screen.getByTestId('share-shine', H)).toHaveProp('pointerEvents', 'none');
     expect(screen.queryByTestId('share-shine')).toBeNull();
     await draw(sheet(true, { ...data, score: 97, miles: 30, tier: 5 }));
-    expect(screen.getAllByTestId('share-shine-streaks', H)).toHaveLength(2);
+    expect(screen.getAllByTestId('share-shine-band', H)).toHaveLength(2);
     expect(screen.getByTestId('share-card-bg').props.colors).toEqual(meritCardStops(5).map((c) => processColor(c)));
     await draw(sheet(true, { ...data, score: 80, miles: 3, tier: 2 }));
     expect(screen.queryByTestId('share-shine', H)).toBeNull();
@@ -482,6 +483,21 @@ describe('the card holds only time, distance and score', () => {
     const fade = screen.getByTestId('share-map-fade-top', H);
     expect(fade.props.colors[0]).toBe(processColor(meritCardStops(4)[0]));
     expect(within(screen.getByTestId('share-card')).getByText('Map © Apple')).toHaveStyle({ color: 'rgba(255, 255, 255, 0.7)' });
+  });
+
+  test('with the map on, the shine fades over the map as the background does: whole by the text, gone in the clear middle', async () => {
+    await draw(sheet());
+    await fireEvent(screen.getByTestId('share-map-toggle'), 'valueChange', true);
+    const slices = screen.getAllByTestId('share-shine-slice', H).map((s) => StyleSheet.flatten(s.props.style) as { top: number; height: number; opacity: number });
+    // Solid behind the wordmark and behind the facts…
+    expect(slices[0]).toMatchObject({ top: 0, opacity: 1 });
+    expect(slices.at(-1)).toMatchObject({ opacity: 1 });
+    expect(slices.at(-1)!.top + slices.at(-1)!.height).toBe(400);
+    // …nothing where the map shows clear (104 to 150 pt down), and easing in between.
+    for (const s of slices) expect(s.top >= 104 && s.top + s.height <= 150).toBe(false);
+    expect(slices.some((s) => s.opacity > 0 && s.opacity < 1)).toBe(true);
+    // Every slice draws the ridge and the band through it.
+    for (const s of screen.getAllByTestId('share-shine-slice', H)) expect(within(s).getAllByTestId('share-shine-band', H).length).toBeGreaterThan(0);
   });
 
   test('a drive with no score shows a dash, no icon, and the plain ink', async () => {
@@ -662,9 +678,9 @@ describe('tiers 4 and 5 share a looping GIF of the shine', () => {
       const inStill = within(screen.getByTestId('share-still', H));
       atCapture = {
         cards: screen.getAllByTestId('share-card', H).length,
-        stillLight: inStill.queryAllByTestId('share-shine-streaks', H).length + inStill.queryAllByTestId('share-shine-glare', H).length,
+        stillLight: inStill.queryAllByTestId('share-shine-band', H).length,
         stillRidges: inStill.queryAllByTestId('share-shine-ridge', H).length,
-        streaks: screen.getAllByTestId('share-shine-streaks', H).length,
+        bands: screen.getAllByTestId('share-shine-band', H).length,
       };
       return 'file:///still.png';
     });
@@ -673,8 +689,8 @@ describe('tiers 4 and 5 share a looping GIF of the shine', () => {
     expect(capture()).toHaveBeenCalledTimes(1);
     expect(capture()).toHaveBeenCalledWith(expect.anything(), { format: 'png', quality: 1, result: 'tmpfile', ...gifCaptureSize() });
     // The light is the GIF's to draw; the ridge stays in the still. The preview keeps its light
-    // throughout (two clusters of streaks), and the still goes once captured.
-    expect(atCapture).toEqual({ cards: 2, stillLight: 0, stillRidges: 1, streaks: 2 });
+    // throughout (two copies of the band: one entering as the last leaves), and the still goes once captured.
+    expect(atCapture).toEqual({ cards: 2, stillLight: 0, stillRidges: 1, bands: 2 });
     expect(screen.queryByTestId('share-still', H)).toBeNull();
     expect(screen.getAllByTestId('share-card', H)).toHaveLength(1);
     expect(mockReadFile).toHaveBeenCalledWith('file:///still.png');
@@ -685,7 +701,7 @@ describe('tiers 4 and 5 share a looping GIF of the shine', () => {
     expect(mockRemove).toHaveBeenCalledWith('file:///still.png');
     expect(mockRemove).toHaveBeenCalledWith(GIF_URI);
     // The preview keeps its light, and nothing says it failed.
-    expect(screen.getAllByTestId('share-shine-streaks', H)).toHaveLength(2);
+    expect(screen.getAllByTestId('share-shine-band', H)).toHaveLength(2);
     expect(screen.queryByText("Couldn't share the image. Try again.")).toBeNull();
   });
 
@@ -734,8 +750,8 @@ describe('tiers 4 and 5 share a looping GIF of the shine', () => {
     capture()
       .mockImplementationOnce(async () => 'file:///still.png')
       .mockImplementationOnce(async () => {
-        const preview = screen.getAllByTestId('share-card', H).find((c) => within(c).queryAllByTestId('share-shine-streaks', H).length > 0);
-        atPng = { previewLight: !!preview, streaks: screen.queryAllByTestId('share-shine-streaks', H).length };
+        const preview = screen.getAllByTestId('share-card', H).find((c) => within(c).queryAllByTestId('share-shine-band', H).length > 0);
+        atPng = { previewLight: !!preview, bands: screen.queryAllByTestId('share-shine-band', H).length };
         return 'file:///card.png';
       });
     await draw(sheet());
@@ -743,7 +759,7 @@ describe('tiers 4 and 5 share a looping GIF of the shine', () => {
     expect(capture()).toHaveBeenCalledTimes(2);
     expect(capture().mock.calls[1]![1]).toEqual({ format: 'png', quality: 1, result: 'tmpfile' });
     expect(capture().mock.calls[1]![0]).not.toBe(capture().mock.calls[0]![0]);
-    expect(atPng).toEqual({ previewLight: true, streaks: 2 });
+    expect(atPng).toEqual({ previewLight: true, bands: 2 });
     expect(sharing().shareAsync).toHaveBeenCalledTimes(1);
     pngShared();
     expect(mockWriteGif).not.toHaveBeenCalled();
