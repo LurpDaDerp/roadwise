@@ -70,9 +70,9 @@ describe('the speeding tint, from the posted limit to its speeding line and past
       [25, 28.2],
       [35, 39.8],
       [45, 51.4],
-      [55, 63],
-      [65, 74.6],
-      [85, 97.8],
+      [55, 63.25],
+      [65, 75.6],
+      [85, 101.8],
     ] as const) {
       expect(at(line, limit)).toBeCloseTo(0.5, 9);
       expect(at(limit + HALO_TINT_FULL_D * (line - limit) + 0.01, limit)).toBe(1);

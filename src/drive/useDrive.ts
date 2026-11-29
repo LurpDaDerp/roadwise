@@ -87,7 +87,7 @@ export interface DriveLive {
   speedingTint: number;
   /** The speed shown is over the limit the sign shows (the spoken speed says so). */
   overSign: boolean;
-  /** The current row is over the speeding line (`speedingLine`, A = 1.16 L − 0.8), or the weather "Slow down" holds: the halo pulses. */
+  /** The current row is over the speeding line (`speedingLine`, A = L + T(L)), or the weather "Slow down" holds: the halo pulses. */
   speedingOver: boolean;
   /** While over the speeding line, the episode's tier as of the current row ("Slow down" holds in its colour); else null. */
   speedingTier: Tier | null;

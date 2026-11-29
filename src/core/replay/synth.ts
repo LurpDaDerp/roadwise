@@ -87,6 +87,8 @@ export function drive(n: number, shape: Shape = () => ({}), opts: { followCourse
 
 const posted = (limitMph: number, fromTs = T0) => ({ fromTs, limitMps: limitMph * MPH, source: 'posted' as const, matchConfidence: 0.95, parallelRoads: false });
 const unknown = (fromTs: number) => ({ fromTs, limitMps: null, source: 'unknown' as const, matchConfidence: 0, parallelRoads: false });
+/** A class default the sign shows and nothing judges (the client's sign-only sample). */
+const signOnly = (limitMph: number, fromTs: number) => ({ fromTs, limitMps: limitMph * MPH, source: 'statutory' as const, matchConfidence: 0.7, parallelRoads: false });
 
 const at = (i: number): number => T0 + i * 1000;
 /**
@@ -125,7 +127,7 @@ export const TRACE_BUILDERS: Record<string, () => Trace> = {
     expected: [{ type: 'speeding', startsNear: at(60), tier: 'severe', durationMin: 8, durationMax: 8 }],
   }),
 
-  /** 5 s at 52 mph on a 35, then back under the line: a severe event of 5 s (there is no grace). */
+  /** 5 s at 52 mph on a 35, then back under the line: a severe event of 5 s (on a settled limit, every over row counts). */
   'speeding-short-severe': () => ({
     name: 'speeding-short-severe',
     rows: drive(200, (i) => ({ speedMph: between(i, 60, 65) ? 52 : 34 })),
@@ -441,6 +443,33 @@ export const TRACE_BUILDERS: Record<string, () => Trace> = {
       { type: 'hard_accel', startsNear: at(70), absent: true },
     ],
     noEvents: true,
+  }),
+
+  /**
+   * A turn from a 25 mph street up a ramp onto a 60 mph highway, speeding up to 55 mph on the ramp
+   * (its default, sign-only). The match names the street for 2 rows after the ramp before the
+   * highway's 60: the settling grace (3 rows after a limit change, up to 6 while past the severe
+   * line) keeps those rows from opening an episode, so there is no event.
+   */
+  'speeding-road-change': () => ({
+    name: 'speeding-road-change',
+    rows: drive(200, (i) => ({ speedMph: i < 50 ? 24 : i < 55 ? 30 + (i - 50) * 5 : 55 })),
+    limits: [posted(25), signOnly(45, at(50)), posted(25, at(60)), posted(60, at(62))],
+    expected: [{ type: 'speeding', startsNear: at(60), absent: true }],
+    noEvents: true,
+  }),
+
+  /**
+   * A turn from a 35 into a 25 carrying 38 mph (under the 35's line), speeding up to 45 and held
+   * there, past the severe line (37.2), then easing back to 24: the settling grace runs 6 rows while
+   * the speed stays past it, so one severe event from the 7th row, of its 7 over rows. Every change
+   * of speed is gentle, so the trace holds no hard start or brake.
+   */
+  'speeding-after-turn': () => ({
+    name: 'speeding-after-turn',
+    rows: drive(200, (i) => ({ speedMph: i < 56 ? 34 : i < 60 ? 35 + (i - 56) : i < 62 ? 41 + (i - 60) * 3 : i < 70 ? 45 : i < 73 ? 40 - (i - 70) * 5 : 24 })),
+    limits: [posted(35), posted(25, at(60))],
+    expected: [{ type: 'speeding', startsNear: at(66), toleranceS: 0, tier: 'severe', durationMin: 7, durationMax: 7 }],
   }),
 
   /** The limit is unknown for a stretch: speed there is not judged. */

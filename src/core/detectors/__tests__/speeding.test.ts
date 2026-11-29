@@ -1,4 +1,6 @@
-import { createSpeedingDetector } from '@/core/detectors/speeding';
+import { SPEEDING_SETTLE_S, SPEEDING_SETTLE_SEVERE_S } from '@scoring';
+
+import { createSpeedingDetector, SETTLE_STEADY_ROWS } from '@/core/detectors/speeding';
 import { round1 } from '@/core/detectors/common';
 import { counterIds, ctx, drive, limit, mph, NO_LIMIT, only, seq, T0 } from '@/core/detectors/__fixtures__/rows';
 import type { FeatureRow } from '@/core/engine/types';
@@ -29,13 +31,13 @@ describe('speeding (spec "Speeding")', () => {
     expect(at(33)).toBe('moderate');
     expect(at(38)).toBe('severe');
     expect(drive(createSpeedingDetector(counterIds()), seq([6, { speed: mph(28) }], [10, { speed: mph(20) }]), L25).all).toEqual([]);
-    // L = 65 → T = 9.6: the line is 74.6.
+    // L = 65 → T = 10.6: the line is 75.6.
     const L65 = limit(mph(65));
-    expect(drive(createSpeedingDetector(counterIds()), seq([10, { speed: mph(74) }], [10, { speed: mph(60) }]), L65).all).toEqual([]);
-    expect(only(drive(createSpeedingDetector(counterIds()), seq([10, { speed: mph(75) }], [10, { speed: mph(60) }]), L65).all).tier).toBe('minor');
+    expect(drive(createSpeedingDetector(counterIds()), seq([10, { speed: mph(75.5) }], [10, { speed: mph(60) }]), L65).all).toEqual([]);
+    expect(only(drive(createSpeedingDetector(counterIds()), seq([10, { speed: mph(76) }], [10, { speed: mph(60) }]), L65).all).tier).toBe('minor');
   });
 
-  test('no grace: every episode is an event from its first over row, however short, and every row is charged', () => {
+  test('on a settled limit, every episode is an event from its first over row, however short, and every row is charged', () => {
     // A single second just over the line is an event of 1 s.
     const one = only(drive(createSpeedingDetector(counterIds()), seq([1, { speed: mph(40) }], [10, { speed: mph(30) }]), L35).all);
     expect(one).toMatchObject({ tier: 'minor', durationS: 1, startedAt: T0 });
@@ -199,5 +201,91 @@ describe('speeding never reads the road state (row.road): it is judged at the po
     expect(run(stamp(rows, road))).toEqual(run(rows));
     // 38 on a 35 is no speeding, wet or dry.
     expect(drive(createSpeedingDetector(counterIds()), stamp(seq([10, { speed: mph(38) }], [10, { speed: mph(30) }]), road), L35).all).toEqual([]);
+  });
+});
+
+describe('the settling grace after the limit changes', () => {
+  const L25 = limit(mph(25));
+  const L60 = limit(mph(60));
+  /** The limit by row index: `[fromRow, limit]` steps. */
+  const steps =
+    (...s: [number, ReturnType<typeof limit>][]) =>
+    (_r: FeatureRow, i: number) =>
+      s.filter(([from]) => i >= from).at(-1)![1];
+
+  test('a turn onto a highway at 55 mph, the match naming the street for 2 rows first: no event', () => {
+    expect([SPEEDING_SETTLE_S, SPEEDING_SETTLE_SEVERE_S]).toEqual([3, 6]);
+    // A ramp (no actionable limit) up to 55 mph, the street's 25 for 2 rows, then the highway's 60.
+    const rows = seq([30, { speed: mph(24) }], [10, { speed: mph(50) }], [40, { speed: mph(55) }]);
+    const lim = steps([0, L25], [30, NO_LIMIT], [42, L25], [44, L60]);
+    expect(drive(createSpeedingDetector(counterIds()), rows, lim).all).toEqual([]);
+    // Straight from the street's 25 (no ramp between): the 2 rows on the street are speeding there.
+    const direct = steps([0, L25], [44, L60]);
+    expect(only(drive(createSpeedingDetector(counterIds()), seq([42, { speed: mph(24) }], [2, { speed: mph(55) }], [30, { speed: mph(55) }]), direct).all)).toMatchObject({ startedAt: T0 + 42_000, durationS: 2 });
+  });
+
+  test('a limit change opens no episode for 3 rows; held over it, the episode starts on the 4th', () => {
+    // 35 → 25 at row 30, the car at 31 (past 28.2, under severe 37.2) from then on.
+    const rows = seq([30, { speed: mph(34) }], [10, { speed: mph(31) }], [10, { speed: mph(20) }]);
+    const lim = steps([0, limit(mph(35))], [30, L25]);
+    expect(only(drive(createSpeedingDetector(counterIds()), rows, lim).all)).toMatchObject({ startedAt: T0 + 33_000, durationS: 7, tier: 'minor' });
+    // Back under the line within the 3 rows: nothing.
+    const brief = seq([30, { speed: mph(34) }], [3, { speed: mph(31) }], [10, { speed: mph(20) }]);
+    expect(drive(createSpeedingDetector(counterIds()), brief, lim).all).toEqual([]);
+  });
+
+  test('past the severe line right after the change: held up to 6 rows while it stays there', () => {
+    // 45 mph held 10 s right after turning from a 35 into a 25 (severe past 37.2): one event from the 7th row.
+    const lim = steps([0, limit(mph(35))], [30, L25]);
+    const turn = seq([30, { speed: mph(34) }], [10, { speed: mph(45) }], [10, { speed: mph(20) }]);
+    expect(only(drive(createSpeedingDetector(counterIds()), turn, lim).all)).toMatchObject({ startedAt: T0 + 36_000, durationS: 4, tier: 'severe' });
+    // Severe for 4 rows, then 33 (moderate): the grace ends with the severe speed, after the 3 rows.
+    const easing = seq([30, { speed: mph(34) }], [4, { speed: mph(45) }], [6, { speed: mph(33) }], [10, { speed: mph(20) }]);
+    expect(only(drive(createSpeedingDetector(counterIds()), easing, lim).all)).toMatchObject({ startedAt: T0 + 34_000, durationS: 6 });
+  });
+
+  test('a limit back after a stretch without one starts the grace; a shorter gap and the first row of a drive do not', () => {
+    expect(SETTLE_STEADY_ROWS).toBe(6);
+    // A limit back after an unknown stretch: 3 rows of grace.
+    const rows = seq([20, { speed: mph(50) }], [20, { speed: mph(50) }], [10, { speed: mph(20) }]);
+    const lim = steps([0, NO_LIMIT], [20, limit(mph(35))]);
+    expect(only(drive(createSpeedingDetector(counterIds()), rows, lim).all)).toMatchObject({ startedAt: T0 + 26_000, durationS: 14 });
+    // 5 rows without a limit are a gap: the 35 coming back is no change.
+    const gap = steps([0, limit(mph(35))], [20, NO_LIMIT], [25, limit(mph(35))]);
+    const gapRows = seq([25, { speed: mph(30) }], [10, { speed: mph(45) }], [10, { speed: mph(20) }]);
+    expect(only(drive(createSpeedingDetector(counterIds()), gapRows, gap).all)).toMatchObject({ startedAt: T0 + 25_000, durationS: 10 });
+    // A poor fix says nothing about the road: the first good row is the drive's first, with no grace.
+    const poor = seq([5, { speed: mph(42), hAcc: 25 }], [10, { speed: mph(42) }], [10, { speed: mph(30) }]);
+    const afterPoor = only(drive(createSpeedingDetector(counterIds()), poor, limit(mph(35))).all);
+    expect(afterPoor).toMatchObject({ startedAt: T0 + 5_000, durationS: 10 });
+  });
+
+  test('sustained speeding through a poor fix every 3rd row, or no limit every 4th, is still an event', () => {
+    // 45 on a settled 35 (line 39.8) for 60 rows, a downtown fix at 25 m on every 3rd row.
+    const poorEvery3 = seq([20, { speed: mph(30) }], [60, (i) => ({ speed: mph(45), hAcc: i % 3 === 2 ? 25 : 5 })], [10, { speed: mph(20) }]);
+    // One event from row 21 (row 20 is a poor one), its 40 good over rows.
+    const a = drive(createSpeedingDetector(counterIds()), poorEvery3, limit(mph(35))).all;
+    expect(a).toEqual([expect.objectContaining({ type: 'speeding', startedAt: T0 + 21_000, durationS: 40 })]);
+    // No actionable limit on every 4th row (a low-confidence flap).
+    const flap = (_r: FeatureRow, i: number) => (i >= 20 && i % 4 === 3 ? NO_LIMIT : limit(mph(35)));
+    const b = drive(createSpeedingDetector(counterIds()), seq([20, { speed: mph(30) }], [60, { speed: mph(45) }], [10, { speed: mph(20) }]), flap).all;
+    expect(b).toEqual([expect.objectContaining({ type: 'speeding', startedAt: T0 + 20_000, durationS: 45 })]);
+  });
+
+  test('a match flapping between two limits gets one grace, not one per change', () => {
+    // 52 mph from row 20, the limit flapping 35 / 30 every 3 rows from row 30: severe on both.
+    const lim = (_r: FeatureRow, i: number) => limit(mph(i < 30 || Math.floor((i - 30) / 3) % 2 === 1 ? 35 : 30));
+    const rows = seq([20, { speed: mph(30) }], [10, { speed: mph(34) }], [60, { speed: mph(52) }], [10, { speed: mph(20) }]);
+    const e = only(drive(createSpeedingDetector(counterIds()), rows, lim).all);
+    // The grace runs rows 30 to 35 (past the severe line), the episode opens on row 36.
+    expect(e).toMatchObject({ startedAt: T0 + 36_000, tier: 'severe', durationS: 54 });
+  });
+
+  test('an episode already open goes on through a change: one event, not split', () => {
+    // 45 on a 35 (moderate) for 10 rows, the limit then dropping to 25 while still at 45.
+    const rows = seq([10, { speed: mph(45) }], [10, { speed: mph(45) }], [10, { speed: mph(20) }]);
+    const lim = steps([0, limit(mph(35))], [10, L25]);
+    const e = only(drive(createSpeedingDetector(counterIds()), rows, lim).all);
+    expect(e).toMatchObject({ startedAt: T0, durationS: 20, tier: 'severe' });
   });
 });

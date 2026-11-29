@@ -319,7 +319,7 @@ export interface EngineSnapshot {
    */
   speedingWeather: RoadCondition | null;
   /**
-   * The current row is over the speeding line (`speedingLine`, A = 1.16 L − 0.8), or the weather
+   * The current row is over the speeding line (`speedingLine`, A = L + T(L)), or the weather
    * "Slow down" holds (`speedingWeather`): the halo pulses, and a speeding alert's sound is still
    * wanted. False when not recording.
    */

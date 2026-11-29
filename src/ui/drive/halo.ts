@@ -90,7 +90,7 @@ export function glowWeight(layer: number, s: number): number {
 export const HALO_TINT_AT_LINE = 0.5;
 /** How fast the tint's rise steepens: each tolerance more past the limit multiplies its rise by 3. */
 export const HALO_TINT_BASE = 3;
-/** The tint is full red this many tolerances past the limit: log₃ 5 ≈ 1.465 (42 mph on a 35, 79 on a 65). */
+/** The tint is full red this many tolerances past the limit: log₃ 5 ≈ 1.465 (42 mph on a 35, about 80.5 on a 65). */
 export const HALO_TINT_FULL_D = Math.log(1 + (HALO_TINT_BASE - 1) / HALO_TINT_AT_LINE) / Math.log(HALO_TINT_BASE);
 
 /**

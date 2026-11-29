@@ -143,7 +143,7 @@ export type HudScreenProps = {
  * - Middle: the halo, a glowing ring with the speed inside it (white when calm, the halo's colour
  *   otherwise). Calm: light blue-white, light moving slowly round it. Past the limit on the sign it
  *   tints toward yellow, orange and red with the speed shown over it, ever faster: 0 at the limit,
- *   half way at the speeding line (1.16 × the limit − 0.8 mph), full red about 1.47 times the line's
+ *   half way at the speeding line (`speedingLine`: 75.6 mph on a 65), full red about 1.47 times the line's
  *   margin over the limit (`speedingTint`), from the first moment the speed passes the sign (on a
  *   wet, snowy or icy road or in fog, the lower limit the road state judges by, and its line); it
  *   pulses only while the car is over the speeding line, faster the further over, and stops on the

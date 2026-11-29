@@ -48,6 +48,15 @@ export const PHONE_SEVERE_S = 15;
 export const SPEEDING_END_S = 5;
 export const SPEEDING_END_BUFFER_MPH = 2;
 /**
+ * The settling grace: once the actionable limit changes from one that had held
+ * `SPEEDING_SETTLE_SEVERE_S` rows (or comes back after that many rows without one), no speeding
+ * episode opens for this many rows, the changed row included. Right after the change, a speed past
+ * the severe line keeps the grace going while it stays there, up to `SPEEDING_SETTLE_SEVERE_S` rows.
+ * An episode already open goes on unchanged.
+ */
+export const SPEEDING_SETTLE_S = 3;
+export const SPEEDING_SETTLE_SEVERE_S = 6;
+/**
  * No hard brake, start or turn in the first 30 s of a drive started from a standstill (the phone
  * settling into its mount). Speeding, phone pickups and DashPal events count from the first row.
  */

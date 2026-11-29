@@ -28,9 +28,11 @@
 //
 // Weather warnings (alert-only, never events or points; `AlertEvent.road` names the condition): the
 // weather "Slow down" as the car first passes the speeding line of the limit the road state lowered,
-// once per stretch and only outside a speeding episode, then its chime on speeding's cadence while
-// the band holds it (`speedingWeather`: over the weather line, not over the speeding line; a speeding
-// episode that ends with the car still over the weather line falls back to it silently); and a hard
+// once per stretch and only outside a speeding episode, and not while the speeding detector's
+// settling grace holds a just-changed limit (`createLimitSettle`), then its chime on speeding's
+// cadence while the band holds it (`speedingWeather`: over the weather line, not over the speeding
+// line; a speeding episode that ends with the car still over the weather line falls back to it
+// silently); and a hard
 // brake, start or turn confirmed at the grip's lines but under the dry one. They sound, show and
 // shake like the regular warning of their kind, at tier minor.
 //
@@ -40,7 +42,8 @@
 import { MOVING_MIN_MPH, type EventType, type Tier } from '@scoring';
 
 import { speedingRepeatS } from '@/core/alerts/policy';
-import { knownSpeed, limitShownMph, MPS_PER_MPH, ROW_MS, UNKNOWN_LIMIT } from '@/core/detectors/common';
+import { knownSpeed, knownSpeedMph, limitShownMph, MPS_PER_MPH, ROW_MS, UNKNOWN_LIMIT } from '@/core/detectors/common';
+import { createLimitSettle, type LimitSettle } from '@/core/detectors/speeding';
 import { judgedLimitMph, type RoadCondition } from '@/core/road';
 import { MAX_DRIVE_MS } from '@/data/sync/payload';
 
@@ -48,7 +51,7 @@ import type { MotionActivity } from '@drive-sense';
 
 import type { AdoptedTrip, AlertEvent, EndCause, Engine, EngineDeps, EngineEvent, EngineSnapshot, EngineStatus, EventShake, PlaceSpot, TripSession } from './engine.types';
 import { nextBearing, NO_BEARING, type DisplayBearing } from './displayBearing';
-import { nextDisplayLimit, NO_DISPLAY_LIMIT, type DisplayLimit } from './displayLimit';
+import { limitReadMph, nextDisplayLimit, NO_DISPLAY_LIMIT, type DisplayLimit } from './displayLimit';
 import { displayFix, displayRow, type DisplaySpeed } from './displaySpeed';
 import {
   ARRIVE_WALK_MS,
@@ -156,6 +159,8 @@ export function createEngine(deps: EngineDeps): Engine {
   let speeding: SpeedingAlerts | null = null;
   /** The weather "Slow down" stretch the alerts follow (`weatherSpeedingAlertsOn`), or null. */
   let weatherSpeeding: SpeedingAlerts | null = null;
+  /** The speeding detector's settling grace, on the same rows: the weather "Slow down" waits it out too. */
+  let limitSettle: LimitSettle = createLimitSettle();
 
   const listeners = new Set<(snapshot: EngineSnapshot) => void>();
   let version = 0;
@@ -255,6 +260,7 @@ export function createEngine(deps: EngineDeps): Engine {
     bearing = NO_BEARING;
     speeding = null;
     weatherSpeeding = null;
+    limitSettle = createLimitSettle();
     touch();
   }
 
@@ -334,20 +340,22 @@ export function createEngine(deps: EngineDeps): Engine {
 
   /**
    * The weather "Slow down" the band holds: the stretch's condition while the row is over the
-   * weather line and not over the speeding line (the speeding "Slow down" holds then), else null.
+   * weather line and not over the speeding line (the speeding "Slow down" holds then), once the
+   * alerts follow the stretch (`weatherSpeedingAlertsOn`), else null.
    */
   function weatherHold(det: DetectorSuite): RoadCondition | null {
     const st = det.weatherSpeeding();
-    return st !== null && st.over && det.openSpeeding() === null ? st.road : null;
+    return st !== null && st.over && det.openSpeeding() === null && weatherSpeeding?.id === st.id ? st.road : null;
   }
 
   /**
-   * The weather "Slow down": the alert and the halo's shake on the stretch's first over row, only
-   * when no speeding episode is open (in one, the speeding alert is the warning, and a speeding
-   * episode ending with the car still over the weather line falls back to it silently). Then, while
-   * the band holds it (`weatherHold`), the chime again on speeding's cadence (`speedingRepeatS`,
-   * from the stretch's start), its clock following speeding's chimes while the speeding line holds
-   * the band. Never an event. On a row a scored alert (a hard brake, start or turn) is shown, that
+   * The weather "Slow down": the alert and the halo's shake on the stretch's first over row out of
+   * the speeding detector's settling grace (`limitSettle`: a just-changed limit may be the road just
+   * left), only when no speeding episode is open (in one, the speeding alert is the warning, and a
+   * speeding episode ending with the car still over the weather line falls back to it silently).
+   * The alerts follow the stretch from that row. Then, while the band holds it (`weatherHold`), the
+   * chime again on speeding's cadence (`speedingRepeatS`, from the stretch's start), its clock
+   * following speeding's chimes while the speeding line holds the band. Never an event. On a row a scored alert (a hard brake, start or turn) is shown, that
    * one stays the one shown and shaken: the weather alert is only sounded.
    */
   function weatherSpeedingAlertsOn(row: FeatureRow, det: DetectorSuite): void {
@@ -357,6 +365,7 @@ export function createEngine(deps: EngineDeps): Engine {
       return;
     }
     if (weatherSpeeding === null || weatherSpeeding.id !== st.id) {
+      if (!st.over || limitSettle.settling()) return;
       weatherSpeeding = { id: st.id, lastSoundAt: row.ts };
       if (st.over && det.speedingEpisode() === null) {
         if (lastAlert !== null && lastAlert.at === row.ts && lastAlert.road === undefined) {
@@ -416,11 +425,14 @@ export function createEngine(deps: EngineDeps): Engine {
     // Replayed rows too: where the car went is a fact, whenever it is taken in.
     bearing = nextBearing(bearing, row);
     shown = displayRow(shown, row, knownSpeed(row));
-    shownLimit = nextDisplayLimit(shownLimit, row.ts, seen.limitMph);
+    // A row that read a road's limit the sign can't show ends the hold when it names another number,
+    // or the speed is past the held limit's line (`displayLimit.ts`); the halo's tint follows the sign.
+    shownLimit = nextDisplayLimit(shownLimit, row.ts, seen.limitMph, { readMph: limitReadMph(row, limit), speedMph: knownSpeedMph(row) });
     touch();
     noteWarmup(s, row);
     const ctx: DetectorContext = { ...deps.ctx(), warmupEndsAt: s.warmup.endsAt };
     const closed = det.push(row, limit, ctx);
+    limitSettle.push(row, limit);
     s.events.push(...closed);
     // A hard brake, start or turn is told the row it is confirmed (one alert per episode, its tier
     // so far), never when its event is released after the veto window: the detector tells every
@@ -728,6 +740,7 @@ export function createEngine(deps: EngineDeps): Engine {
       startPlace: e.startPlace ?? null,
     });
     suite = made;
+    limitSettle = createLimitSettle();
     setStatus('recording');
     // The trip row exists from the first second: a process death before the first checkpoint
     // (30 rows) still leaves a drive to continue or finalize.
@@ -747,6 +760,7 @@ export function createEngine(deps: EngineDeps): Engine {
       pending: trip.session.pending.slice(),
     };
     suite = trip.detectors;
+    limitSettle = createLimitSettle();
     foot = null;
     stepLog = [];
     resetArrive();

@@ -61,14 +61,35 @@
 //   class default: printed, never scored): a ramp alone, or, beside another road (a motorway past
 //   its ramps, a street through a shallow fork), the road the car was last matched to alone, while
 //   it is still one of those within the parallel margin (`signMatch`). A truncated tile's cap stays.
+// - **The car's own speed (`live`).** The nearest road wins the match, so for a few seconds after
+//   a turn onto a faster road (fix latency, a lagging course, a car in an acceleration lane) the
+//   road just left can still match alone. A speed past an actionable limit's speeding line, with an
+//   OpenStreetMap way of a higher limit (posted, or its class default) within `MATCH.RADIUS_M`, no
+//   more than `MATCH.PARALLEL_MARGIN_M` farther than the matched road, whose bearing is within
+//   `FASTER_ROAD_HEADING_TOL_DEG` of the course, says the car may be on that road: the row is not
+//   acted on, and the sign shows the faster road's limit, sign-only. Once it has, it holds on that
+//   road until the speed is back under the line less `SPEEDING_END_BUFFER_MPH`, so the sign doesn't
+//   flip at the line. A car over the line with no faster road that close (a frontage road beside a
+//   motorway, a street beside an arterial) is judged as always. A fill-in (HPMS, the AWS cache)
+//   never counts as a faster road: it describes a way, not a road of its own. The road stayed on
+//   through an ambiguous
+//   stretch gives way the same way: a speed past its line, with a road of a higher limit among
+//   those within the parallel margin, makes that road the one stayed on.
+// - **Point answers name their road.** An answer covers the road it was asked on (the OpenStreetMap
+//   way the match named there, or the nearest one passing the heading test): it stands in for a
+//   default, an unknown or a truncated tile's capped match only on that way, or on a way of the
+//   same class that is not a ramp; with no road there when asked, only where there is still none.
+//   A ramp leaving the road, or a road of another class, keeps its own answer.
 // - **Simulation (`persist: false`).** Nothing is written to SQLite: no tile is stored and
 //   `purgeExpired` does nothing. Reading tiles already there is harmless and stays allowed.
 
-import { limitShown, MATCH_CONFIDENCE_MIN } from '@/core/detectors/common';
+import { speedingLine, SPEEDING_END_BUFFER_MPH } from '@scoring';
+
+import { limitActionable, limitShown, MATCH_CONFIDENCE_MIN } from '@/core/detectors/common';
 import type { LimitSample } from '@/core/engine/types';
 import type { Db } from '@/data/db/driver';
 import { createTilesRepo } from '@/data/db/tiles';
-import { mphToMps } from '@/lib/units';
+import { mphToMps, mpsToMph } from '@/lib/units';
 
 import type { SpeedLimitApi } from './api';
 import { angleDiffDeg, bboxOf, type BBox, nearBBox, nearestOnPolyline, normalizeDeg } from './geometry';
@@ -140,6 +161,11 @@ const MISSING_ASKS_AT_MAX = 5;
 export const SIGN_ONLY_CONFIDENCE = MATCH_CONFIDENCE_MIN;
 /** The road last matched alone is stayed on through an ambiguous stretch up to this far from where it was matched. */
 export const STAY_MAX_M = 1500;
+/**
+ * A road of a higher limit counts against a match the car is speeding on when its bearing is within
+ * this of the course: wider than the matcher's 45°, because mid-turn the course lags the road.
+ */
+export const FASTER_ROAD_HEADING_TOL_DEG = 60;
 
 export interface SpeedLimitClient {
   /**
@@ -206,7 +232,15 @@ interface PointAnswer {
   box: BBox;
   /** The course the answer was asked for: it applies in this direction only. */
   heading: number;
+  /** The road it was asked on (`roadOf`), or null when none was there: it applies to that road only (`answerFits`). */
+  road: Road | null;
   sample: LimitSample;
+}
+
+/** An OpenStreetMap way, by its key and class. */
+interface Road {
+  key: string;
+  highway: string;
 }
 
 interface TripCounters {
@@ -248,6 +282,8 @@ interface Evaluated {
   capped: boolean;
   result: MatchResult | null;
   cands: Candidate[];
+  /** The row's actionable limit gave way to a faster road beside it (`fasterRoad`): a sign-only sample over a posted match. */
+  faster?: true;
 }
 
 /** A road established on its own: a limit, nothing beside it in doubt, at or above the action gate. */
@@ -261,6 +297,42 @@ const signOnly = (limitMph: number): LimitSample => ({
   matchConfidence: SIGN_ONLY_CONFIDENCE,
   parallelRoads: false,
 });
+
+/** The candidate's bearing is within `tolDeg` of the course in a direction it may be driven (the matcher's heading test, any width). */
+function headingWithin(course: number, c: Candidate, tolDeg: number): boolean {
+  if (!Number.isFinite(c.bearingDeg)) return false;
+  const along = angleDiffDeg(course, c.bearingDeg) <= tolDeg;
+  const against = angleDiffDeg(course, c.bearingDeg + 180) <= tolDeg;
+  return c.oneway === 1 ? along : c.oneway === -1 ? against : along || against;
+}
+
+/** The limit a road names: its own posted one, or for an OpenStreetMap way its class default; null for none. */
+function namedLimit(c: { provider: string; limitMph: number | null; highway: string }): number | null {
+  return validLimit(c.limitMph) ?? (c.provider === 'osm' ? defaultLimitMph(c.highway) : null);
+}
+
+/** Within the matcher's radius. */
+const inRadius = (c: Candidate): boolean => Number.isFinite(c.distanceM) && c.distanceM <= MATCH.RADIUS_M;
+
+/** The OpenStreetMap way a match is about: the one it names, else the nearest one passing the heading test; null for none. */
+function roadOf(result: MatchResult | null, cands: readonly Candidate[], course: number): Road | null {
+  const named = result?.key?.startsWith('osm:') ? cands.find((c) => c.key === result.key) : undefined;
+  const road =
+    named ??
+    cands
+      .filter((c) => c.provider === 'osm' && inRadius(c) && headingWithin(course, c, MATCH.HEADING_TOL_DEG))
+      .sort((a, b) => a.distanceM - b.distanceM || (a.key < b.key ? -1 : 1))[0];
+  return road ? { key: road.key, highway: road.highway } : null;
+}
+
+/**
+ * A point answer asked on `asked` stands for the match on `here`: the same way, or a way of the same
+ * class that is not a ramp; asked where no road was, only where there is still none.
+ */
+function answerFits(asked: Road | null, here: Road | null): boolean {
+  if (here === null || asked === null) return here === asked;
+  return asked.key === here.key || (asked.highway === here.highway && !here.highway.endsWith('_link'));
+}
 
 export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitClient {
   const { db, api, now } = deps;
@@ -307,6 +379,8 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
   let last: { lat: number; lng: number; sample: LimitSample } | null = null;
   /** The road last matched alone (no road beside it in doubt), and where: what `signMatch` stays on. */
   let stay: (StayOn & { lat: number; lng: number }) | null = null;
+  /** The faster road the last row with a known speed gave way to (`fasterRoad`), or null. */
+  let fasterKey: string | null = null;
   /** The last batch was made with no course: the first row with one asks for the tiles ahead. */
   let courselessBatch = false;
 
@@ -511,12 +585,13 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
     );
   }
 
-  /** Point answers that cover this position in this direction; the nearest one's sample. */
-  function pointAnswerAt(lat: number, lng: number, course: number): LimitSample | null {
+  /** Point answers that cover this position in this direction and were asked on this road (`answerFits`); the nearest one's sample. */
+  function pointAnswerAt(lat: number, lng: number, course: number, road: Road | null): LimitSample | null {
     const p = { lat, lng };
     let best: { d: number; sample: LimitSample } | null = null;
     for (const a of pointAnswers) {
       if (!nearBBox(p, a.box, MATCH.RADIUS_M)) continue;
+      if (!answerFits(a.road, road)) continue;
       if (angleDiffDeg(course, a.heading) > MATCH.HEADING_TOL_DEG) continue;
       const { distanceM } = nearestOnPolyline(p, a.line);
       if (distanceM <= MATCH.RADIUS_M && (!best || distanceM < best.d)) best = { d: distanceM, sample: a.sample };
@@ -524,7 +599,7 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
     return best?.sample ?? null;
   }
 
-  function keepPointAnswer(lat: number, lng: number, heading: number, res: PointResponse): void {
+  function keepPointAnswer(lat: number, lng: number, heading: number, road: Road | null, res: PointResponse): void {
     // Only an established limit is kept. `unknown` is not, and neither is `statutory`, which M3
     // never shows (R17) and which the matcher's sources could not carry honestly.
     if (res.source !== 'posted' && res.source !== 'cached') return;
@@ -535,6 +610,7 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
       line,
       box: bboxOf(line),
       heading,
+      road,
       sample: {
         limitMps: mphToMps(res.limitMph),
         source: res.source,
@@ -545,7 +621,8 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
     if (pointAnswers.length > MAX_POINT_ANSWERS) pointAnswers.shift();
   }
 
-  function maybePointLookup(lat: number, lng: number, course: number): void {
+  /** Ask the server for this point's limit; `road` is the road the row was on, which the answer then covers. */
+  function maybePointLookup(lat: number, lng: number, course: number, road: Road | null): void {
     if (fallback !== 'aws' || !pointAllowed || pointInFlight || !isOnline()) return;
     pointAllowed = false;
     pointInFlight = true;
@@ -558,7 +635,7 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
       (async () => {
         try {
           const res = await api.lookupPoint({ lat, lng, heading, radiusM: MATCH.RADIUS_M });
-          keepPointAnswer(lat, lng, heading, res);
+          keepPointAnswer(lat, lng, heading, road, res);
         } catch (e) {
           report(e);
         } finally {
@@ -570,10 +647,10 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
 
   /**
    * Match against every fresh tile in memory near the point (plus `own`, when given, even if it
-   * has since been evicted). A point answer covering the position is used when the match is
-   * unknown, or when it is capped. `capped` is true when a truncated tile nearby held the match to
-   * `TRUNCATED_CONFIDENCE_CAP` and no point answer replaced it — the point-lookup trigger counts
-   * that row as unknown.
+   * has since been evicted). A point answer covering the position, asked on the same road
+   * (`answerFits`), is used when the match is unknown, or when it is capped. `capped` is true when a
+   * truncated tile nearby held the match to `TRUNCATED_CONFIDENCE_CAP` and no point answer replaced
+   * it — the point-lookup trigger counts that row as unknown.
    */
   function evaluate(lat: number, lng: number, course: number, own?: DecodedTile): Evaluated {
     const tiles = freshTiles();
@@ -581,22 +658,20 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
     const p = { lat, lng };
     const cands = candidatesNear(tiles, p, MATCH.RADIUS_M);
     const result = matchLimit(course, cands);
+    const fromPoint = (): LimitSample | null =>
+      course >= 0 && pointAnswers.length > 0 ? pointAnswerAt(lat, lng, normalizeDeg(course), roadOf(result, cands, normalizeDeg(course))) : null;
     if (result.source === 'unknown' || result.source === 'statutory') {
       // A server point answer is posted or cached: it beats no answer and beats a class default.
-      if (course >= 0) {
-        const fromPoint = pointAnswerAt(lat, lng, normalizeDeg(course));
-        if (fromPoint) return { sample: fromPoint, capped: false, result: null, cands };
-      }
+      const answer = fromPoint();
+      if (answer) return { sample: answer, capped: false, result: null, cands };
       return { sample: toSample(result), capped: false, result, cands };
     }
     const sample = toSample(result);
     if (truncatedNear(tiles, p, MATCH.RADIUS_M)) {
       // The server's point answer beats a capped match: its candidate query is not truncated, so
       // it sees the road the tile may have dropped. This is what the capped row's lookup was for.
-      if (course >= 0) {
-        const fromPoint = pointAnswerAt(lat, lng, normalizeDeg(course));
-        if (fromPoint) return { sample: fromPoint, capped: false, result: null, cands };
-      }
+      const answer = fromPoint();
+      if (answer) return { sample: answer, capped: false, result: null, cands };
       return {
         sample: { ...sample, matchConfidence: Math.min(sample.matchConfidence, TRUNCATED_CONFIDENCE_CAP) },
         capped: true,
@@ -614,9 +689,18 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
    * the car was last matched to alone, while it is still one of those it may be on and within
    * `STAY_MAX_M` of where it was. A road matched alone becomes the one to stay on. A match held
    * down by a truncated tile stays down (the car's road may be the one the server dropped).
+   *
+   * The car's speed (mph; null when unknown) weighs in twice (see the header): an actionable limit
+   * the car is past the speeding line of gives way to a faster road beside it (`fasterRoad`), and so
+   * does the road stayed on (`overtaken`).
    */
-  function live(lat: number, lng: number, course: number): Evaluated {
+  function live(lat: number, lng: number, course: number, speedMph: number | null): Evaluated {
     const e = evaluate(lat, lng, course);
+    if (speedMph !== null) {
+      const faster = limitActionable(e.sample) ? fasterRoad(e, course, speedMph) : null;
+      fasterKey = faster?.key ?? null;
+      if (faster !== null) return { ...e, sample: signOnly(faster.limitMph), faster: true };
+    }
     if (limitShown(e.sample)) {
       if (e.result !== null && alone(e.result)) keepStay(e.result.key, e.cands, lat, lng);
       return e;
@@ -628,10 +712,66 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
       return { ...e, sample: signOnly(single.limitMph) };
     }
     if (stay !== null && metresBetween(stay.lat, stay.lng, lat, lng) <= STAY_MAX_M) {
+      if (speedMph !== null) stay = overtaken(stay, e.cands, course, speedMph, lat, lng);
       const kept = signMatch(course, e.cands, stay);
       if (alone(kept)) return { ...e, sample: signOnly(kept.limitMph) };
     }
     return e;
+  }
+
+  /**
+   * The car is past the speeding line of the row's actionable limit (or, on the road the last row
+   * gave way to, `fasterKey`, past that line less `SPEEDING_END_BUFFER_MPH`): the nearest other
+   * OpenStreetMap way within `MATCH.RADIUS_M`, and no more than `MATCH.PARALLEL_MARGIN_M` farther
+   * than the matched road, whose bearing is within `FASTER_ROAD_HEADING_TOL_DEG` of the course and
+   * whose limit (`namedLimit`) is higher, which the car may be on instead; null when the car is under
+   * the line or no such road is there.
+   */
+  function fasterRoad(e: Evaluated, course: number, speedMph: number): { key: string; limitMph: number } | null {
+    if (e.sample.limitMps === null) return null;
+    const limitMph = Math.round(mpsToMph(e.sample.limitMps));
+    const line = speedingLine(limitMph);
+    if (!(speedMph > line - SPEEDING_END_BUFFER_MPH)) return null;
+    const own = roadOf(e.result, e.cands, course);
+    const matched = e.cands.find((c) => c.key === e.result?.key) ?? e.cands.find((c) => c.key === own?.key);
+    const reach = (matched?.distanceM ?? 0) + MATCH.PARALLEL_MARGIN_M;
+    let best: { d: number; key: string; limitMph: number } | null = null;
+    for (const c of e.cands) {
+      if (c.provider !== 'osm' || !inRadius(c) || c.distanceM > reach || c.key === e.result?.key || c.key === own?.key) continue;
+      if (!(speedMph > line) && c.key !== fasterKey) continue;
+      if (!headingWithin(course, c, FASTER_ROAD_HEADING_TOL_DEG)) continue;
+      const named = namedLimit(c);
+      if (named === null || named <= limitMph) continue;
+      if (best === null || c.distanceM < best.d) best = { d: c.distanceM, key: c.key, limitMph: named };
+    }
+    return best === null ? null : { key: best.key, limitMph: best.limitMph };
+  }
+
+  /**
+   * The road stayed on, unless the car is past its limit's speeding line and an OpenStreetMap way of
+   * a higher limit is among those within `MATCH.PARALLEL_MARGIN_M` of the nearest one passing the
+   * heading test: then the nearest such way, which becomes the one stayed on.
+   */
+  function overtaken(
+    s: StayOn & { lat: number; lng: number },
+    cands: readonly Candidate[],
+    course: number,
+    speedMph: number,
+    lat: number,
+    lng: number
+  ): StayOn & { lat: number; lng: number } {
+    const stayed = namedLimit({ provider: 'osm', limitMph: s.limitMph, highway: s.highway });
+    if (stayed === null || !(speedMph > speedingLine(stayed))) return s;
+    const roads = cands
+      .filter((c) => c.provider === 'osm' && inRadius(c) && headingWithin(course, c, MATCH.HEADING_TOL_DEG))
+      .sort((a, b) => a.distanceM - b.distanceM || (a.key < b.key ? -1 : 1));
+    const nearest = roads[0];
+    if (nearest === undefined) return s;
+    const faster = roads.find((c) => {
+      const named = namedLimit(c);
+      return c.distanceM <= nearest.distanceM + MATCH.PARALLEL_MARGIN_M && named !== null && named > stayed;
+    });
+    return faster === undefined ? s : { key: faster.key, highway: faster.highway, limitMph: faster.limitMph, lat, lng };
   }
 
   /** The road an answer names, kept to stay on when it is an OpenStreetMap way. */
@@ -654,7 +794,7 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
     }
     if (road === null) return null;
     const along = road.oneway === -1 ? road.bearingDeg + 180 : road.bearingDeg;
-    const { sample } = live(lat, lng, normalizeDeg(along));
+    const { sample } = live(lat, lng, normalizeDeg(along), null);
     return sample.limitMps === null ? null : sample;
   }
 
@@ -728,7 +868,8 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
       const loaded = memoryTile(key) !== undefined;
       // Not in memory: from SQLite, else from the network at once (`needOwn`).
       if (!loaded) needOwn(key, lat, lng, course);
-      const { sample, capped } = live(lat, lng, course);
+      const e = live(lat, lng, course, speedMps === null ? null : mpsToMph(speedMps));
+      const { sample, capped } = e;
 
       if (!loaded) {
         // The car's own tile is not here yet. A neighbour's buffered segment may still establish
@@ -742,10 +883,11 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
       // A crawl's course is noise: a match the sign can't show keeps the last limit within 30 m.
       const out = limitShown(sample) ? sample : (held() ?? sample);
       if (limitShown(out)) last = { lat, lng, sample: out };
-      // A default is a gap the server's point answer may fill with a posted limit, like unknown.
-      if ((sample.source === 'unknown' || sample.source === 'statutory' || capped) && moving) {
+      // A default is a gap the server's point answer may fill with a posted limit, like unknown. A
+      // row that gave way to a faster road is not: its match was posted, so an answer adds nothing.
+      if ((sample.source === 'unknown' || sample.source === 'statutory' || capped) && moving && e.faster !== true) {
         unknownRun += 1;
-        if (unknownRun >= UNKNOWN_ROWS_BEFORE_POINT_LOOKUP) maybePointLookup(lat, lng, course);
+        if (unknownRun >= UNKNOWN_ROWS_BEFORE_POINT_LOOKUP) maybePointLookup(lat, lng, course, roadOf(e.result, e.cands, normalizeDeg(course)));
       } else {
         unknownRun = 0;
       }
@@ -787,6 +929,7 @@ export function createSpeedLimitClient(deps: SpeedLimitClientDeps): SpeedLimitCl
       unknownRun = 0;
       last = null;
       stay = null;
+      fasterKey = null;
     },
 
     purgeExpired() {

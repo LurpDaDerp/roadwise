@@ -10,6 +10,7 @@ import {
   MISSING_RETRY_MAX_MS,
   missingRetryMs,
   SIGN_ONLY_CONFIDENCE,
+  FASTER_ROAD_HEADING_TOL_DEG,
   STAY_MAX_M,
   STICKY_RADIUS_M,
   TRUNCATED_CONFIDENCE_CAP,
@@ -1215,5 +1216,179 @@ describe('the sign through a crawl and through an ambiguous stretch', () => {
     await client.lookupStored(LAT, far, EAST);
     expect(client.lookup(LAT, far, EAST, MOVING)).toMatchObject({ source: 'posted' });
     expect(ambiguous()).toMatchObject({ parallelRoads: true });
+  });
+});
+
+describe('the limit follows a turn onto a faster road', () => {
+  const RAD = Math.PI / 180;
+  const SLOW = { gnssValid: true, speedMps: 10 };
+  /** 27 m/s is 60.4 mph: past a 25's line (28.2) and a 45's (51.4), under a 60's (69.4). */
+  const FAST = { gnssValid: true, speedMps: 27 };
+
+  describe('a point answer covers the road it was asked on', () => {
+    const answer: PointResponse = { limitMph: 25, source: 'cached', matchConfidence: 0.7, parallelRoads: false, provider: 'aws' };
+    /** An untagged residential street along the corridor's line. */
+    const street = () => road({ id: 'street', limitMph: null, highway: 'residential' });
+    /** An untagged one-way on-ramp leaving the street 120 m east of the start, 20° to its left (bearing 70°). */
+    const rampAt = (m: number) => ({ lat: LAT + mLat(m * Math.cos(70 * RAD)), lng: LNG0 + mLng(120 + m * Math.sin(70 * RAD)) });
+    const ramp = () => road({ id: 'ramp', limitMph: null, highway: 'motorway_link', oneway: 1, line: encodePolyline([rampAt(0), rampAt(400)]) });
+
+    it("a ramp leaving the street within the answer's reach keeps its own default, sign-only, while the street ahead takes the answer", async () => {
+      const { api, lookupPoint } = fakeApi({ segmentsFor: () => [street(), ramp()], fallback: 'aws', point: answer });
+      make(api).startTrip(LAT, LNG0, EAST);
+      await client.settled();
+      for (let m = 0; m <= 80; m += 20) {
+        expect(client.lookup(LAT, LNG0 + mLng(m), EAST, SLOW)).toMatchObject({ source: 'statutory', limitMps: mphToMps(25) });
+        await client.settled();
+      }
+      expect(lookupPoint).toHaveBeenCalledTimes(1);
+      // The street ahead: the answer.
+      expect(client.lookup(LAT, LNG0 + mLng(100), EAST, SLOW)).toEqual({ limitMps: mphToMps(25), source: 'cached', matchConfidence: 0.7, parallelRoads: false });
+      // 60 m up the ramp: 20.5 m from the street, inside the answer's 150 m ahead and 20° off its heading.
+      const onRamp = rampAt(60);
+      const s = client.lookup(onRamp.lat, onRamp.lng, 70, SLOW)!;
+      expect(s).toEqual(signOnly(45));
+      expect(limitActionable(s)).toBe(false);
+    });
+
+    it("a ramp the answer doesn't cover may ask for its own, within the one lookup a prefetch allows", async () => {
+      const { api, lookupPoint } = fakeApi({ segmentsFor: () => [street(), ramp()], fallback: 'aws', point: answer });
+      make(api).startTrip(LAT, LNG0, EAST);
+      await client.settled();
+      for (let m = 0; m <= 80; m += 20) {
+        client.lookup(LAT, LNG0 + mLng(m), EAST, SLOW);
+        await client.settled();
+      }
+      expect(lookupPoint).toHaveBeenCalledTimes(1);
+      // 5 rows up the ramp (its default, sign-only): no second lookup until a prefetch allows one.
+      for (let m = 60; m <= 140; m += 20) {
+        const at = rampAt(m);
+        expect(limitActionable(client.lookup(at.lat, at.lng, 70, SLOW)!)).toBe(false);
+        await client.settled();
+      }
+      expect(lookupPoint).toHaveBeenCalledTimes(1);
+      client.prefetch(LAT, LNG0 + mLng(100), EAST);
+      await client.settled();
+      const next = rampAt(160);
+      client.lookup(next.lat, next.lng, 70, SLOW);
+      await client.settled();
+      expect(lookupPoint).toHaveBeenCalledTimes(2);
+      expect(lookupPoint).toHaveBeenLastCalledWith(expect.objectContaining({ lat: next.lat, lng: next.lng }));
+    });
+
+    it('a capped match near a truncated tile takes the answer only on the road it was asked on', async () => {
+      const { api, lookupPoint } = fakeApi({ truncated: true, segmentsFor: () => [street(), ramp()], fallback: 'aws', point: { ...answer, source: 'posted', matchConfidence: 0.95, provider: 'osm' } });
+      make(api).startTrip(LAT, LNG0, EAST);
+      await client.settled();
+      for (let m = 0; m <= 80; m += 20) {
+        client.lookup(LAT, LNG0 + mLng(m), EAST, SLOW);
+        await client.settled();
+      }
+      expect(lookupPoint).toHaveBeenCalledTimes(1);
+      expect(client.lookup(LAT, LNG0 + mLng(100), EAST, SLOW)).toMatchObject({ source: 'posted', matchConfidence: 0.95 });
+      const onRamp = rampAt(60);
+      expect(limitActionable(client.lookup(onRamp.lat, onRamp.lng, 70, SLOW)!)).toBe(false);
+    });
+  });
+
+  describe("the car's speed against a faster road beside the match", () => {
+    const posted25 = { limitMps: mphToMps(25), source: 'posted', matchConfidence: 0.95, parallelRoads: false };
+    /** A posted 25 mph street along the corridor's line, the car on it. */
+    const street = () => road({ id: 'street', limitMph: 25, highway: 'residential' });
+    /** A posted 60 mph one-way motorway eastbound, `northM` north of the street. */
+    const motorway = (northM: number) =>
+      road({ id: 'motorway', limitMph: 60, highway: 'motorway', oneway: 1, line: encodePolyline([{ lat: LAT + mLat(northM), lng: -122.333 }, { lat: LAT + mLat(northM), lng: -122.299 }]) });
+
+    async function over(segments: LimitSegment[]): Promise<void> {
+      await store(keyAt(LAT, LNG0), segments);
+      make(fakeApi().api);
+      await client.lookupStored(LAT, LNG0, EAST);
+    }
+
+    /**
+     * A posted 60 mph one-way trunk the car is turning onto, bearing 40° (50° off the eastbound
+     * course: past the matcher's 45°, inside `FASTER_ROAD_HEADING_TOL_DEG`), crossing 4 m north of
+     * the street 100 m east of the start: 2.6 m from the car there.
+     */
+    const turnOnto = () => {
+      const dir = { e: Math.sin(40 * RAD), n: Math.cos(40 * RAD) };
+      const at = (m: number) => ({ lat: LAT + mLat(4 + m * dir.n), lng: LNG0 + mLng(100 + m * dir.e) });
+      return road({ id: 'trunk', limitMph: 60, highway: 'trunk', oneway: 1, line: encodePolyline([at(-300), at(300)]) });
+    };
+    const mps = (v: number) => ({ gnssValid: true, speedMps: mphToMps(v) });
+
+    it("mid-turn onto a 60 mph road, past the street's line: not acted on, and the sign shows 60", async () => {
+      expect(FASTER_ROAD_HEADING_TOL_DEG).toBe(60);
+      await over([street(), turnOnto()]);
+      const fast = client.lookup(LAT, LNG0 + mLng(100), EAST, FAST)!;
+      expect(fast).toEqual(signOnly(60));
+      expect(limitActionable(fast)).toBe(false);
+      expect(limitShown(fast)).toBe(true);
+    });
+
+    it("under the street's line, the street's own 25; once given way, held until under the line less 2 mph", async () => {
+      await over([street(), turnOnto()]);
+      // 27.5 mph: under the 25's line (28.2), over it less 2 (26.2).
+      expect(client.lookup(LAT, LNG0 + mLng(100), EAST, mps(27.5))).toEqual(posted25);
+      expect(client.lookup(LAT, LNG0 + mLng(101), EAST, FAST)).toEqual(signOnly(60));
+      expect(client.lookup(LAT, LNG0 + mLng(102), EAST, mps(27.5))).toEqual(signOnly(60));
+      const slow = client.lookup(LAT, LNG0 + mLng(103), EAST, mps(25))!;
+      expect(slow).toEqual(posted25);
+      expect(limitActionable(slow)).toBe(true);
+      expect(client.lookup(LAT, LNG0 + mLng(104), EAST, mps(27.5))).toEqual(posted25);
+    });
+
+    it('a car speeding on a street with no faster road it could be on is judged as always', async () => {
+      // The motorway 40 m away: out of reach.
+      await over([street(), motorway(40)]);
+      expect(client.lookup(LAT, LNG0 + mLng(100), EAST, FAST)).toEqual(posted25);
+      // A parallel motorway 15 m away, the street matched at 0 m: past the parallel margin, a road of
+      // its own (a frontage road beside a motorway).
+      await over([street(), motorway(15)]);
+      expect(client.lookup(LAT, LNG0 + mLng(100), EAST, FAST)).toEqual(posted25);
+      // Westbound, against the one-way motorway 15 m away: the car can't be on it.
+      await over([street(), motorway(15)]);
+      expect(client.lookup(LAT, LNG0 + mLng(100), 270, FAST)).toEqual(posted25);
+      // A 60 mph road crossing 10 m ahead, 90° off the course.
+      const cross = road({ id: 'cross', limitMph: 60, highway: 'trunk', line: encodePolyline([{ lat: LAT - mLat(500), lng: LNG0 + mLng(110) }, { lat: LAT + mLat(500), lng: LNG0 + mLng(110) }]) });
+      await over([street(), cross]);
+      expect(client.lookup(LAT, LNG0 + mLng(100), EAST, FAST)).toEqual(posted25);
+      // A slower road beside it changes nothing either.
+      const lane = road({ id: 'lane', limitMph: 25, highway: 'residential', line: encodePolyline([{ lat: LAT + mLat(15), lng: -122.333 }, { lat: LAT + mLat(15), lng: -122.299 }]) });
+      await over([road({ id: 'street', limitMph: 35, highway: 'secondary' }), lane]);
+      expect(client.lookup(LAT, LNG0 + mLng(100), EAST, FAST)).toMatchObject({ source: 'posted', limitMps: mphToMps(35) });
+    });
+
+    it("a fill-in naming a higher number for the car's own road is not a faster road", async () => {
+      // A posted 30 secondary with an HPMS segment for it 2 m north carrying 35, the car at 40 mph.
+      const hpms = road({ id: 'h1', provider: 'hpms', limitMph: 35, highway: 'secondary', line: encodePolyline([{ lat: LAT + mLat(2), lng: -122.333 }, { lat: LAT + mLat(2), lng: -122.299 }]) });
+      await over([road({ id: 'street', limitMph: 30, highway: 'secondary' }), hpms]);
+      const s = client.lookup(LAT, LNG0 + mLng(100), EAST, mps(40))!;
+      expect(s).toMatchObject({ source: 'posted', limitMps: mphToMps(30) });
+      expect(limitActionable(s)).toBe(true);
+    });
+  });
+
+  describe('the road stayed on gives way to a faster one', () => {
+    /** An untagged one-way on-ramp east along the corridor's line for 600 m. */
+    const ramp = () =>
+      road({ id: 'ramp', limitMph: null, highway: 'motorway_link', oneway: 1, line: encodePolyline([{ lat: LAT, lng: LNG0 - mLng(100) }, { lat: LAT, lng: LNG0 + mLng(600) }]) });
+    /** The 60 mph mainline, 6 m north of the ramp from 300 m east of the start. */
+    const mainline = () =>
+      road({ id: 'mainline', limitMph: 60, highway: 'motorway', oneway: 1, line: encodePolyline([{ lat: LAT + mLat(6), lng: LNG0 + mLng(300) }, { lat: LAT + mLat(6), lng: -122.299 }]) });
+    const beside = (m: number, opts: { gnssValid: boolean; speedMps: number }) => client.lookup(LAT + mLat(3), LNG0 + mLng(m), EAST, opts);
+
+    it("the ramp's 45 is not carried onto the mainline once the car is past the ramp's line", async () => {
+      await store(keyAt(LAT, LNG0), [ramp(), mainline()]);
+      make(fakeApi().api);
+      await client.lookupStored(LAT, LNG0, EAST);
+      // On the ramp alone: its default, sign-only, and the road stayed on.
+      expect(client.lookup(LAT, LNG0 + mLng(100), EAST, MOVING)).toEqual(signOnly(45));
+      // Beside the mainline under the ramp's line (44.7 mph): still the ramp.
+      expect(beside(400, MOVING)).toEqual(signOnly(45));
+      // Past the ramp's line (60.4 mph): the mainline's 60, and from then on the mainline is the road stayed on.
+      expect(beside(420, FAST)).toEqual(signOnly(60));
+      expect(beside(440, MOVING)).toEqual(signOnly(60));
+    });
   });
 });

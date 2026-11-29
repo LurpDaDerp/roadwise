@@ -42,10 +42,10 @@ describe('judgedLimitMph — min(posted × grip factor, sight cap)', () => {
 
   // Design table 3.3: the speeding line at the judged limit, 1 dp.
   test.each<[RoadGrip | 'dry', number[]]>([
-    ['dry', [28.2, 39.8, 51.4, 63.0, 74.6]],
-    ['wet', [25.3, 35.7, 46.2, 56.6, 67.1]],
-    ['water', [23.9, 33.7, 43.6, 53.4, 63.3]],
-    ['snow', [22.4, 31.7, 41.0, 50.2, 59.5]],
+    ['dry', [28.2, 39.8, 51.4, 63.3, 75.6]],
+    ['wet', [25.3, 35.7, 46.2, 56.7, 67.5]],
+    ['water', [23.9, 33.7, 43.6, 53.4, 63.6]],
+    ['snow', [22.4, 31.7, 41.0, 50.2, 59.6]],
     ['ice', [19.5, 27.6, 35.7, 43.9, 52.0]],
   ])('%s: the line at 25, 35, 45, 55 and 65', (grip, lines) => {
     const road: RoadStamp | undefined = grip === 'dry' ? undefined : { g: grip };
@@ -53,11 +53,12 @@ describe('judgedLimitMph — min(posted × grip factor, sight cap)', () => {
     expect(got).toEqual(lines);
   });
 
-  test('on a wet road the line sits at or just over the posted limit, never under it', () => {
+  test('on a wet road the line sits at or just over the posted limit, never under it, and always under the dry line', () => {
     for (let limit = 25; limit <= 85; limit += 5) {
       const line = speedingLine(judgedLimitMph(limit, { g: 'wet' }));
       expect(line).toBeGreaterThanOrEqual(limit);
-      expect(line).toBeLessThan(limit + 3);
+      expect(line).toBeLessThan(speedingLine(limit));
+      if (limit <= 65) expect(line).toBeLessThan(limit + 3);
     }
   });
 
@@ -70,9 +71,9 @@ describe('judgedLimitMph — min(posted × grip factor, sight cap)', () => {
     expect(judgedLimitMph(30, { g: 'wet', cap: 35 })).toBe(27);
   });
 
-  test('a cap under the limit caps it: 55 → 63.0, 45 → 51.4, 35 → 39.8, 65 only above 65', () => {
-    expect(roundTo(speedingLine(judgedLimitMph(65, { cap: 55 })), 1)).toBe(63.0);
-    expect(roundTo(speedingLine(judgedLimitMph(70, { cap: 55 })), 1)).toBe(63.0);
+  test('a cap under the limit caps it: 55 → 63.3, 45 → 51.4, 35 → 39.8, 65 only above 65', () => {
+    expect(roundTo(speedingLine(judgedLimitMph(65, { cap: 55 })), 1)).toBe(63.3);
+    expect(roundTo(speedingLine(judgedLimitMph(70, { cap: 55 })), 1)).toBe(63.3);
     expect(roundTo(speedingLine(judgedLimitMph(65, { cap: 45 })), 1)).toBe(51.4);
     expect(roundTo(speedingLine(judgedLimitMph(65, { cap: 35 })), 1)).toBe(39.8);
     expect(judgedLimitMph(65, { cap: 65 })).toBe(65);

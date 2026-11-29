@@ -64,7 +64,7 @@ export interface DriveNumbers {
 
 const IDLE_MIN = Math.round(IDLE_END_S / 60);
 
-/** How far over a limit (mph) the speeding line sits, to the nearest mph: 3 at 25, 5 at 35, 10 at 65. */
+/** How far over a limit (mph) the speeding line sits, to the nearest mph: 3 at 25, 5 at 35, 11 at 65, 12 at 70. */
 const overAt = (limitMph: number): number => Math.round(speedTolerance(limitMph));
 
 /**
@@ -159,7 +159,7 @@ export const rules = (autoDrives: boolean, n: DriveNumbers): RuleSection[] => [
     title: 'Speeding',
     icon: 'speedometer-outline',
     lines: [
-      `Speeding starts a little over the posted limit, and a little further over on faster roads: about ${overAt(25)} mph over at 25 mph, ${overAt(35)} at 35, ${overAt(45)} at 45, ${overAt(55)} at 55, and ${overAt(65)} at 65.`,
+      `Speeding starts a little over the posted limit, and a little further over on faster roads: about ${overAt(25)} mph over at 25 mph, ${overAt(35)} at 35, ${overAt(45)} at 45, ${overAt(55)} at 55, ${overAt(65)} at 65, and ${overAt(70)} at 70.`,
       `You hear a chime and see “${hudCopy.alert.speeding}” when you cross that line. Every second over it counts, and it counts more the further over you are. The same amount over counts more on a slow street than on a highway.`,
       'If RoadWise doesn’t know the limit, nothing counts as speeding.',
     ],

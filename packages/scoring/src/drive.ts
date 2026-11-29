@@ -7,7 +7,7 @@ import { roundTo } from './num';
 import { DASHCAM_MIN_COVERAGE, DASHCAM_MIN_MOVING_S, DASHCAM_MIN_MPH, MIN_SCORED_MILES, MIN_SCORED_S, PHONE_SEVERE_S } from './thresholds';
 
 /** Bumped whenever the rules a drive is judged by change; stored with every drive. */
-export const SCORING_VERSION = 13;
+export const SCORING_VERSION = 14;
 
 export type EventType = 'speeding' | 'hard_brake' | 'hard_accel' | 'hard_corner' | 'phone_pickup' | 'eyes_off' | 'drowsy';
 
@@ -125,17 +125,26 @@ export function keepDashcamEvents<E extends DashcamLimitEvent>(uploaded: readonl
 /** The speeding line is never closer than this to the posted limit (mph): it matters under about 11 mph. */
 export const SPEEDING_TOLERANCE_MIN_MPH = 1;
 
+/** Above this limit (mph) the tolerance curves upward, so faster roads get a little more room. */
+export const SPEEDING_CURVE_FROM_MPH = 45;
+
+/** The curve's divisor: the tolerance gains (L − `SPEEDING_CURVE_FROM_MPH`)² / this many mph. */
+export const SPEEDING_CURVE_DIVISOR = 400;
+
 /**
- * T(L): the tolerance over the posted limit, mph: 0.16 L − 0.8 (25 → 3.2, 35 → 4.8, 45 → 6.4,
- * 55 → 8, 65 → 9.6), never under `SPEEDING_TOLERANCE_MIN_MPH`. Written (4L − 20) / 25.
+ * T(L): the tolerance over the posted limit, mph: (4L − 20) / 25 + max(0, L − 45)² / 400, never
+ * under `SPEEDING_TOLERANCE_MIN_MPH`. Straight 0.16 L − 0.8 up to 45 mph (25 → 3.2, 35 → 4.8,
+ * 45 → 6.4), then curving up smoothly (55 → 8.25, 65 → 10.6, 70 → 11.96).
  */
 export function speedTolerance(limitMph: number): number {
-  return Math.max(SPEEDING_TOLERANCE_MIN_MPH, (4 * limitMph - 20) / 25);
+  const past = Math.max(0, limitMph - SPEEDING_CURVE_FROM_MPH);
+  return Math.max(SPEEDING_TOLERANCE_MIN_MPH, (4 * limitMph - 20) / 25 + (past * past) / SPEEDING_CURVE_DIVISOR);
 }
 
 /**
- * The speeding line A(L) = L + T(L) = 1.16 L − 0.8 mph (at least L + 1): speeding is judged,
- * weighed and alerted from it, and the halo's tint is half way to red there.
+ * The speeding line A(L) = L + T(L) mph (at least L + 1; 1.16 L − 0.8 up to 45 mph, 63.25 at 55,
+ * 75.6 at 65): speeding is judged, weighed and alerted from it, and the halo's tint is half way to
+ * red there.
  */
 export function speedingLine(limitMph: number): number {
   return limitMph + speedTolerance(limitMph);

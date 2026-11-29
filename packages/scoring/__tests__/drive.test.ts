@@ -1,6 +1,8 @@
 import {
   DASHCAM_EVENT_TYPES,
   SCORING_VERSION,
+  SPEEDING_CURVE_DIVISOR,
+  SPEEDING_CURVE_FROM_MPH,
   SPEEDING_MAX_OVER_MPH,
   SPEEDING_TOLERANCE_MIN_MPH,
   classifyDrive,
@@ -25,7 +27,7 @@ const ev = (p: Partial<DriveEvent> & Pick<DriveEvent, 'type' | 'tier'>): DriveEv
   return { id: `e${seq}`, startedAt: 1_000_000 + seq * 1000, durationS: 0, ...p };
 };
 
-describe('speedTolerance and speedingLine — A(L) = 1.16 L − 0.8, at least L + 1', () => {
+describe('speedTolerance and speedingLine — T(L) = (4L − 20)/25 + max(0, L − 45)²/400, at least 1', () => {
   test.each([
     [12, 1.12],
     [15, 1.6],
@@ -35,17 +37,23 @@ describe('speedTolerance and speedingLine — A(L) = 1.16 L − 0.8, at least L 
     [35, 4.8],
     [40, 5.6],
     [45, 6.4],
-    [50, 7.2],
-    [55, 8],
-    [60, 8.8],
-    [65, 9.6],
-    [70, 10.4],
-    [75, 11.2],
-    [80, 12],
-    [85, 12.8],
+    [50, 7.2625],
+    [55, 8.25],
+    [60, 9.3625],
+    [65, 10.6],
+    [70, 11.9625],
+    [75, 13.45],
+    [80, 15.0625],
+    [85, 16.8],
   ])('L=%i → T=%f', (L, T) => {
     expect(speedTolerance(L)).toBeCloseTo(T, 9);
-    expect(speedingLine(L)).toBeCloseTo(1.16 * L - 0.8, 9);
+    expect(speedingLine(L)).toBeCloseTo(L + T, 9);
+  });
+
+  test('up to 45 mph the line is 1.16 L − 0.8', () => {
+    expect(SPEEDING_CURVE_FROM_MPH).toBe(45);
+    expect(SPEEDING_CURVE_DIVISOR).toBe(400);
+    for (let L = 12; L <= 45; L += 1) expect(speedingLine(L)).toBeCloseTo(1.16 * L - 0.8, 9);
   });
 
   test('the line is never closer than 1 mph to the limit (under about 11 mph the formula gives less)', () => {
@@ -57,8 +65,20 @@ describe('speedTolerance and speedingLine — A(L) = 1.16 L − 0.8, at least L 
     expect(speedingLine(10)).toBe(11);
   });
 
-  test('above the floor the tolerance rises 0.16 mph for every mph of limit', () => {
-    for (let L = 12; L < 85; L += 1) expect(speedTolerance(L + 1) - speedTolerance(L)).toBeCloseTo(0.16, 9);
+  test('above the floor the tolerance rises 0.16 mph per mph up to 45, then a little more for every mph after', () => {
+    for (let L = 12; L < 45; L += 1) expect(speedTolerance(L + 1) - speedTolerance(L)).toBeCloseTo(0.16, 9);
+    let step = 0.16;
+    for (let L = 45; L < 85; L += 1) {
+      const next = speedTolerance(L + 1) - speedTolerance(L);
+      expect(next).toBeGreaterThan(step);
+      step = next;
+    }
+  });
+
+  test('the curve joins the straight line smoothly at 45 mph: no jump in value or slope', () => {
+    const h = 1e-4;
+    expect(speedTolerance(45 + h) - speedTolerance(45)).toBeCloseTo(0.16 * h, 7);
+    expect(speedTolerance(45) - speedTolerance(45 - h)).toBeCloseTo(0.16 * h, 7);
   });
 });
 
@@ -71,10 +91,10 @@ describe('speedTier — tier boundaries for every row', () => {
     [30, 34, 38, 43],
     [35, 39.8, 43.8, 48.8],
     [45, 51.4, 55.4, 60.4],
-    [55, 63, 67, 72],
-    [60, 68.8, 72.8, 77.8],
-    [65, 74.6, 78.6, 83.6],
-    [70, 80.4, 84.4, 89.4],
+    [55, 63.25, 67.25, 72.25],
+    [60, 69.3625, 73.3625, 78.3625],
+    [65, 75.6, 79.6, 84.6],
+    [70, 81.9625, 85.9625, 90.9625],
   ] as const)('L=%i: minor >%f, moderate >%f, severe >%f', (L, minor, moderate, severe) => {
     expect(speedTier(minor, L)).toBeNull();
     expect(speedTier(minor + 0.1, L)).toBe('minor');
@@ -219,9 +239,9 @@ describe('keepDashcamEvents passes a phone pickup untouched', () => {
   });
 });
 
-test('SCORING_VERSION is 13 and the barrel exports the API, and nothing about points or zones', () => {
-  expect(SCORING_VERSION).toBe(13);
-  expect(barrel.SCORING_VERSION).toBe(13);
+test('SCORING_VERSION is 14 and the barrel exports the API, and nothing about points or zones', () => {
+  expect(SCORING_VERSION).toBe(14);
+  expect(barrel.SCORING_VERSION).toBe(14);
   expect(barrel.speedingLine).toBe(speedingLine);
   expect(speedTolerance.length).toBe(1);
   expect(speedTier.length).toBe(2);
