@@ -7,7 +7,7 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 import { HOST_RE } from '@/lib/linkDomain';
 
-import appConfig, { ALWAYS_LOCATION_COPY, androidAppLinks, googleServicesFile, LINK_HOST_RE, PERMISSION_COPY } from '../../app.config';
+import appConfig, { ALWAYS_LOCATION_COPY, androidAppLinks, googleServicesFile, LINK_HOST_RE, PERMISSION_COPY, runtimeVersionFor } from '../../app.config';
 
 // Local shapes: the app's tsconfig carries no Node types.
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- the same module app.config reads
@@ -88,6 +88,12 @@ describe('the Android config', () => {
 describe('the runtime version (release gate, C0-I1)', () => {
   test('is the fingerprint policy, never appVersion', () => {
     expect(build().runtimeVersion).toEqual({ policy: 'fingerprint' });
+  });
+
+  test('only the local dev server serves a fixed label (manifests answer at once)', () => {
+    expect(runtimeVersionFor({})).toEqual({ policy: 'fingerprint' });
+    expect(runtimeVersionFor({ ROADWISE_DEV_SERVER: '0' })).toEqual({ policy: 'fingerprint' });
+    expect(runtimeVersionFor({ ROADWISE_DEV_SERVER: '1' })).toBe('dev-server');
   });
 
   test('EAS Update is configured (the policy is only meaningful with an update URL)', () => {

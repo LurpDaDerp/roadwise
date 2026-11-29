@@ -88,6 +88,20 @@ export function androidAppLinks(linkDomain: string | undefined) {
   ];
 }
 
+/**
+ * The runtime version. Builds and EAS Update always use the fingerprint policy (see below). The
+ * local dev server (`expo start`; metro.config.js sets ROADWISE_DEV_SERVER) serves a fixed label
+ * instead: the dev server works the fingerprint out again on every manifest request,
+ * about 5 s here and longer when cold, and the dev client gives each request only 10 s, so phones
+ * timed out with "Couldn't connect". A development build ignores a dev server's runtime version, and
+ * an update published by mistake with the label reaches no binary.
+ */
+export function runtimeVersionFor(
+  env: Record<string, string | undefined> = process.env
+): ExpoConfig['runtimeVersion'] {
+  return env.ROADWISE_DEV_SERVER === '1' ? 'dev-server' : { policy: 'fingerprint' };
+}
+
 export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   const linkDomain = linkDomainFrom();
   return {
@@ -106,7 +120,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     // contract changes with native code, and under appVersion a later OTA from an older commit could
     // reach a new binary whose rows the old bundle's parser rejects. Each native state
     // is its own runtime, so an update only ever reaches binaries built from the same native code.
-    runtimeVersion: { policy: 'fingerprint' },
+    runtimeVersion: runtimeVersionFor(),
     ios: {
       bundleIdentifier: 'com.lurp.safedrive',
       supportsTablet: false,
