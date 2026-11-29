@@ -1,5 +1,6 @@
 /** @jest-environment node */
-import { CARD_GIF, cardGif, cardSheenSpec, decodePng, displayP3ToSrgb, encodeSheenGif, gifTier, nearestFinder, shineTake, type SheenSpec } from '@/lib/gif';
+import { layerPath } from '@/features/drives/meritReveal';
+import { CARD_GIF, cardGif, cardSheenSpec, decodePng, displayP3ToSrgb, encodeSheenGif, gifTier, layStill, nearestFinder, shineTake, type SheenSpec } from '@/lib/gif';
 
 import { syntheticCard } from '../__fixtures__/card';
 import { composite, makePng, readGif } from '../__fixtures__/codec';
@@ -78,14 +79,19 @@ describe('encodeSheenGif', () => {
     if (x < W / 2) return y < H / 2 ? [20, 40, 160, 255] : [200, 30, 30, 255];
     return y < H / 2 ? [10, 120, 60, 255] : [90, 60, 20, 255];
   });
-  const band = { angleDeg: 40, locations: [0, 0.5, 1], profile: [0, 1, 0], width: 12, color: [255, 255, 255] as const };
-  const spec = (frames: SheenSpec['frames'], take?: Uint8Array): SheenSpec => ({ band, glint: null, frames, take });
+  // Two layers: a narrow strip leaning one way, a wider one leaning the other.
+  const layers = [
+    { angleDeg: 40, locations: [0, 0.5, 1], profile: [0, 1, 0], width: 12 },
+    { angleDeg: -20, locations: [0, 0.5, 1], profile: [0, 1, 0], width: 20 },
+  ];
+  const spec = (frames: SheenSpec['frames'], take?: Uint8Array): SheenSpec => ({ layers, color: [255, 255, 255], frames, take });
+  const none = { centres: [], strength: 0 };
   const pass: SheenSpec['frames'] = [
-    { band: null, glint: null, delay: 40 },
-    { band: { centreX: 5, strength: 0.5 }, glint: null, delay: 40 },
-    { band: { centreX: 20, strength: 0.5 }, glint: null, delay: 40 },
-    { band: { centreX: 35, strength: 0.5 }, glint: null, delay: 40 },
-    { band: null, glint: null, delay: 1800 },
+    { layers: [none, none], delay: 40 },
+    { layers: [{ centres: [5], strength: 0.5 }, none], delay: 40 },
+    { layers: [{ centres: [20], strength: 0.5 }, { centres: [-30], strength: 0.3 }], delay: 40 },
+    { layers: [{ centres: [35, -10], strength: 0.5 }, none], delay: 40 },
+    { layers: [none, none], delay: 1800 },
   ];
 
   test('a looping GIF89a with one frame per step, each drawn over the last, delays kept', async () => {
@@ -147,9 +153,27 @@ describe('encodeSheenGif', () => {
       }
       expect(drawn).toBeLessThan(W * H * 0.8);
     }
-    // The band lightened its middle frame where it crossed, and the last frame is the first again.
+    // The light lightened its middle frame where it crossed, and the last frame is the first again.
     expect(screens[2]).not.toEqual(screens[0]);
     expect(screens[4]).toEqual(screens[0]);
+  });
+
+  test('two strips over one point light it more than either alone', async () => {
+    const lit = async (second: number) => {
+      const gif = readGif(await encodeSheenGif(quarters, spec([{ layers: [{ centres: [20], strength: 0.4 }, { centres: [20], strength: second }], delay: 40 }]), { pause }));
+      const p = gif.palette[composite(gif)[0]![(H / 2) * W + 20]!]!;
+      return p[0]! + p[1]! + p[2]!;
+    };
+    expect(await lit(0.4)).toBeGreaterThan(await lit(0));
+  });
+
+  test('light laid in once (layStill) lightens the image where it reaches, nowhere else', () => {
+    const img = { ...quarters, data: quarters.data.slice() };
+    layStill(img, { layers: [layers[0]!], color: [255, 255, 255], frame: [{ centres: [20], strength: 0.5 }] });
+    const mid = ((H / 2) * W + 20) * 4;
+    expect(img.data[mid]!).toBeGreaterThan(quarters.data[mid]!);
+    const far = ((H - 1) * W + (W - 1)) * 4;
+    expect([...img.data.subarray(far, far + 4)]).toEqual([...quarters.data.subarray(far, far + 4)]);
   });
 
   test('a pixel that takes none of the shine never changes', async () => {
@@ -173,31 +197,35 @@ describe('the share card GIF', () => {
     expect([1, 2, 3, 4, 5, null].map((t) => gifTier(t as never))).toEqual([false, false, false, true, true, false]);
   });
 
-  test('24 frames: at rest, the pass left to right, the band settling, then at rest held', () => {
-    const s = cardSheenSpec(5, 480, 600);
-    const f = s.frames;
-    expect(f).toHaveLength(1 + CARD_GIF.passFrames + CARD_GIF.settleFrames + 1);
-    expect(f).toHaveLength(24);
-    expect(f[0]!.band).toEqual(f[f.length - 1]!.band);
-    expect(f[0]!.delay).toBe(40);
-    expect(f[f.length - 1]!.delay).toBe(1800);
-    expect(f.slice(0, -1).every((x) => x.delay === 40)).toBe(true);
-    const pass = f.slice(1, 1 + CARD_GIF.passFrames).map((x) => x.band!.centreX);
-    for (let i = 1; i < pass.length; i++) expect(pass[i]).toBeGreaterThan(pass[i - 1]!);
-    expect(pass[0]).toBeLessThan(0);
-    expect(pass[pass.length - 1]).toBeGreaterThan(480);
-    // Passing at 0.40, parked at 0.20 (the share card's tier-5 core); the glint flares past its rest.
-    expect(f[1]!.band!.strength).toBe(0.4);
-    expect(f[0]!.band!.strength).toBe(0.2);
-    expect(Math.max(...f.map((x) => x.glint!.opacity))).toBeGreaterThan(0.9);
-    expect(f[0]!.glint).toEqual({ opacity: 0.55, scaleY: 1 });
-    // Tier 4 has no glint.
-    expect(cardSheenSpec(4, 480, 600).glint).toBeNull();
-    expect(cardSheenSpec(4, 480, 600).frames.every((x) => x.glint === null)).toBe(true);
+  test('one cycle of the loop: even frames, the streaks moving on by one step each, the last leading into the first', () => {
+    const [w, h] = [CARD_GIF.width, CARD_GIF.height];
+    const s5 = cardSheenSpec(5, w, h);
+    const f = s5.frames;
+    expect(f).toHaveLength(CARD_GIF.frames);
+    expect(f.every((x) => x.delay === CARD_GIF.frameMs)).toBe(true);
+    expect(CARD_GIF.frames * CARD_GIF.frameMs).toBeLessThanOrEqual(2600);
+    // Only the streaks move; the glare is laid in once, resting.
+    expect(s5.layers).toHaveLength(1);
+    expect(s5.still.layers).toHaveLength(1);
+    expect(s5.still.frame[0]!.strength).toBe(0.12);
+    expect(f[0]!.layers[0]!.strength).toBe(0.32);
+    expect(cardSheenSpec(4, w, h).frames[0]!.layers[0]!.strength).toBe(0.26);
+    // Copy k of frame j sits at from + (p + j / n + k) × gap: one even step a frame, so a step past
+    // the last frame lands every copy where a copy of the first frame sits (or wholly off the card).
+    const { from, gap } = layerPath('streaks', w, h);
+    const stepX = gap / CARD_GIF.frames;
+    const lead = (k: number) => Math.min(...f[k]!.layers[0]!.centres);
+    for (let k = 1; k < f.length; k++) {
+      const d = lead(k) - lead(k - 1);
+      expect(Math.abs(d - stepX) < 1e-6 || Math.abs(d - stepX + gap) < 1e-6).toBe(true);
+    }
+    const after = lead(f.length - 1) + stepX;
+    expect(Math.abs(after - lead(0)) < 1e-6 || Math.abs(after - gap - lead(0)) < 1e-6).toBe(true);
+    expect(lead(0)).toBeGreaterThanOrEqual(from);
   });
 
   test('the shine takes the card’s ground in full and spares the text and the route', () => {
-    const px = syntheticCard(5);
+    const px = syntheticCard(5, 480, 600);
     const take = shineTake(5, { width: 480, height: 600, data: px });
     const at = (x: number, y: number) => take[y * 480 + x];
     expect(at(240, 150)).toBe(255); // open ground
@@ -205,28 +233,34 @@ describe('the share card GIF', () => {
     expect(at(31, 525)).toBe(0); // white facts block
   });
 
-  test('a gold card: a GIF89a of 24 frames under the size cap, text never changing, corners clear', async () => {
-    const px = syntheticCard(5);
-    const bytes = await cardGif(makePng(480, 600, px), 5, { pause });
+  test.each([5, 4] as const)('a tier %i card: a looping GIF89a of one cycle, small, its text never changing, corners clear', async (tier) => {
+    const [w, h] = [CARD_GIF.width, CARD_GIF.height];
+    const bytes = await cardGif(makePng(w, h, syntheticCard(tier, w, h)), tier, { pause });
     expect(String.fromCharCode(...bytes.subarray(0, 6))).toBe('GIF89a');
-    expect(bytes.length).toBeLessThan(CARD_GIF.maxBytes);
+    // Well under the cap: about 0.6 MB.
+    expect(bytes.length).toBeLessThan(800 * 1024);
     const gif = readGif(bytes);
-    expect(gif.frames).toHaveLength(24);
+    expect(gif.loops).toBe(0);
+    expect(gif.frames).toHaveLength(CARD_GIF.frames);
     const screens = composite(gif);
     expect(screens[0]![0]).toBe(255);
-    const score = 460 * 480 + 40;
-    for (const s of screens) expect(s[score]).toBe(screens[0]![score]);
-    expect(screens[10]).not.toEqual(screens[0]);
-    expect(screens[23]).toEqual(screens[0]);
+    // Inside the gold score block (about 307 pt down, 33 pt in).
+    const score = Math.round((307 * h) / 400) * w + Math.round((33 * w) / 320);
+    for (const sc of screens) expect(sc[score]).toBe(screens[0]![score]);
+    // It moves throughout: no two frames in a row alike, the last not yet the first.
+    for (let k = 1; k < screens.length; k++) expect(screens[k]).not.toEqual(screens[k - 1]);
+    expect(screens[screens.length - 1]).not.toEqual(screens[0]);
   });
 
   test('it yields every 60 rows of its own work too, and stops at a yield once cancelled or out of time', async () => {
-    const png = makePng(480, 600, syntheticCard(5));
+    const [w, h] = [CARD_GIF.width, CARD_GIF.height];
+    const png = makePng(w, h, syntheticCard(5, w, h));
+    const bands = Math.ceil(h / 60);
     let pauses = 0;
     await cardGif(png, 5, { pause: async () => void pauses++ });
-    // After the decode, 10 bands of the shine mask, the palette's samples and its 5 sampled frames,
-    // the quantizer, 10 bands of colour lookups, then the 24 frames.
-    expect(pauses).toBe(1 + 10 + 1 + 5 + 1 + 10 + 24);
+    // After the decode, the bands of the shine mask, the glare laid in, the palette's samples and
+    // its 4 sampled frames, the quantizer, the bands of colour lookups, then the frames.
+    expect(pauses).toBe(1 + bands + 1 + 1 + 4 + 1 + bands + CARD_GIF.frames);
     // Cancelled while the mask is still being worked out: nothing after it runs.
     let n = 0;
     await expect(cardGif(png, 5, { pause: async () => void n++, cancelled: () => n >= 3 })).rejects.toThrow('cancelled');

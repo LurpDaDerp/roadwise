@@ -9,17 +9,19 @@ import {
   CARD_FACTS_BOX,
   CARD_SIZE,
   CARD_WORDMARK_BOX,
-  GLINT,
-  glintAlphaAt,
-  glintFlareAt,
+  layerAlphaAt,
+  layerCentres,
+  layerPath,
   MERIT_REVEAL,
+  parkPhase,
+  profileFromLines,
   revealTimeline,
-  SHINE_PROFILE,
+  SHINE_LAYER_NAMES,
+  SHINE_LAYERS,
+  SHINE_PARK,
   shineAlphaAt,
   shineStops,
   shineTravel,
-  sweepCentreAt,
-  sweepEase,
 } from '../meritReveal';
 
 const TIERS: MeritTier[] = [1, 2, 3, 4, 5];
@@ -41,13 +43,13 @@ test("nothing rests before the score's landing pulse has risen and come back", (
   for (const t of TIERS) expect(revealTimeline(t).rest).toBeGreaterThanOrEqual(revealTimeline(t).land + tokens.motion.pulse);
 });
 
-test('every reveal stops on its own within 5 s, and the top one uses nearly all of it', () => {
+test('every landing plays out within 5 s (only a looping shine carries on), the top one longest', () => {
   for (const t of TIERS) expect(revealTimeline(t).rest).toBeLessThanOrEqual(R.max);
-  expect(revealTimeline(5).rest).toBeGreaterThan(4000);
+  expect(revealTimeline(5).rest).toBeGreaterThan(2000);
   expect(revealTimeline(1).rest).toBeLessThan(1000);
 });
 
-test('the ladder: quiet, a tick, a still glow and shine, one pass with a sparkle, two passes with a glint and confetti', () => {
+test('the ladder: quiet, a tick, a still glow and shine, a gliding shine with a sparkle, a brighter, quicker one with confetti', () => {
   const at = (t: MeritTier) => MERIT_REVEAL[t];
   expect(at(1).haptics).toEqual([]);
   expect(at(2).haptics).toEqual([{ feel: 'tick', at: 0 }]);
@@ -55,12 +57,17 @@ test('the ladder: quiet, a tick, a still glow and shine, one pass with a sparkle
   expect(at(4).haptics).toEqual([{ feel: 'success', at: 0 }]);
   expect(at(5).haptics.map((h) => h.feel)).toEqual(['thump', 'success']);
   expect(TIERS.map((t) => at(t).glow !== null)).toEqual([false, false, true, true, true]);
-  expect(TIERS.map((t) => at(t).shine.mode)).toEqual(['none', 'none', 'parked', 'sweep', 'sweep']);
-  expect(TIERS.map((t) => at(t).shine.sweeps)).toEqual([0, 0, 0, 1, 2]);
-  expect(TIERS.map((t) => at(t).shine.glint)).toEqual([false, false, false, false, true]);
+  expect(TIERS.map((t) => at(t).shine.mode)).toEqual(['none', 'none', 'still', 'loop', 'loop']);
+  // Slow: a cycle of several seconds; gold a little quicker and brighter than purple, purple than blue.
+  expect(at(4).shine.periodMs).toBeGreaterThan(at(5).shine.periodMs);
+  expect(at(5).shine.periodMs).toBeGreaterThanOrEqual(3000);
+  for (const g of ['card', 'dark', 'light'] as const)
+    for (const l of SHINE_LAYER_NAMES) {
+      expect(at(5).shine.core[g][l]).toBeGreaterThan(at(4).shine.core[g][l]);
+      expect(at(4).shine.core[g][l]).toBeGreaterThan(at(3).shine.core[g][l]);
+    }
   expect(TIERS.map((t) => at(t).thump !== null)).toEqual([false, false, false, true, true]);
   expect(TIERS.map((t) => at(t).burst?.count ?? 0)).toEqual([0, 0, 0, 14, 26]);
-  expect(revealTimeline(5).sweeps).toHaveLength(2);
   // Only gold breathes; purple never uses gold.
   expect(at(5).glow!.breathe).toBe(true);
   expect(at(4).glow!.color).not.toMatch(/255, 195, 0/);
@@ -102,49 +109,92 @@ test('a burst stays small: at most 28 pieces, each gone within the burst time', 
 
 describe('the shine geometry', () => {
   const { width: W, height: H } = CARD_SIZE;
-  const bandWidth = MERIT_REVEAL[5].shine.band * W;
 
-  test('a pass starts and ends wholly off the card', () => {
-    const { from, to } = shineTravel(W, H, bandWidth);
-    for (const centreX of [from, to])
-      for (let x = 0; x <= W; x += 8) for (let y = 0; y <= H; y += 8) expect(shineAlphaAt(x, y, { height: H, centreX, bandWidth, core: 1 })).toBe(0);
-    expect(sweepCentreAt(0, W, H, bandWidth)).toBeCloseTo(from);
-    expect(sweepCentreAt(R.sweep, W, H, bandWidth)).toBeCloseTo(to);
-    expect(sweepEase(0.5)).toBeCloseTo(0.5);
+  test('each layer profile peaks at 1 and fades to 0 at its edges; the streaks are several lit lines in a faint haze', () => {
+    for (const name of SHINE_LAYER_NAMES) {
+      const l = SHINE_LAYERS[name];
+      expect(l.locations).toHaveLength(l.profile.length);
+      expect(Math.max(...l.profile)).toBe(1);
+      expect(l.profile[0]).toBe(0);
+      expect(l.profile.at(-1)).toBe(0);
+      for (let i = 1; i < l.locations.length; i++) expect(l.locations[i]!).toBeGreaterThan(l.locations[i - 1]!);
+    }
+    // Count the streaks' peaks: a local high well above the haze around it.
+    const { profile } = SHINE_LAYERS.streaks;
+    let peaks = 0;
+    for (let i = 1; i < profile.length - 1; i++) if (profile[i]! > profile[i - 1]! && profile[i]! >= profile[i + 1]! && profile[i]! > 0.3) peaks++;
+    expect(peaks).toBeGreaterThanOrEqual(3);
+    // Built from lines exactly: a lone line is its own shape.
+    expect(profileFromLines([{ at: 0.5, half: 0.5, peak: 2, shape: 'line' }])).toEqual({ locations: [0, 0.2, 0.35, 0.5, 0.65, 0.8, 1], profile: [0, 0.2, 0.7, 1, 0.7, 0.2, 0] });
   });
 
-  test('the band leans from upper right to lower left, brightest on its centre line', () => {
-    const at = (x: number, y: number) => shineAlphaAt(x, y, { height: H, centreX: W / 2, bandWidth, core: 0.4 });
-    expect(at(W / 2, H / 2)).toBeCloseTo(0.4);
-    // Higher up, the centre line sits further right.
-    expect(at(W / 2 + 60, H / 2 - 72)).toBeGreaterThan(0.35);
-    expect(at(W / 2 - 60, H / 2 - 72)).toBeLessThan(0.1);
-  });
-
-  test("the share card's glint sits clear of its text: nothing of it over the wordmark, the facts or the map credit", () => {
-    const boxes = [CARD_WORDMARK_BOX, CARD_FACTS_BOX, { left: 180, top: 380, right: 300, bottom: 400 }];
-    for (const b of boxes)
-      for (let x = b.left; x <= b.right; x += 2)
-        for (let y = b.top; y <= b.bottom; y += 2) expect(glintAlphaAt(x, y, { width: W, height: H, opacity: GLINT.peak })).toBe(0);
-    // It is there: brightest at its centre, at its resting strength.
-    expect(glintAlphaAt(GLINT.x * W, GLINT.y * H, { width: W, height: H })).toBeCloseTo(GLINT.rest);
-  });
-
-  test("the glint's flare peaks as the band's centre line crosses it, on the card and on the hero", () => {
-    const peak = 0.4 * R.glint;
-    const cases = [
-      { w: W, h: H, at: GLINT },
-      { w: 343, h: 132, at: GLINT.hero },
-    ];
-    for (const { w, h, at } of cases) {
-      const bw = MERIT_REVEAL[5].shine.band * w;
-      const ms = glintFlareAt(w, h, bw, at) + peak;
-      const centreX = sweepCentreAt(ms, w, h, bw);
-      expect(shineAlphaAt(at.x * w, at.y * h, { height: h, centreX, bandWidth: bw, core: 1 })).toBeCloseTo(1, 2);
+  test('a strip at either end of its travel is wholly off the card', () => {
+    for (const name of SHINE_LAYER_NAMES) {
+      const l = SHINE_LAYERS[name];
+      const { from, to } = shineTravel(W, H, l.width * W, l.angle);
+      for (const centreX of [from, to])
+        for (let x = 0; x <= W; x += 8)
+          for (let y = 0; y <= H; y += 8) expect(shineAlphaAt(x, y, { height: H, centreX, bandWidth: l.width * W, core: 1, angle: l.angle, locations: l.locations, profile: l.profile })).toBeLessThan(1e-9);
     }
   });
 
-  test('the band stops carry the profile at the core strength', () => {
-    expect(shineStops('#FFFFFF', 0.5)).toEqual(SHINE_PROFILE.map((a) => `rgba(255, 255, 255, ${Math.round(a * 0.5 * 1000) / 1000})`));
+  test('the loop has no seam: a whole cycle on, every layer looks just as it did, on the card and on a hero', () => {
+    for (const [w, h] of [
+      [W, H],
+      [343, 132],
+    ] as const)
+      for (const name of SHINE_LAYER_NAMES)
+        for (const phase of [0, 0.13, 0.5, 0.97]) {
+          const before = layerAlphaAt(name, w * 0.4, h * 0.6, { width: w, height: h, phase, core: 1 });
+          expect(layerAlphaAt(name, w * 0.4, h * 0.6, { width: w, height: h, phase: phase + 1, core: 1 })).toBeCloseTo(before, 9);
+          // Just before and just after the wrap the light is nearly the same (it moves on smoothly).
+          const a1 = layerAlphaAt(name, w * 0.4, h * 0.6, { width: w, height: h, phase: 0.9999, core: 1 });
+          const a2 = layerAlphaAt(name, w * 0.4, h * 0.6, { width: w, height: h, phase: 1.0001, core: 1 });
+          expect(Math.abs(a1 - a2)).toBeLessThan(0.02);
+        }
+  });
+
+  test('copies follow one another at the layer spacing, enough that one is always ready to enter', () => {
+    for (const name of SHINE_LAYER_NAMES) {
+      const { from, gap, copies } = layerPath(name, W, H);
+      const l = SHINE_LAYERS[name];
+      const { to } = shineTravel(W, H, l.width * W, l.angle);
+      expect(from + copies * gap).toBeGreaterThanOrEqual(to - 1e-6);
+      const cs = layerCentres(name, W, H, 0.25);
+      expect(cs).toHaveLength(copies);
+      for (let k = 1; k < cs.length; k++) expect(cs[k]! - cs[k - 1]!).toBeCloseTo(gap);
+    }
+    // The streaks come again before the last cluster is gone: two copies.
+    expect(layerPath('streaks', W, H).copies).toBe(2);
+  });
+
+  test('a layer parks where it says: a copy centred there at its park phase', () => {
+    for (const where of ['card', 'hero'] as const)
+      for (const name of SHINE_LAYER_NAMES) {
+        const p = parkPhase(name, W, H, SHINE_PARK[where][name]);
+        expect(layerCentres(name, W, H, p).some((c) => Math.abs(c - SHINE_PARK[where][name] * W) < 1e-6)).toBe(true);
+      }
+  });
+
+  test('the streaks lean from upper right to lower left', () => {
+    const l = SHINE_LAYERS.streaks;
+    const at = (x: number, y: number) => shineAlphaAt(x, y, { height: H, centreX: W / 2, bandWidth: l.width * W, core: 1, angle: l.angle, locations: l.locations, profile: l.profile });
+    // Along the lean the light holds; across it, it falls away.
+    const along = at(W / 2 + 60, H / 2 - 72);
+    expect(Math.abs(along - at(W / 2, H / 2))).toBeLessThan(0.05);
+    expect(at(W / 2 - 60, H / 2 - 72)).toBeLessThan(along);
+  });
+
+  test('resting, the share card streaks keep their brightest line off the wordmark and the facts', () => {
+    const core = MERIT_REVEAL[5].shine.core.card.streaks;
+    const p = parkPhase('streaks', W, H, SHINE_PARK.card.streaks);
+    for (const b of [CARD_WORDMARK_BOX, CARD_FACTS_BOX])
+      for (let x = b.left; x <= b.right; x += 4)
+        for (let y = b.top; y <= b.bottom; y += 4) expect(layerAlphaAt('streaks', x, y, { width: W, height: H, phase: p, core })).toBeLessThan(core * 0.75);
+  });
+
+  test('the strip stops carry the profile at the core strength', () => {
+    const { profile } = SHINE_LAYERS.streaks;
+    expect(shineStops('#FFFFFF', 0.5, profile)).toEqual(profile.map((a) => `rgba(255, 255, 255, ${Math.round(a * 0.5 * 1000) / 1000})`));
   });
 });

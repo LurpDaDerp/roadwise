@@ -1,133 +1,91 @@
 /**
- * The share card as an animated GIF (merit tiers 4 and 5): the card captured once with its band and
- * glint left out (`<ShareCard shine="none">`: the ground, the ridge, the route and the text), then
- * the shine drawn over it frame by frame with the on-screen geometry and strengths
- * (`meritReveal.ts`: angle, profile, band width, core, park, glint), so the GIF moves the way the
- * preview does.
+ * The share card as an animated GIF (merit tiers 4 and 5): the card captured once with its light
+ * left out (`<ShareCard shine="none">`: the ground, the ridge, the route and the text), then the
+ * light drawn over it frame by frame with the on-screen geometry and strengths (`meritReveal.ts`:
+ * the glare and the streaks, their leans, profiles, widths, cores and parks), so the GIF moves the
+ * way the preview does.
  *
- * The frames (`CARD_GIF`): the card at rest (band parked, glint resting), then one pass of the band
- * at its passing strength (the on-screen pass, sped up a little, glint flaring as the band reaches
- * it), the parked band fading back in, and the card at rest held, looping forever. The first frame
- * is the card at rest, so an app that shows only the first frame shows the same card as the PNG.
+ * The frames (`CARD_GIF`) are one cycle of the on-screen loop, sped up to fit a small file, every
+ * frame the same length: the streaks move on by one spacing, so the last frame leads into the
+ * first without a seam and it loops forever. The faint glare rests where it parks, laid into the
+ * capture once (`layStill`): moving, it would change nearly every pixel of every frame and more
+ * than double the file for light you barely see. The first frame is the card with its light where
+ * it parks (at full strength; the PNG holds it dimmer), for an app that shows only the first frame.
  *
- * On screen the shine sits under the text and the route, so here it fades out over any pixel that
+ * On screen the light sits under the text and the route, so here it fades out over any pixel that
  * isn't the card's own ground (`shineTake`).
  */
 import type { MeritTier } from '@scoring';
 
 import { meritCardStops } from '@/features/drives/merit';
 import {
-  CARD_SIZE,
-  GLINT,
-  glintFlareAt,
-  GLINT_PROFILE,
+  layerCentres,
   MERIT_REVEAL,
+  parkPhase,
   RIDGE_BAND,
   RIDGE_LOCATIONS,
+  RIDGE_PARK,
   RIDGE_PROFILE,
-  SHINE_ANGLE_DEG,
-  SHINE_LOCATIONS,
+  SHINE_LAYERS,
   SHINE_PARK,
-  SHINE_PROFILE,
   shineColor,
-  sweepCentreAt,
+  type ShineLayerName,
 } from '@/features/drives/meritReveal';
 import { parseColor } from '@/ui/sky/color';
-import { tokens } from '@/ui/tokens';
 
 import { decodePng, displayP3ToSrgb, type RgbaImage } from './png';
-import { encodeSheenGif, PROFILE_STEPS, profileTable, ROWS_PER_STEP, stepper, type Rgb, type SheenFrame, type SheenOptions, type SheenSpec } from './sheen';
+import { encodeSheenGif, layStill, PROFILE_STEPS, profileTable, ROWS_PER_STEP, stepper, type LayerSpec, type Rgb, type SheenFrame, type SheenOptions, type SheenSpec } from './sheen';
 
 /** The share GIF's numbers. */
 export const CARD_GIF = {
-  /** Its size, px: the card's 320 × 400 pt at 1.5×. */
-  width: 480,
-  height: 600,
-  /** Each moving frame, ms. */
-  frameMs: 40,
-  /** The last frame, the card at rest, ms (then it loops). */
-  holdMs: 1800,
-  /** Frames in the band's pass… */
-  passFrames: 20,
-  /** …taken from this share of the on-screen pass to this one (before it, the band is still off the card). */
-  passFrom: 0.1,
-  passTo: 0.95,
-  /** Frames of the parked band fading back in. */
-  settleFrames: 2,
+  /** Its size, px: the card's 320 × 400 pt at 1.25×. */
+  width: 400,
+  height: 500,
+  /** Frames in one cycle of the loop… */
+  frames: 36,
+  /** …each this long, ms (the whole loop 2.52 s). */
+  frameMs: 70,
   /** Larger than this, the PNG goes instead. */
   maxBytes: 1.5 * 1024 * 1024,
   /** Capture to finished GIF; past this the PNG goes instead, ms. */
   budgetMs: 5000,
 } as const;
 
-/** The tiers whose card goes out as a GIF: the two whose shine passes on screen. */
+/** The tiers whose card goes out as a GIF: the two whose shine moves on screen. */
 export function gifTier(tier: MeritTier | null): tier is 4 | 5 {
   return tier === 4 || tier === 5;
 }
-
-const R = tokens.motion.reward;
 
 const rgb = (c: string): Rgb => {
   const p = parseColor(c);
   return [p.r, p.g, p.b];
 };
 
-/** Reanimated's default `withTiming` pace (in-out quad). */
-const inOutQuad = (x: number) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2);
+/** A layer of `SHINE_LAYERS` in pixels, on a card `width` px wide. */
+const layerSpec = (name: ShineLayerName, width: number): LayerSpec => {
+  const l = SHINE_LAYERS[name];
+  return { angleDeg: l.angle, locations: l.locations, profile: l.profile, width: l.width * width };
+};
 
-/** The glint `ms` into the on-screen pass: hidden and small until the band nears the corner, a flare, then resting. */
-function glintAt(ms: number): { opacity: number; scaleY: number } {
-  // The flare starts so it peaks as the band's centre crosses the glint, as on screen (`glintFlareAt`).
-  const hit = glintFlareAt(CARD_SIZE.width, CARD_SIZE.height, MERIT_REVEAL[5].shine.band * CARD_SIZE.width);
-  const rise = 0.4 * R.glint;
-  const fall = 0.6 * R.glint;
-  if (ms < hit) return { opacity: 0, scaleY: 0.4 };
-  if (ms < hit + rise) {
-    const e = inOutQuad((ms - hit) / rise);
-    return { opacity: GLINT.peak * e, scaleY: 0.4 + (1.15 - 0.4) * e };
+/**
+ * The card's light for a `width` × `height` px image of it: the streaks as frames, one cycle from
+ * where they park, and the glare (`still`) resting where it parks, to lay into the image once.
+ */
+export function cardSheenSpec(tier: 4 | 5, width: number, height: number): Omit<SheenSpec, 'take'> & { still: { layers: LayerSpec[]; frame: SheenFrame['layers'] } } {
+  const core = MERIT_REVEAL[tier].shine.core.card;
+  const start = parkPhase('streaks', width, height, SHINE_PARK.card.streaks);
+  const frames: SheenFrame[] = [];
+  for (let k = 0; k < CARD_GIF.frames; k++) {
+    frames.push({ layers: [{ centres: layerCentres('streaks', width, height, start + k / CARD_GIF.frames), strength: core.streaks }], delay: CARD_GIF.frameMs });
   }
-  if (ms < hit + rise + fall) {
-    const e = inOutQuad((ms - hit - rise) / fall);
-    return { opacity: GLINT.peak + (GLINT.rest - GLINT.peak) * e, scaleY: 1.15 - 0.15 * e };
-  }
-  return { opacity: GLINT.rest, scaleY: 1 };
-}
-
-/** The card's shine as frames for a `width` × `height` px image of it. */
-export function cardSheenSpec(tier: 4 | 5, width: number, height: number): Omit<SheenSpec, 'take'> {
-  const s = MERIT_REVEAL[tier].shine;
-  const core = s.core.card;
-  const bandWidth = s.band * width;
-  const park = SHINE_PARK.card * width;
-  const color = rgb(shineColor(tier, 'card'));
-  const scale = width / CARD_SIZE.width;
-  const glint = s.glint
-    ? {
-        x: GLINT.x * width,
-        y: GLINT.y * height,
-        width: Math.max(GLINT.min * scale, GLINT.width * width),
-        length: GLINT.length * height,
-        angleDeg: SHINE_ANGLE_DEG,
-        color,
-        profile: GLINT_PROFILE,
-      }
-    : null;
-  const atRest: SheenFrame = { band: { centreX: park, strength: core.parked }, glint: glint ? { opacity: GLINT.rest, scaleY: 1 } : null, delay: CARD_GIF.frameMs };
-  const frames: SheenFrame[] = [atRest];
-  const { passFrames: P, passFrom, passTo, settleFrames: S } = CARD_GIF;
-  for (let k = 0; k < P; k++) {
-    const ms = (passFrom + ((passTo - passFrom) * k) / Math.max(1, P - 1)) * R.sweep;
-    frames.push({ band: { centreX: sweepCentreAt(ms, width, height, bandWidth), strength: core.sweep }, glint: glint ? glintAt(ms) : null, delay: CARD_GIF.frameMs });
-  }
-  for (let j = 1; j <= S; j++) {
-    const ms = R.sweep + (R.settle * j) / (S + 1);
-    frames.push({ band: { centreX: park, strength: core.parked * inOutQuad(j / (S + 1)) }, glint: glint ? glintAt(ms) : null, delay: CARD_GIF.frameMs });
-  }
-  frames.push({ ...atRest, delay: CARD_GIF.holdMs });
   return {
-    band: { angleDeg: SHINE_ANGLE_DEG, locations: SHINE_LOCATIONS, profile: SHINE_PROFILE, width: bandWidth, color },
-    glint,
+    layers: [layerSpec('streaks', width)],
+    color: rgb(shineColor(tier, 'card')),
     frames,
+    still: {
+      layers: [layerSpec('glare', width)],
+      frame: [{ centres: layerCentres('glare', width, height, parkPhase('glare', width, height, SHINE_PARK.card.glare)), strength: core.glare }],
+    },
   };
 }
 
@@ -154,13 +112,13 @@ function shineTakeRows(tier: 4 | 5, img: RgbaImage): { take: Uint8Array; rows: (
   const ridge = MERIT_REVEAL[tier].shine.ridge;
   const rc = ridge ? rgb(ridge.color) : null;
   const take = new Uint8Array(W * H);
-  const centreX = SHINE_PARK.card * W;
+  const centreX = RIDGE_PARK * W;
   const span = GROUND_FAR - GROUND_NEAR;
   // The ridge's strength by position across it (`shineAlphaAt`'s geometry, read from a table).
   const ridgeTable = profileTable(RIDGE_LOCATIONS, RIDGE_PROFILE);
   const ridgeW = RIDGE_BAND * W;
-  const tan = Math.tan(SHINE_ANGLE_DEG * RAD);
-  const cos = Math.cos(SHINE_ANGLE_DEG * RAD);
+  const tan = Math.tan(SHINE_LAYERS.streaks.angle * RAD);
+  const cos = Math.cos(SHINE_LAYERS.streaks.angle * RAD);
   const [a0, a1, a2] = a;
   const [d0, d1, d2] = [b[0] - a0, b[1] - a1, b[2] - a2];
   const [r0, r1, r2] = rc ?? [0, 0, 0];
@@ -244,6 +202,8 @@ export async function cardGif(png: Uint8Array, tier: 4 | 5, opts: SheenOptions =
     scan.rows(y, Math.min(img.height, y + ROWS_PER_STEP));
     await step();
   }
-  const spec: SheenSpec = { ...cardSheenSpec(tier, img.width, img.height), take: scan.take };
-  return encodeSheenGif(img, spec, opts);
+  const { still, ...light } = cardSheenSpec(tier, img.width, img.height);
+  layStill(img, { ...still, color: light.color, take: scan.take });
+  await step();
+  return encodeSheenGif(img, { ...light, take: scan.take }, opts);
 }

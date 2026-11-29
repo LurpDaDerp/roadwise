@@ -29,14 +29,14 @@ const CARD_STOP_MIX = [
 
 /**
  * How vivid each tier's card is: the HSL saturation (and, for gold, hue and lightness) each stop
- * is set to after the mix. Tier 1 a near-neutral slate, tier 2 a muted green, tier 3 the mix as it
- * comes, tier 4 a richer violet, tier 5 a metallic gold that warms toward its deep corner. Null
+ * is set to after the mix. Tier 1 a near-neutral slate, tier 2 a muted green, tier 3 a bright clear
+ * blue, tier 4 a richer violet, tier 5 a metallic gold that warms toward its deep corner. Null
  * keeps the mix's own tone.
  */
 const CARD_TONE: Readonly<Record<MeritTier, { s: readonly [number, number]; h?: readonly [number, number]; l?: readonly [number, number] } | null>> = {
   1: { s: [0.06, 0.06] },
   2: { s: [0.32, 0.32] },
-  3: null,
+  3: { s: [0.55, 0.55], l: [0.32, 0.18] },
   4: { s: [0.6, 0.58], l: [0.34, 0.18] },
   5: { s: [0.94, 0.9], h: [44, 36], l: [0.22, 0.115] },
 };
@@ -84,7 +84,7 @@ export function meritWash(tier: MeritTier, scheme: 'light' | 'dark'): string {
 /**
  * The share card's background for a tier: a two-stop gradient, the tier's base ink (the merit tag's
  * hue) pulled 62 % toward a near-black for the top-left and 80 % for the bottom-right, then toned by
- * tier (`CARD_TONE`): more muted at the low tiers, richer at 4, metallic gold at 5. Deep and clearly
+ * tier (`CARD_TONE`): more muted at the low tiers, brighter at 3, richer at 4, metallic gold at 5. Deep and clearly
  * that tier's hue (a slate for tier 1), with white at 7:1 or better on both stops, the tier's own
  * ink repaired to 4.5:1 and the gold route at 3:1 or better. Tiers 4 and 5 add a lighter ridge and a
  * shine over this ground (`meritReveal.ts`), drawn as separate layers.

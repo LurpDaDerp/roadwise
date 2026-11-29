@@ -2,7 +2,7 @@
  * The drive screens wired to their data: local drives from `@/data/queries` (plan §10), their
  * scores, the server summary for "Wasn't driving" uses left, and the drive actions. A recap shown
  * is marked seen (`recapSeen.ts`): its notification's "I wasn't driving" then only opens it, and
- * the hero's merit reveal plays only on the open that found it unseen.
+ * the hero's merit reveal plays on every open.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -22,7 +22,7 @@ import { EmptyState, Screen, Skeleton, useTheme } from '@/ui';
 
 import { BackHeader } from './BackHeader';
 import { HistoryView } from './HistoryView';
-import { markRecapSeen, wasRecapSeen } from './recapSeen';
+import { markRecapSeen } from './recapSeen';
 import type { HistoryFilter } from './model';
 import { driveSummaryHref, HOME_HREF } from './routes';
 import { SummaryView, type SummaryViewProps } from './SummaryView';
@@ -86,32 +86,19 @@ export function DriveSummaryScreen() {
   const back = useBack();
   const qc = useQueryClient();
   const db = useDb();
-  const { clientTripId, fresh } = useLocalSearchParams<{ clientTripId: string; fresh?: string }>();
+  const { clientTripId } = useLocalSearchParams<{ clientTripId: string }>();
   const detail = useDriveDetail(clientTripId ?? '');
   const summary = useMySummary();
   const { now } = useDataSource();
-  // The reveal plays only when opened from the drive's end or its notification AND never opened
-  // before: whether it was seen is read before this open marks it (once per drive, so an effect run
-  // twice still reads the answer from before the mark). Null until known.
-  const [isFresh] = useState(fresh === '1');
+  // The reveal plays on every open. The open is still noted (once per drive), for the passenger
+  // reminder, which only goes for a recap never opened.
   const shown = detail.data ? detail.data.drive.clientTripId : null;
-  const [firstOpen, setFirstOpen] = useState<boolean | null>(isFresh ? null : false);
-  const seenRead = useRef<{ id: string; first: Promise<boolean> } | null>(null);
+  const marked = useRef<string | null>(null);
   useEffect(() => {
-    if (shown === null) return;
-    let live = true;
-    if (seenRead.current?.id !== shown) {
-      const first = isFresh ? wasRecapSeen(db, shown).then((seen) => !seen, () => false) : Promise.resolve(false);
-      seenRead.current = { id: shown, first };
-      void first.then(() => markRecapSeen(db, shown)).catch(() => {});
-    }
-    void seenRead.current.first.then((f) => {
-      if (live) setFirstOpen(f);
-    });
-    return () => {
-      live = false;
-    };
-  }, [db, shown, isFresh]);
+    if (shown === null || marked.current === shown) return;
+    marked.current = shown;
+    void markRecapSeen(db, shown).catch(() => {});
+  }, [db, shown]);
   // In front: leaving mid-reveal skips it to its still end.
   const [focused, setFocused] = useState(true);
   useFocusEffect(
@@ -148,7 +135,7 @@ export function DriveSummaryScreen() {
       <DriveRecap
         drive={drive}
         events={events}
-        fresh={firstOpen}
+        fresh
         active={focused}
         notDrivingLeft={summary.data?.not_driving_left ?? null}
         now={now()}

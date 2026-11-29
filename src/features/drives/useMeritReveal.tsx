@@ -22,15 +22,15 @@ export type RevealPhase = 'pending' | 'playing' | 'rest';
 const inFront = (s: string | null | undefined) => s !== 'background' && s !== 'inactive';
 
 /**
- * The recap hero's merit reveal on a drive's first open (`MERIT_REVEAL`), scaled by its tier: the
- * hero rises in, the score counts up and lands with its pulse, and at the landing the tier's
- * moment plays: a feel (tier 2 up), the glow around the score card (tier 3 up), the thump, burst
- * and shine passes (tiers 4 and 5). It plays once per mount, only when `play` is true, and waits
- * unseen until the screen and the app are in front (a drive that ends with the phone locked plays
- * it when the driver comes back to it); a score that counts again later (an event removed) never
- * replays it, and the glow and parked shine follow the tier it has now. Leaving the screen, the
- * app going to the background, or a tap on the hero while it plays skips to the still end; a tap
- * on a resting tier 4 or 5 hero replays one pass.
+ * The recap hero's merit reveal each time a drive's recap opens (`MERIT_REVEAL`), scaled by its
+ * tier: the hero rises in, the score counts up and lands with its pulse, and at the landing the
+ * tier's moment plays: a feel (tier 2 up), the glow around the score card and the shine fading in
+ * (tier 3 up), the thump and burst (tiers 4 and 5), whose shine then glides on without end. It
+ * plays once per mount, only when `play` is true, and waits unseen until the screen and the app
+ * are in front (a drive that ends with the phone locked plays it when the driver comes back to
+ * it); a score that counts again later (an event removed) never replays it, and the glow and shine
+ * follow the tier it has now. Leaving the screen, the app going to the background, or a tap on the
+ * hero while it plays skips to the end; the shine holds still while the screen or the app is behind.
  * Under Reduce Motion nothing moves: the glow and the shine rest from the start and only the feel
  * plays. Every move runs on the UI thread; the timers here only start them.
  */
@@ -87,7 +87,7 @@ export function useMeritReveal({ tier, play, active = true }: { tier: MeritTier 
     scale.set(1);
     turn.set(0);
     glow.set(glowRest);
-    shine.current?.rest();
+    shine.current?.show(0);
   }, [stop, opacity, y, scale, turn, glow, glowRest]);
 
   // Start once, when it is known whether it is a first open, and the screen and the app are in front.
@@ -133,7 +133,7 @@ export function useMeritReveal({ tier, play, active = true }: { tier: MeritTier 
         );
       }
       if (p.burst) setBurst((k) => k + 1);
-      shine.current?.run(p.shine.sweeps, p.shine.mode === 'sweep' ? tl.sweeps[0]! - tl.land : 0);
+      shine.current?.show(R.settle);
     });
     at(tl.rest, () => setEnded(true));
     // Runs once per mount (`started`); later changes of tier only move the resting state.
@@ -157,12 +157,10 @@ export function useMeritReveal({ tier, play, active = true }: { tier: MeritTier 
   }));
   const glowStyle = useAnimatedStyle(() => ({ opacity: glow.get() }));
 
-  const replayable = !still && tier !== null && tier >= 4;
-  /** A tap on the hero: skip a reveal in play to its end (any tier); replay one pass on a resting tier 4 or 5. */
+  /** A tap on the hero while a reveal plays: skip to its end (any tier). */
   const tap = useCallback(() => {
     if (phase === 'playing') setEnded(true);
-    else if (phase === 'rest' && replayable) shine.current?.run(1, 0);
-  }, [replayable, phase]);
+  }, [phase]);
 
   const onLayout = useCallback((e: LayoutChangeEvent) => {
     const { x, y: top, width, height } = e.nativeEvent.layout;
@@ -182,13 +180,15 @@ export function useMeritReveal({ tier, play, active = true }: { tier: MeritTier 
     attachShine,
     /** The shine starts unseen while a reveal has yet to reach it. */
     shineHidden: phase !== 'rest',
+    /** The shine moves only while the screen and the app are in front. */
+    shineRunning: live,
     /** The landing's burst, keyed so each one mounts afresh; null when none plays (or the reveal was skipped). */
     burst: burst > 0 && !ended ? burst : null,
     endBurst,
     box,
     onLayout,
-    /** The hero takes a touch: while a reveal plays (to skip it), and on a resting tier 4 or 5 (to replay a pass). */
-    tappable: phase === 'playing' || (phase === 'rest' && replayable),
+    /** The hero takes a touch only while a reveal plays (to skip it). */
+    tappable: phase === 'playing',
     tap,
   };
 }

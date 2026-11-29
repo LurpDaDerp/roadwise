@@ -576,7 +576,7 @@ test('the route line under the title, as the drive rows read it; a drive with no
   expect(screen.getByTestId('summary-trip').props.accessibilityLabel).not.toContain(' to ');
 });
 
-describe('the merit reveal on a first open', () => {
+describe('the merit reveal as the recap opens', () => {
   const H = { includeHiddenElements: true } as const;
   const R = tokens.motion.reward;
   const moving = (ui: React.ReactElement) => (
@@ -605,7 +605,7 @@ describe('the merit reveal on a first open', () => {
     jest.useRealTimers();
   });
 
-  test('tier 5: the count builds, then the thump and success feels, a burst that clears, and the shine with its glint at rest', async () => {
+  test('tier 5: the count builds, then the thump and success feels, a burst that clears, and the shine gliding on', async () => {
     await render(moving(<SummaryView {...top} fresh />));
     await laidOut();
     // VoiceOver hears the final score at once, never the count.
@@ -622,12 +622,13 @@ describe('the merit reveal on a first open', () => {
     expect(screen.queryByTestId('merit-burst', H)).toBeNull();
     await advance(R.max);
     expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
-    expect(screen.getByTestId('summary-shine-band', H)).toBeTruthy();
-    expect(screen.getByTestId('summary-shine-glint', H)).toBeTruthy();
+    // The glare and the streaks (two clusters, one entering as the other leaves) over the hero.
+    expect(screen.getAllByTestId('summary-shine-glare', H)).toHaveLength(1);
+    expect(screen.getAllByTestId('summary-shine-streaks', H)).toHaveLength(2);
     expect(screen.getByTestId('summary-glow', H)).toBeTruthy();
-    // A tap at rest replays one pass of the shine, nothing else: no feel, no burst.
-    await fireEvent(screen.getByTestId('summary-hero-tap'), 'responderRelease');
-    await advance(R.sweep + R.settle);
+    // At rest the hero takes no touch (the screen scrolls freely); no more feels or bursts.
+    expect(screen.getByTestId('summary-hero-tap').props.onStartShouldSetResponder()).toBe(false);
+    await advance(R.max);
     expect(mockFeel).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('merit-burst', H)).toBeNull();
     // The tap target adds no element for a screen reader; the facts stay one.
@@ -669,7 +670,7 @@ describe('the merit reveal on a first open', () => {
     expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
     await advance(R.max);
     expect(mockFeel).not.toHaveBeenCalled();
-    // At rest a tier 3 hero takes no touch (it has no pass to replay), so the screen scrolls freely.
+    // At rest the hero takes no touch, so the screen scrolls freely.
     expect(screen.getByTestId('summary-hero-tap').props.onStartShouldSetResponder()).toBe(false);
   });
 
@@ -737,11 +738,11 @@ describe('the merit reveal on a first open', () => {
     });
   });
 
-  test('a later open is still: no feel, no burst, but the glow and the parked shine are there from the start', async () => {
+  test('not playing (fresh false): no feel, no burst, but the glow and the shine are there from the start', async () => {
     await render(moving(<SummaryView {...top} fresh={false} />));
     await laidOut();
     expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
-    expect(screen.getByTestId('summary-shine-glint', H)).toBeTruthy();
+    expect(screen.getAllByTestId('summary-shine-streaks', H).length).toBeGreaterThan(0);
     expect(screen.getByTestId('summary-glow', H)).toBeTruthy();
     await advance(R.max);
     expect(mockFeel).not.toHaveBeenCalled();
@@ -771,10 +772,10 @@ describe('the merit reveal on a first open', () => {
     await advance(300);
     expect(mockFeel.mock.calls).toEqual([['thump'], ['success']]);
     expect(screen.queryByTestId('merit-burst', H)).toBeNull();
-    expect(screen.getByTestId('summary-shine-glint', H)).toBeTruthy();
+    expect(screen.getAllByTestId('summary-shine-streaks', H).length).toBeGreaterThan(0);
   });
 
-  test('an event removed later re-scores to a higher tier: no replay, but the glint of the new tier rests there', async () => {
+  test('an event removed later re-scores to a higher tier: no replay, but the new tier\'s shine is there', async () => {
     const brake = event({ id: 'b1' });
     const base = props({ drive: drive({ miles: 26 }), events: [brake] });
     const view = await render(moving(<SummaryView {...base} fresh />));
@@ -782,13 +783,13 @@ describe('the merit reveal on a first open', () => {
     expect(screen.getByTestId('summary-facts')).toHaveProp('accessibilityLabel', expect.stringMatching(/merit 4 of 5\.$/));
     await advance(R.max);
     expect(mockFeel.mock.calls).toEqual([['success']]);
-    expect(screen.queryByTestId('summary-shine-glint', H)).toBeNull();
+    expect(screen.getAllByTestId('summary-shine-streaks', H).length).toBeGreaterThan(0);
     await view.rerender(moving(<SummaryView {...base} events={[{ ...brake, removed: true }]} fresh />));
     await advance(R.max);
     expect(screen.getByTestId('summary-facts')).toHaveProp('accessibilityLabel', expect.stringMatching(/merit 5 of 5\.$/));
     expect(mockFeel).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('merit-burst', H)).toBeNull();
-    expect(screen.getByTestId('summary-shine-glint', H)).toBeTruthy();
+    expect(screen.getAllByTestId('summary-shine-streaks', H).length).toBeGreaterThan(0);
   });
 
   test('leaving the screen mid-reveal skips to the still end: no feel or burst after it', async () => {

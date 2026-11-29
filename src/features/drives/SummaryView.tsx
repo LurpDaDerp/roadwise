@@ -21,7 +21,7 @@ import { meritWash } from './merit';
 import { MeritBurst } from './MeritBurst';
 import { MeritFacts } from './MeritFacts';
 import { MeritGlow, useMeritReveal } from './useMeritReveal';
-import { heroShineGround, SHINE_PARK } from './meritReveal';
+import { heroShineGround } from './meritReveal';
 import { MeritShine } from './MeritShine';
 import type { LocalDrive, LocalDriveEvent } from './model';
 import { NotDrivingSheet, ReportSheet } from './ReportSheet';
@@ -46,9 +46,8 @@ export type SummaryViewProps = {
   drive: LocalDrive;
   events: readonly LocalDriveEvent[];
   /**
-   * The recap's first open (opened from the drive's end or its notification, and never opened
-   * before): the hero plays its merit reveal once. False: it shows still. Null while the screen is
-   * still finding out (the hero waits unseen).
+   * Play the hero's merit reveal once as the recap opens (the screen passes true on every open).
+   * False: it shows at its end at once. Null: the hero waits unseen until it is known.
    */
   fresh: boolean | null;
   /** The screen is in front: leaving it mid-reveal skips to the still end. Default true. */
@@ -227,12 +226,14 @@ export function SummaryView({
                       ground={ground}
                       width={box.width}
                       height={box.height}
-                      park={SHINE_PARK.hero}
+                      park="hero"
+                      mode="loop"
+                      running={reveal.shineRunning}
                       hidden={reveal.shineHidden}
                       testID="summary-shine"
                     />
                   ) : null}
-                  {/* A tap on the facts skips a reveal in play, or replays a pass of the shine on a resting tier 4 or 5; never Share's touch */}
+                  {/* A tap on the facts skips a reveal in play; never Share's touch */}
                   <View
                     style={{ flex: 1, minWidth: 0 }}
                     onStartShouldSetResponder={() => reveal.tappable}

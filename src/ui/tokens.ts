@@ -334,19 +334,13 @@ export const tokens = {
       countUp: [600, 700, 900, 1100, 1200],
       /** The entrance's fade-in. */
       enter: 200,
-      /** One pass of the shine across the card. */
-      sweep: 1400,
-      /** The pause between two passes. */
-      sweepGap: 500,
       /** One step of the landing thump (a few steps, each this long). */
       thumpStep: 45,
-      /** The glow and the parked shine fading in after the last pass. */
+      /** The glow and the shine fading in at the landing. */
       settle: 400,
       /** The longest life of a piece in the landing burst. */
       burst: 1200,
-      /** The corner glint's flash as a pass reaches it. */
-      glint: 520,
-      /** The most auto motion a reveal ever runs, start to rest. */
+      /** The longest a landing runs, start to rest (a looping shine carries on after it). */
       max: 5000,
     },
   },

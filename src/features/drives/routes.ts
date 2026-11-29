@@ -12,7 +12,7 @@ export const DRIVE_HISTORY_HREF: Href = '/(app)/drives';
 export const HOW_SCORES_WORK_HREF: Href = '/(app)/how-scores-work';
 export const PERMISSIONS_HREF: Href = '/(app)/settings/permissions';
 
-/** A drive's summary; `fresh` right after the drive ends plays the reveal. */
+/** A drive's summary; `fresh` marks an open right after the drive ends (the reveal plays on every open). */
 export const driveSummaryHref = (clientTripId: string, fresh = false): Href => ({
   pathname: '/(app)/drives/[clientTripId]',
   params: fresh ? { clientTripId, fresh: '1' } : { clientTripId },

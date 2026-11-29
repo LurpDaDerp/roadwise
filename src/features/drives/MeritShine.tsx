@@ -1,76 +1,74 @@
 import type { MeritTier } from '@scoring';
 import { LinearGradient } from 'expo-linear-gradient';
-import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming, type SharedValue } from 'react-native-reanimated';
-import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from 'react-native-reanimated';
 
 import { useTheme } from '@/ui';
 
 import {
-  GLINT,
-  glintFlareAt,
-  GLINT_PROFILE,
+  layerPath,
   MERIT_REVEAL,
+  parkPhase,
   RIDGE_BAND,
   RIDGE_LOCATIONS,
+  RIDGE_PARK,
   RIDGE_PROFILE,
-  SHINE_ANGLE_DEG,
-  SHINE_LOCATIONS,
+  SHINE_LAYER_NAMES,
+  SHINE_LAYERS,
+  SHINE_PARK,
   shineColor,
   shineStops,
-  shineTravel,
   type ShineGround,
+  type ShineLayerName,
 } from './meritReveal';
 
 /**
- * How the shine shows: `none` (no band or glint; a tier 4 or 5 share card keeps its ridge),
- * `parked` (resting where a pass ends), or `animated` (one pass when it turns on, then parked; a
- * tier 3 card simply parks).
+ * How the shine shows: `none` (no light; a tier 4 or 5 share card keeps its ridge), `still`
+ * (resting where it parks), or `loop` (gliding across the card without end on tiers 4 and 5; a
+ * tier 3 card simply rests).
  */
-export type ShineMode = 'none' | 'parked' | 'animated';
+export type ShineMode = 'none' | 'still' | 'loop';
 
 export type MeritShineHandle = {
-  /** Play `passes` passes after `delay` ms, then fade the parked band (and the glint) in. 0 passes: just the fade. */
-  run: (passes: number, delay: number) => void;
-  /** Hide the band and the glint at once (before a reveal reaches them). */
+  /** Fade the light in over `ms` (0: at once). */
+  show: (ms: number) => void;
+  /** Hide the light at once (before a reveal reaches it). */
   hide: () => void;
-  /** Stop any pass and rest parked at once. */
-  rest: () => void;
 };
 
-const ANGLE = `${SHINE_ANGLE_DEG}deg`;
-
-/** A strip turned to the band's lean, centred `x` (a share of the width) across at mid-height. */
+/** A strip turned to its lean, centred `centreX` pt across at mid-height. */
 function Strip({
-  width,
   height,
   stripWidth,
+  angle,
   colors,
   locations,
-  x,
+  centreX,
+  cycles,
   opacity,
+  dim = 1,
   testID,
 }: {
-  width: number;
   height: number;
   stripWidth: number;
+  angle: number;
   colors: readonly string[];
   locations: readonly number[];
-  x: SharedValue<number> | number;
-  opacity?: SharedValue<number>;
+  centreX: (cycles: number) => number;
+  cycles: SharedValue<number>;
+  opacity: SharedValue<number>;
+  /** A fixed share of `opacity`. */
+  dim?: number;
   testID: string;
 }) {
-  const length = Math.hypot(width, height) * 1.2 + stripWidth;
-  const style = useAnimatedStyle(() => ({
-    opacity: opacity ? opacity.get() : 1,
-    transform: [{ translateX: (typeof x === 'number' ? x : x.get()) * width }, { rotate: ANGLE }],
-  }));
+  const long = height * 3 + stripWidth;
+  const style = useAnimatedStyle(() => ({ opacity: opacity.get() * dim, transform: [{ translateX: centreX(cycles.get()) }, { rotate: `${angle}deg` }] }));
   return (
     <Animated.View
       pointerEvents="none"
       testID={testID}
-      style={[{ position: 'absolute', left: -stripWidth / 2, top: (height - length) / 2, width: stripWidth, height: length }, style]}
+      style={[{ position: 'absolute', left: -stripWidth / 2, top: (height - long) / 2, width: stripWidth, height: long }, style]}
     >
       <LinearGradient
         colors={colors as unknown as readonly [string, string, ...string[]]}
@@ -84,14 +82,14 @@ function Strip({
 }
 
 /**
- * A merit card's shine (tiers 3 to 5, `MERIT_REVEAL`): on the share card a lighter ridge of the
- * tier's hue (tiers 4 and 5), then the specular band, a wide soft diagonal with a narrow bright core
- * leaning from upper right to lower left, and on tier 5 a short glint (`GLINT`: the share card's
- * top-right corner, the hero's bottom-right).
- * White on a dark ground (warm white for gold), a light tint of the tier on paper. Fills its parent
- * (which clips it to its corners), under the text; decoration only, hidden from screen readers.
- * Passes run on the UI thread and always end parked; nothing loops. Under Reduce Motion it only
- * ever rests parked.
+ * A merit card's shine (tiers 3 to 5, `MERIT_REVEAL`), like light across a foil card: on the share
+ * card a lighter ridge of the tier's hue (tiers 4 and 5), then a broad soft glare and a cluster of
+ * thin streaks over it (`SHINE_LAYERS`), leaning from upper right to lower left. White on a dark
+ * ground (warm white for gold), a light tint of the tier on paper. Fills its parent (which clips it
+ * to its corners), under the text; decoration only, hidden from screen readers.
+ * On tiers 4 and 5 in `loop` it glides left to right without end on the UI thread, every cycle
+ * joining the next without a seam; it rests where it parks, dimmer (`shine.rest`), while `running`
+ * is false (the screen or the app behind), in `still`, and always under Reduce Motion.
  */
 export const MeritShine = forwardRef<
   MeritShineHandle,
@@ -100,139 +98,79 @@ export const MeritShine = forwardRef<
     ground: ShineGround;
     width: number;
     height: number;
-    /** Where the band parks: its centre at mid-height, a share of the width (`SHINE_PARK`). */
-    park: number;
+    /** Where the layers park (and a loop starts): `SHINE_PARK`'s card or hero places. */
+    park: 'card' | 'hero';
     mode?: ShineMode;
+    /** False: hold still where it parks (the screen or the app is behind). */
+    running?: boolean;
     /** Draw the ridge (the share card). */
     ridge?: boolean;
-    /** Start hidden: a reveal will `run` it. */
+    /** Start hidden: a reveal will `show` it. */
     hidden?: boolean;
     testID?: string;
   }
->(function MeritShine({ tier, ground, width, height, park, mode = 'parked', ridge = false, hidden = false, testID = 'merit-shine' }, ref) {
+>(function MeritShine({ tier, ground, width, height, park, mode = 'still', running = true, ridge = false, hidden = false, testID = 'merit-shine' }, ref) {
   const t = useTheme();
-  const still = t.reduceMotion;
-  const R = t.motion.reward;
   const s = MERIT_REVEAL[tier].shine;
-  const core = s.core[ground];
-  const bandWidth = s.band * width;
-  // The band's gradient carries the pass's core; parked, it rests at this share of it.
-  const parkedOpacity = core.sweep > 0 ? core.parked / core.sweep : 0;
+  const moving = mode === 'loop' && s.mode === 'loop' && !t.reduceMotion && running && width > 0 && height > 0;
   const color = shineColor(tier, ground);
-  const glintAt = ground === 'card' ? GLINT : GLINT.hero;
-  const x = useSharedValue(park);
-  const bandOpacity = useSharedValue(hidden ? 0 : parkedOpacity);
-  const glintOpacity = useSharedValue(hidden ? 0 : GLINT.rest);
-  const glintScale = useSharedValue(1);
-  const running = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cycles = useSharedValue(0);
+  const opacity = useSharedValue(hidden ? 0 : 1);
+  const ridgeOpacity = useSharedValue(1);
 
-  const stop = useCallback(() => {
-    cancelAnimation(x);
-    cancelAnimation(bandOpacity);
-    cancelAnimation(glintOpacity);
-    cancelAnimation(glintScale);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    running.current = false;
-  }, [x, bandOpacity, glintOpacity, glintScale]);
-
-  const rest = useCallback(() => {
-    stop();
-    x.set(park);
-    bandOpacity.set(parkedOpacity);
-    glintOpacity.set(GLINT.rest);
-    glintScale.set(1);
-  }, [stop, x, park, bandOpacity, parkedOpacity, glintOpacity, glintScale]);
-
-  const run = useCallback(
-    (passes: number, delay: number) => {
-      if (s.mode === 'none') return;
-      if (still) {
-        rest();
-        return;
-      }
-      stop();
-      running.current = true;
-      const n = s.mode === 'sweep' ? passes : 0;
-      const { from, to } = shineTravel(width, height, bandWidth);
-      const [f, e] = [from / width, to / width];
-      const ease = Easing.inOut(Easing.cubic);
-      const passMs = n * R.sweep + Math.max(0, n - 1) * R.sweepGap;
-      if (n > 0) {
-        const steps: number[] = [];
-        for (let i = 0; i < n; i++) {
-          steps.push(withDelay(i === 0 ? 0 : R.sweepGap, withTiming(f, { duration: 0 })), withTiming(e, { duration: R.sweep, easing: ease }));
-        }
-        x.set(withDelay(delay, withSequence(...steps, withTiming(park, { duration: 0 }))));
-      } else {
-        x.set(park);
-      }
-      // Fully drawn during the passes, then out and back in, parked.
-      bandOpacity.set(
-        withSequence(
-          withTiming(n > 0 ? bandOpacity.get() : 0, { duration: 0 }),
-          withDelay(delay, withTiming(n > 0 ? 1 : 0, { duration: n > 0 ? 120 : 0 })),
-          withDelay(Math.max(0, passMs - 120), withTiming(0, { duration: 0 })),
-          withTiming(parkedOpacity, { duration: R.settle })
-        )
-      );
-      if (s.glint) {
-        // The glint flares as each pass's core crosses it, then rests.
-        const flareAt = glintFlareAt(width, height, bandWidth, glintAt);
-        const flare: number[] = [];
-        let at = 0;
-        for (let i = 0; i < n; i++) {
-          const hit = i * (R.sweep + R.sweepGap) + flareAt;
-          flare.push(withDelay(Math.max(0, hit - at), withTiming(GLINT.peak, { duration: R.glint * 0.4 })), withTiming(GLINT.rest, { duration: R.glint * 0.6 }));
-          at = hit + R.glint;
-        }
-        if (n === 0) flare.push(withTiming(GLINT.rest, { duration: R.settle }));
-        glintOpacity.set(withSequence(withTiming(0, { duration: 0 }), withDelay(delay, withSequence(...flare))));
-        if (n > 0) {
-          const grow: number[] = [];
-          at = 0;
-          for (let i = 0; i < n; i++) {
-            const hit = i * (R.sweep + R.sweepGap) + flareAt;
-            grow.push(withDelay(Math.max(0, hit - at), withTiming(1.15, { duration: R.glint * 0.4 })), withTiming(1, { duration: R.glint * 0.6 }));
-            at = hit + R.glint;
-          }
-          glintScale.set(withSequence(withTiming(0.4, { duration: 0 }), withDelay(delay, withSequence(...grow))));
-        }
-      }
-      timer.current = setTimeout(() => {
-        timer.current = null;
-        running.current = false;
-      }, delay + passMs + R.settle);
+  const show = useCallback(
+    (ms: number) => {
+      cancelAnimation(opacity);
+      opacity.set(ms > 0 && !t.reduceMotion ? withTiming(1, { duration: ms }) : 1);
     },
-    [s.mode, s.glint, still, rest, stop, width, height, bandWidth, glintAt, R, x, park, bandOpacity, parkedOpacity, glintOpacity, glintScale]
+    [opacity, t.reduceMotion]
   );
-
   const hide = useCallback(() => {
-    stop();
-    bandOpacity.set(0);
-    glintOpacity.set(0);
-  }, [stop, bandOpacity, glintOpacity]);
+    cancelAnimation(opacity);
+    opacity.set(0);
+  }, [opacity]);
+  useImperativeHandle(ref, () => ({ show, hide }), [show, hide]);
 
-  useImperativeHandle(ref, () => ({ run, hide, rest }), [run, hide, rest]);
-
-  // A new tier (an event removed), ground or size while resting: rest in its own place and strength.
+  // No longer hidden (a reveal skipped, or a later render): in full at once.
   useEffect(() => {
-    if (!running.current && !hidden) rest();
-  }, [tier, ground, width, height, hidden, rest]);
-  // `animated`: one pass each time it turns on (a parked-only tier just rests; Reduce Motion too).
-  useEffect(() => {
-    if (mode === 'animated' && s.mode === 'sweep') run(1, 0);
-  }, [mode, s.mode, run]);
-  useEffect(() => stop, [stop]);
+    if (!hidden) show(0);
+  }, [hidden, show]);
 
-  const glintStyle = useAnimatedStyle(() => ({ opacity: glintOpacity.get(), transform: [{ rotate: ANGLE }, { scaleY: glintScale.get() }] }));
-  const glintId = `glint${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  // The loop: whole cycles, linear, forever; held at the parked start whenever it isn't moving.
+  useEffect(() => {
+    cancelAnimation(cycles);
+    cycles.set(0);
+    if (!moving) return;
+    cycles.set(withRepeat(withTiming(1, { duration: s.periodMs, easing: Easing.linear }), -1, false));
+    return () => cancelAnimation(cycles);
+  }, [moving, s.periodMs, cycles]);
+
+  // Each layer's copies: where each sits for a cycle count (a worklet), its gradient and its lean.
+  const strips = useMemo(() => {
+    if (width <= 0 || height <= 0) return [];
+    const out: { key: string; name: ShineLayerName; stripWidth: number; centreX: (c: number) => number; colors: string[] }[] = [];
+    for (const name of SHINE_LAYER_NAMES) {
+      const core = s.core[ground][name];
+      if (core <= 0) continue;
+      const l = SHINE_LAYERS[name];
+      const { from, gap, copies } = layerPath(name, width, height);
+      const p0 = parkPhase(name, width, height, SHINE_PARK[park][name]);
+      const colors = shineStops(color, core, l.profile);
+      for (let k = 0; k < copies; k++) {
+        const centreX = (c: number) => {
+          'worklet';
+          const f = p0 + c;
+          return from + (f - Math.floor(f) + k) * gap;
+        };
+        out.push({ key: `${name}${k}`, name, stripWidth: l.width * width, centreX, colors });
+      }
+    }
+    return out;
+  }, [width, height, s.core, ground, park, color]);
 
   if (s.mode === 'none' || width <= 0 || height <= 0) return null;
-  const showBand = mode !== 'none';
-  const glintW = Math.max(GLINT.min, GLINT.width * width);
-  const glintL = GLINT.length * height;
+  const streaks = SHINE_LAYERS.streaks;
+  const ridgeX = RIDGE_PARK * width;
   return (
     <View
       pointerEvents="none"
@@ -243,38 +181,37 @@ export const MeritShine = forwardRef<
     >
       {ridge && s.ridge ? (
         <Strip
-          width={width}
           height={height}
           stripWidth={RIDGE_BAND * width}
+          angle={streaks.angle}
           colors={shineStops(s.ridge.color, s.ridge.alpha, RIDGE_PROFILE)}
           locations={RIDGE_LOCATIONS}
-          x={park}
+          centreX={() => {
+            'worklet';
+            return ridgeX;
+          }}
+          cycles={cycles}
+          opacity={ridgeOpacity}
           testID={`${testID}-ridge`}
         />
       ) : null}
-      {showBand ? (
-        <Strip width={width} height={height} stripWidth={bandWidth} colors={shineStops(color, core.sweep)} locations={SHINE_LOCATIONS} x={x} opacity={bandOpacity} testID={`${testID}-band`} />
-      ) : null}
-      {showBand && s.glint ? (
-        <Animated.View
-          testID={`${testID}-glint`}
-          style={[
-            { position: 'absolute', left: glintAt.x * width - glintW / 2, top: glintAt.y * height - glintL / 2, width: glintW, height: glintL },
-            glintStyle,
-          ]}
-        >
-          <Svg width={glintW} height={glintL}>
-            <Defs>
-              <RadialGradient id={glintId} cx="50%" cy="50%" rx="50%" ry="50%">
-                {GLINT_PROFILE.map(([offset, a]) => (
-                  <Stop key={offset} offset={offset} stopColor={color} stopOpacity={a} />
-                ))}
-              </RadialGradient>
-            </Defs>
-            <Ellipse cx={glintW / 2} cy={glintL / 2} rx={glintW / 2} ry={glintL / 2} fill={`url(#${glintId})`} />
-          </Svg>
-        </Animated.View>
-      ) : null}
+      {mode !== 'none'
+        ? strips.map((st) => (
+            <Strip
+              key={st.key}
+              height={height}
+              stripWidth={st.stripWidth}
+              angle={SHINE_LAYERS[st.name].angle}
+              colors={st.colors}
+              locations={SHINE_LAYERS[st.name].locations}
+              centreX={st.centreX}
+              cycles={cycles}
+              opacity={opacity}
+              dim={moving ? 1 : s.rest}
+              testID={`${testID}-${st.name}`}
+            />
+          ))
+        : null}
     </View>
   );
 });

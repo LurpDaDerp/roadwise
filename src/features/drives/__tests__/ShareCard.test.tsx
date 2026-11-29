@@ -450,7 +450,7 @@ describe('the card holds only time, distance and score', () => {
     expect(screen.getByTestId('share-facts-distance-label')).toBeTruthy();
   });
 
-  test('tier 4: the ridge and the parked band under the text, no glint; tier 5 adds the glint; tier 2 has no shine', async () => {
+  test('tiers 4 and 5: the ridge, the glare and the streaks under the text; tier 2 has no shine', async () => {
     await draw(sheet());
     // Every testID on screen, in render order (later draws on top).
     const order: string[] = [];
@@ -463,14 +463,14 @@ describe('the card holds only time, distance and score', () => {
     };
     walk(screen.toJSON());
     expect(order.indexOf('share-card-bg')).toBeLessThan(order.indexOf('share-shine-ridge'));
-    expect(order.indexOf('share-shine-ridge')).toBeLessThan(order.indexOf('share-shine-band'));
-    expect(order.indexOf('share-shine-band')).toBeLessThan(order.indexOf('share-wordmark'));
-    expect(order).not.toContain('share-shine-glint');
+    expect(order.indexOf('share-shine-ridge')).toBeLessThan(order.indexOf('share-shine-glare'));
+    expect(order.indexOf('share-shine-glare')).toBeLessThan(order.indexOf('share-shine-streaks'));
+    expect(order.lastIndexOf('share-shine-streaks')).toBeLessThan(order.indexOf('share-wordmark'));
     // Decoration: hidden from screen readers, never touchable.
     expect(screen.getByTestId('share-shine', H)).toHaveProp('pointerEvents', 'none');
     expect(screen.queryByTestId('share-shine')).toBeNull();
     await draw(sheet(true, { ...data, score: 97, miles: 30, tier: 5 }));
-    expect(screen.getByTestId('share-shine-glint', H)).toBeTruthy();
+    expect(screen.getAllByTestId('share-shine-streaks', H)).toHaveLength(2);
     expect(screen.getByTestId('share-card-bg').props.colors).toEqual(meritCardStops(5).map((c) => processColor(c)));
     await draw(sheet(true, { ...data, score: 80, miles: 3, tier: 2 }));
     expect(screen.queryByTestId('share-shine', H)).toBeNull();
@@ -643,7 +643,7 @@ describe('Android', () => {
   });
 });
 
-describe('tiers 4 and 5 share a GIF of the shine passing', () => {
+describe('tiers 4 and 5 share a looping GIF of the shine', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const capture = () => (require('react-native-view-shot') as { captureRef: jest.Mock }).captureRef;
   const GIF_URI = 'file:///cache/ReactNative-snapshot-image-card-1.gif';
@@ -656,17 +656,15 @@ describe('tiers 4 and 5 share a GIF of the shine passing', () => {
     mockCardGif.mockImplementation(async () => gifBytes);
   });
 
-  test('a still card with no band is captured once at 480 × 600 px, made a GIF, and shared through expo-sharing; both files go', async () => {
+  test('a still card with no light is captured once at 400 × 500 px, made a GIF, and shared through expo-sharing; both files go', async () => {
     let atCapture: Record<string, number> | null = null;
     capture().mockImplementationOnce(async () => {
       const inStill = within(screen.getByTestId('share-still', H));
       atCapture = {
         cards: screen.getAllByTestId('share-card', H).length,
-        stillBands: inStill.queryAllByTestId('share-shine-band', H).length,
-        stillGlints: inStill.queryAllByTestId('share-shine-glint', H).length,
+        stillLight: inStill.queryAllByTestId('share-shine-streaks', H).length + inStill.queryAllByTestId('share-shine-glare', H).length,
         stillRidges: inStill.queryAllByTestId('share-shine-ridge', H).length,
-        bands: screen.getAllByTestId('share-shine-band', H).length,
-        glints: screen.getAllByTestId('share-shine-glint', H).length,
+        streaks: screen.getAllByTestId('share-shine-streaks', H).length,
       };
       return 'file:///still.png';
     });
@@ -674,9 +672,9 @@ describe('tiers 4 and 5 share a GIF of the shine passing', () => {
     await shareTap();
     expect(capture()).toHaveBeenCalledTimes(1);
     expect(capture()).toHaveBeenCalledWith(expect.anything(), { format: 'png', quality: 1, result: 'tmpfile', ...gifCaptureSize() });
-    // The band and glint are the GIF's to draw; the ridge stays in the still. The preview keeps its
-    // band and glint throughout, and the still goes once captured.
-    expect(atCapture).toEqual({ cards: 2, stillBands: 0, stillGlints: 0, stillRidges: 1, bands: 1, glints: 1 });
+    // The light is the GIF's to draw; the ridge stays in the still. The preview keeps its light
+    // throughout (two clusters of streaks), and the still goes once captured.
+    expect(atCapture).toEqual({ cards: 2, stillLight: 0, stillRidges: 1, streaks: 2 });
     expect(screen.queryByTestId('share-still', H)).toBeNull();
     expect(screen.getAllByTestId('share-card', H)).toHaveLength(1);
     expect(mockReadFile).toHaveBeenCalledWith('file:///still.png');
@@ -686,8 +684,8 @@ describe('tiers 4 and 5 share a GIF of the shine passing', () => {
     expect(sharing().shareAsync).toHaveBeenCalledWith(GIF_URI, gifOptions);
     expect(mockRemove).toHaveBeenCalledWith('file:///still.png');
     expect(mockRemove).toHaveBeenCalledWith(GIF_URI);
-    // The preview's band is back, parked, and nothing says it failed.
-    expect(screen.getByTestId('share-shine-band', H)).toBeTruthy();
+    // The preview keeps its light, and nothing says it failed.
+    expect(screen.getAllByTestId('share-shine-streaks', H)).toHaveLength(2);
     expect(screen.queryByText("Couldn't share the image. Try again.")).toBeNull();
   });
 
@@ -730,14 +728,14 @@ describe('tiers 4 and 5 share a GIF of the shine passing', () => {
 
   test('when the GIF fails, is over 1.5 MB, or its sheet never opens, the PNG goes as before', async () => {
     const pngShared = () => expect(sharing().shareAsync).toHaveBeenLastCalledWith('file:///card.png', expect.objectContaining({ mimeType: 'image/png' }));
-    // It fails. The PNG is the preview itself, its parked band in place (Reduce Motion is on here).
+    // It fails. The PNG is the preview itself, its light resting in place.
     mockCardGif.mockRejectedValueOnce(new Error('bad capture'));
     let atPng: unknown = 'not captured';
     capture()
       .mockImplementationOnce(async () => 'file:///still.png')
       .mockImplementationOnce(async () => {
-        const preview = screen.getAllByTestId('share-card', H).find((c) => within(c).queryByTestId('share-shine-band', H));
-        atPng = { previewBand: !!preview, bands: screen.queryAllByTestId('share-shine-band', H).length };
+        const preview = screen.getAllByTestId('share-card', H).find((c) => within(c).queryAllByTestId('share-shine-streaks', H).length > 0);
+        atPng = { previewLight: !!preview, streaks: screen.queryAllByTestId('share-shine-streaks', H).length };
         return 'file:///card.png';
       });
     await draw(sheet());
@@ -745,7 +743,7 @@ describe('tiers 4 and 5 share a GIF of the shine passing', () => {
     expect(capture()).toHaveBeenCalledTimes(2);
     expect(capture().mock.calls[1]![1]).toEqual({ format: 'png', quality: 1, result: 'tmpfile' });
     expect(capture().mock.calls[1]![0]).not.toBe(capture().mock.calls[0]![0]);
-    expect(atPng).toEqual({ previewBand: true, bands: 1 });
+    expect(atPng).toEqual({ previewLight: true, streaks: 2 });
     expect(sharing().shareAsync).toHaveBeenCalledTimes(1);
     pngShared();
     expect(mockWriteGif).not.toHaveBeenCalled();
@@ -787,10 +785,10 @@ describe('tiers 4 and 5 share a GIF of the shine passing', () => {
     for (const call of sharing().shareAsync.mock.calls) expect(call[1]).toEqual(expect.objectContaining({ mimeType: 'image/png' }));
   });
 
-  test('the GIF is captured at 480 × 600 px: points on iPhone (drawn at the screen scale), pixels on Android', () => {
-    expect(gifCaptureSize('ios', 3)).toEqual({ width: 160, height: 200 });
-    expect(gifCaptureSize('ios', 2)).toEqual({ width: 240, height: 300 });
-    expect(gifCaptureSize('android', 2.75)).toEqual({ width: 480, height: 600 });
+  test('the GIF is captured at 400 × 500 px: points on iPhone (drawn at the screen scale), pixels on Android', () => {
+    expect(gifCaptureSize('ios', 3)).toEqual({ width: 400 / 3, height: 500 / 3 });
+    expect(gifCaptureSize('ios', 2)).toEqual({ width: 200, height: 250 });
+    expect(gifCaptureSize('android', 2.75)).toEqual({ width: 400, height: 500 });
   });
 
   describe('Android', () => {
@@ -809,7 +807,7 @@ describe('tiers 4 and 5 share a GIF of the shine passing', () => {
     test('the GIF goes to the native chooser (Save image there), titled, and stays for the target; the still goes at once', async () => {
       await draw(sheet());
       await shareTap();
-      expect(capture()).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ width: 480, height: 600 }));
+      expect(capture()).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ width: 400, height: 500 }));
       expect(nativeShare).toHaveBeenCalledTimes(1);
       expect(nativeShare).toHaveBeenCalledWith(GIF_URI, null, 'Share your drive');
       expect(sharing().shareAsync).not.toHaveBeenCalled();

@@ -123,31 +123,30 @@ test('the summary reads the drive and the uses left, and reports through the dri
 /** Lets the seen read, the mark and the reveal's first feel (at its landing, at once under Reduce Motion) settle. */
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 20)));
 
-describe('the merit reveal plays on the first open only', () => {
-  test('opened from the drive end, never seen: the seen read comes before the mark, and the reveal lands (its feel plays)', async () => {
+describe('the merit reveal plays on every open', () => {
+  test('opened from the drive end: marked seen, and the reveal lands (its feel plays)', async () => {
     mockParams = { clientTripId: 'a1', fresh: '1' };
     await draw(<DriveSummaryScreen />);
     await settle();
-    expect(mockSeenOrder).toEqual(['read a1', 'mark a1']);
+    expect(mockSeenOrder).toEqual(['mark a1']);
     // The fixture drive is merit 4: its landing is a success feel.
     expect(mockFeel).toHaveBeenCalledWith('success');
   });
 
-  test('opened from the notification again after it was seen: still, no feel', async () => {
+  test('opened again after it was seen: the reveal plays again', async () => {
     mockParams = { clientTripId: 'a1', fresh: '1' };
     mockSeen = true;
     await draw(<DriveSummaryScreen />);
     await settle();
-    expect(mockSeenOrder).toEqual(['read a1', 'mark a1']);
-    expect(mockFeel).not.toHaveBeenCalled();
+    expect(mockFeel).toHaveBeenCalledWith('success');
     expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('92');
   });
 
-  test('opened from history: no read, still marked, no reveal', async () => {
+  test('opened from history: marked, and the reveal plays', async () => {
     await draw(<DriveSummaryScreen />);
     await settle();
     expect(mockSeenOrder).toEqual(['mark a1']);
-    expect(mockFeel).not.toHaveBeenCalled();
+    expect(mockFeel).toHaveBeenCalledWith('success');
   });
 });
 
