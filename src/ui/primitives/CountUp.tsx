@@ -25,9 +25,10 @@ export type CountUpProps = {
 };
 
 /**
- * A whole number that counts up to its value and lands with one soft pulse. There is no loss
- * reaction: it never turns red and never shakes. Under reduce motion the final number shows at
- * once. VoiceOver hears the final value at once, never the count.
+ * A whole number that counts up to its value and lands with one soft pulse, the same way whatever
+ * the number: it never turns red and never shakes. (The recap's merit reveal, which does grow with
+ * the drive's merit tier, is its own: `src/features/drives/useMeritReveal.tsx`.) Under reduce
+ * motion the final number shows at once. VoiceOver hears the final value at once, never the count.
  */
 export function CountUp({ value, from, size = 'display', color, suffix, label, pulse = true, style, testID }: CountUpProps) {
   const t = useTheme();

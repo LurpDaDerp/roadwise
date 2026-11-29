@@ -11,16 +11,37 @@ import { plainBundle } from '@/ui/sky/palette';
 import { draw, press, ROUTE } from '../__fixtures__/drives';
 import { textsUnder } from '../__fixtures__/texts';
 import { resetMapsCache } from '../RouteMap';
-import { MAP_BAND, MAP_BOX, ShareSheet, type ShareCardData } from '../ShareCard';
+import { CARD_GIF } from '@/lib/gif';
+
+import { gifCaptureSize, MAP_BAND, MAP_BOX, ShareSheet, type ShareCardData } from '../ShareCard';
 import { bandAlpha, leadPath, mapCredit, mapsAvailable, MAP_TIMEOUT_MS, routePath, setAndroidShareMapForTests, shareFrame } from '../ShareMap';
 import { meritCardStops, meritInk } from '../merit';
+import { cardSurfaces } from '../meritReveal';
 
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(async () => true), shareAsync: jest.fn(async () => undefined) }));
-jest.mock('react-native-view-shot', () => ({ captureRef: jest.fn(async () => 'file:///card.png') }));
+// A capture sized for the GIF is its still; the plain capture is the PNG that is shared.
+jest.mock('react-native-view-shot', () => ({
+  captureRef: jest.fn(async (_view: unknown, opts?: { width?: number }) => (opts?.width ? 'file:///still.png' : 'file:///card.png')),
+}));
 
 // The files a share leaves: which ones were deleted is the test's to read.
 const mockRemove = jest.fn<void, [string | null | undefined]>();
-jest.mock('@/lib/shareImages', () => ({ removeShareImage: (uri: string | null | undefined) => mockRemove(uri) }));
+const mockReadFile = jest.fn<Promise<Uint8Array>, [string]>(async () => new Uint8Array([1, 2, 3]));
+const mockWriteGif = jest.fn<string, [Uint8Array]>(() => 'file:///cache/ReactNative-snapshot-image-card-1.gif');
+jest.mock('@/lib/shareImages', () => ({
+  removeShareImage: (uri: string | null | undefined) => mockRemove(uri),
+  readShareFile: (uri: string) => mockReadFile(uri),
+  writeShareGif: (bytes: Uint8Array) => mockWriteGif(bytes),
+}));
+
+// The GIF itself (`src/lib/gif`'s own tests make real ones): none unless a test makes one.
+const mockCardGif = jest.fn<Promise<Uint8Array>, [Uint8Array, number, { deadline?: number; cancelled?: () => boolean }]>(async () => {
+  throw new Error('no GIF');
+});
+jest.mock('@/lib/gif', () => ({
+  ...jest.requireActual<object>('@/lib/gif'),
+  cardGif: (...args: [Uint8Array, number, { deadline?: number; cancelled?: () => boolean }]) => mockCardGif(...args),
+}));
 
 const mockTakeSnapshot = jest.fn<Promise<string>, [unknown]>(async () => 'file:///map.png');
 
@@ -62,6 +83,14 @@ const themed = (visible: boolean) => (
   </ThemeProvider>
 );
 
+/** Taps Share image and lets the share run to its end (the GIF's still waits for the card to redraw). */
+async function shareTap() {
+  await press(screen.getByTestId('share-image'));
+  await act(async () => {
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 /** The snapshot arrives and its image loads into the card. */
 async function mapLoads() {
   await act(async () => {});
@@ -69,11 +98,22 @@ async function mapLoads() {
 }
 
 beforeEach(() => {
+  // A frame comes at once: the GIF's still waits two for the card to redraw.
+  jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+    cb(0);
+    return 0;
+  });
   resetMapsCache();
   mockTakeSnapshot.mockReset();
   mockTakeSnapshot.mockImplementation(async () => 'file:///map.png');
   sharing().shareAsync.mockClear();
   mockRemove.mockClear();
+  mockReadFile.mockClear();
+  mockWriteGif.mockClear();
+  mockCardGif.mockReset();
+  mockCardGif.mockImplementation(async () => {
+    throw new Error('no GIF');
+  });
 });
 
 test('Show map is off every time the sheet opens', async () => {
@@ -92,7 +132,7 @@ test('off: the card is the plain route sketch, no map, and Share never waits on 
   expect(screen.queryByTestId('share-map', H)).toBeNull();
   expect(screen.queryByTestId('share-map-view', H)).toBeNull();
   expect(screen.queryByTestId('share-map-note')).toBeNull();
-  await press(screen.getByTestId('share-image'));
+  await shareTap();
   expect(mockTakeSnapshot).not.toHaveBeenCalled();
   expect(sharing().shareAsync).toHaveBeenCalledWith('file:///card.png', expect.objectContaining({ mimeType: 'image/png' }));
 });
@@ -119,18 +159,18 @@ test('on: the snapshot of the route area is the backdrop, the route is drawn ove
   expect(screen.getByTestId('share-map-image', H)).toHaveProp('source', { uri: 'file:///map.png' });
   expect(screen.queryByTestId('share-map-view', H)).toBeNull();
   expect(screen.getByTestId('share-map-route', H)).toBeOnTheScreen();
-  await press(screen.getByTestId('share-image'));
+  await shareTap();
   expect(sharing().shareAsync).toHaveBeenCalledTimes(1);
 });
 
 test('the captured card image is deleted once the share sheet closes, shared or not', async () => {
   await draw(sheet());
-  await press(screen.getByTestId('share-image'));
+  await shareTap();
   expect(sharing().shareAsync).toHaveBeenCalledTimes(1);
   expect(mockRemove).toHaveBeenCalledWith('file:///card.png');
   mockRemove.mockClear();
   sharing().shareAsync.mockRejectedValueOnce(new Error('dismissed'));
-  await press(screen.getByTestId('share-image'));
+  await shareTap();
   expect(screen.getByText("Couldn't share the image. Try again.")).toBeOnTheScreen();
   expect(mockRemove).toHaveBeenCalledWith('file:///card.png');
 });
@@ -157,7 +197,7 @@ describe('a short phone (667 pt) with Show map offered', () => {
   test('a failed share says so right above the pinned button, on screen without a scroll', async () => {
     await draw(sheet());
     sharing().shareAsync.mockRejectedValueOnce(new Error('dismissed'));
-    await press(screen.getByTestId('share-image'));
+    await shareTap();
     expect(scrolls(screen.getByText("Couldn't share the image. Try again."))).toBe(false);
   });
 
@@ -176,7 +216,7 @@ test('on Android the shared card image stays for the target app to read (the sta
   const os = jest.replaceProperty(Platform, 'OS', 'android');
   try {
     await draw(sheet());
-    await press(screen.getByTestId('share-image'));
+    await shareTap();
     expect(sharing().shareAsync).toHaveBeenCalledTimes(1);
     expect(mockRemove).not.toHaveBeenCalledWith('file:///card.png');
   } finally {
@@ -188,7 +228,7 @@ test('the map snapshot stays while the card shows it and is deleted when Show ma
   const { rerender } = await draw(sheet());
   await fireEvent(screen.getByTestId('share-map-toggle'), 'valueChange', true);
   await mapLoads();
-  await press(screen.getByTestId('share-image'));
+  await shareTap();
   expect(mockRemove).toHaveBeenCalledTimes(1);
   expect(mockRemove).not.toHaveBeenCalledWith('file:///map.png');
   await fireEvent(screen.getByTestId('share-map-toggle'), 'valueChange', false);
@@ -222,7 +262,7 @@ test('a map that fails to load says so and shares nothing; Share tries it again'
   await act(async () => {});
   expect(screen.getByTestId('share-map-error')).toHaveTextContent(/Couldn't load the map\. Turn off Show map or try again\.$/);
   expect(screen.queryByTestId('share-map-route', H)).toBeNull();
-  await press(screen.getByTestId('share-image'));
+  await shareTap();
   await act(async () => {});
   expect(mockTakeSnapshot).toHaveBeenCalledTimes(2);
   expect(sharing().shareAsync).not.toHaveBeenCalled();
@@ -230,7 +270,7 @@ test('a map that fails to load says so and shares nothing; Share tries it again'
   // Turning the map off shares the plain card.
   await fireEvent(screen.getByTestId('share-map-toggle'), 'valueChange', false);
   expect(screen.queryByTestId('share-map-error')).toBeNull();
-  await press(screen.getByTestId('share-image'));
+  await shareTap();
   expect(sharing().shareAsync).toHaveBeenCalledTimes(1);
 });
 
@@ -389,7 +429,7 @@ describe('the card holds only time, distance and score', () => {
     expect(cardTexts()).toEqual(['RoadWise', '92', 'score', '12.0 mi', 'distance', '24 min', 'time']);
     const card = screen.getByTestId('share-card');
     expect(within(card).getByTestId('share-facts-icon', H)).toBeTruthy();
-    const ink = meritInk(4, meritCardStops(4));
+    const ink = meritInk(4, cardSurfaces(4));
     for (const id of ['share-facts-score', 'share-facts-distance', 'share-facts-time']) expect(within(card).getByTestId(id)).toHaveStyle({ color: ink });
     // no date, place, event count, rating, badge, points or tier name
     const all = cardTexts().join(' ');
@@ -405,9 +445,35 @@ describe('the card holds only time, distance and score', () => {
     await draw(sheet());
     expect(screen.getByTestId('share-card-bg').props.colors).toEqual(meritCardStops(4).map((c) => processColor(c)));
     expect(screen.getByTestId('share-wordmark')).toHaveStyle({ color: '#FFFFFF' });
-    const ink = meritInk(4, meritCardStops(4));
+    const ink = meritInk(4, cardSurfaces(4));
     expect(screen.getByTestId('share-facts-score')).toHaveStyle({ color: ink });
     expect(screen.getByTestId('share-facts-distance-label')).toBeTruthy();
+  });
+
+  test('tier 4: the ridge and the parked band under the text, no glint; tier 5 adds the glint; tier 2 has no shine', async () => {
+    await draw(sheet());
+    // Every testID on screen, in render order (later draws on top).
+    const order: string[] = [];
+    const walk = (n: unknown): void => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) return n.forEach(walk);
+      const node = n as { props?: { testID?: string }; children?: unknown };
+      if (node.props?.testID) order.push(node.props.testID);
+      walk(node.children);
+    };
+    walk(screen.toJSON());
+    expect(order.indexOf('share-card-bg')).toBeLessThan(order.indexOf('share-shine-ridge'));
+    expect(order.indexOf('share-shine-ridge')).toBeLessThan(order.indexOf('share-shine-band'));
+    expect(order.indexOf('share-shine-band')).toBeLessThan(order.indexOf('share-wordmark'));
+    expect(order).not.toContain('share-shine-glint');
+    // Decoration: hidden from screen readers, never touchable.
+    expect(screen.getByTestId('share-shine', H)).toHaveProp('pointerEvents', 'none');
+    expect(screen.queryByTestId('share-shine')).toBeNull();
+    await draw(sheet(true, { ...data, score: 97, miles: 30, tier: 5 }));
+    expect(screen.getByTestId('share-shine-glint', H)).toBeTruthy();
+    expect(screen.getByTestId('share-card-bg').props.colors).toEqual(meritCardStops(5).map((c) => processColor(c)));
+    await draw(sheet(true, { ...data, score: 80, miles: 3, tier: 2 }));
+    expect(screen.queryByTestId('share-shine', H)).toBeNull();
   });
 
   test('with the map on, the map fades into the merit background and the credit is 70 % white', async () => {
@@ -456,7 +522,7 @@ describe('Android', () => {
   test('the card goes to the native chooser (Save image there), titled, with no text; the image stays for the target', async () => {
     setShareModuleForTests({ shareImage: nativeShare });
     await draw(sheet());
-    await press(screen.getByTestId('share-image'));
+    await shareTap();
     expect(nativeShare).toHaveBeenCalledWith('file:///card.png', null, 'Share your drive');
     expect(sharing().shareAsync).not.toHaveBeenCalled();
     expect(mockRemove).not.toHaveBeenCalledWith('file:///card.png');
@@ -466,7 +532,7 @@ describe('Android', () => {
     nativeShare.mockResolvedValue(false);
     setShareModuleForTests({ shareImage: nativeShare });
     await draw(sheet());
-    await press(screen.getByTestId('share-image'));
+    await shareTap();
     expect(screen.getByText("Couldn't share the image. Try again.")).toBeOnTheScreen();
     expect(mockRemove).toHaveBeenCalledWith('file:///card.png');
   });
@@ -574,5 +640,206 @@ describe('Android', () => {
   test('the credit names whose map it is', () => {
     expect(mapCredit('android')).toBe('Map data © Google');
     expect(mapCredit('ios')).toBe('Map © Apple');
+  });
+});
+
+describe('tiers 4 and 5 share a GIF of the shine passing', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const capture = () => (require('react-native-view-shot') as { captureRef: jest.Mock }).captureRef;
+  const GIF_URI = 'file:///cache/ReactNative-snapshot-image-card-1.gif';
+  const gifBytes = new Uint8Array([71, 73, 70, 56, 57, 97]);
+  const gifOptions = { mimeType: 'image/gif', UTI: 'com.compuserve.gif', dialogTitle: 'Share your drive' };
+  const gold: ShareCardData = { ...data, score: 97, miles: 30, tier: 5 };
+
+  beforeEach(() => {
+    capture().mockClear();
+    mockCardGif.mockImplementation(async () => gifBytes);
+  });
+
+  test('a still card with no band is captured once at 480 × 600 px, made a GIF, and shared through expo-sharing; both files go', async () => {
+    let atCapture: Record<string, number> | null = null;
+    capture().mockImplementationOnce(async () => {
+      const inStill = within(screen.getByTestId('share-still', H));
+      atCapture = {
+        cards: screen.getAllByTestId('share-card', H).length,
+        stillBands: inStill.queryAllByTestId('share-shine-band', H).length,
+        stillGlints: inStill.queryAllByTestId('share-shine-glint', H).length,
+        stillRidges: inStill.queryAllByTestId('share-shine-ridge', H).length,
+        bands: screen.getAllByTestId('share-shine-band', H).length,
+        glints: screen.getAllByTestId('share-shine-glint', H).length,
+      };
+      return 'file:///still.png';
+    });
+    await draw(sheet(true, gold));
+    await shareTap();
+    expect(capture()).toHaveBeenCalledTimes(1);
+    expect(capture()).toHaveBeenCalledWith(expect.anything(), { format: 'png', quality: 1, result: 'tmpfile', ...gifCaptureSize() });
+    // The band and glint are the GIF's to draw; the ridge stays in the still. The preview keeps its
+    // band and glint throughout, and the still goes once captured.
+    expect(atCapture).toEqual({ cards: 2, stillBands: 0, stillGlints: 0, stillRidges: 1, bands: 1, glints: 1 });
+    expect(screen.queryByTestId('share-still', H)).toBeNull();
+    expect(screen.getAllByTestId('share-card', H)).toHaveLength(1);
+    expect(mockReadFile).toHaveBeenCalledWith('file:///still.png');
+    expect(mockCardGif).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]), 5, expect.objectContaining({ deadline: expect.any(Number), cancelled: expect.any(Function) }));
+    expect(mockWriteGif).toHaveBeenCalledWith(gifBytes);
+    expect(sharing().shareAsync).toHaveBeenCalledTimes(1);
+    expect(sharing().shareAsync).toHaveBeenCalledWith(GIF_URI, gifOptions);
+    expect(mockRemove).toHaveBeenCalledWith('file:///still.png');
+    expect(mockRemove).toHaveBeenCalledWith(GIF_URI);
+    // The preview's band is back, parked, and nothing says it failed.
+    expect(screen.getByTestId('share-shine-band', H)).toBeTruthy();
+    expect(screen.queryByText("Couldn't share the image. Try again.")).toBeNull();
+  });
+
+  test('the GIF gets about 5 s from the tap, and stops when the sheet closes', async () => {
+    const before = Date.now();
+    await draw(sheet());
+    await shareTap();
+    const opts = mockCardGif.mock.calls[0]![2];
+    expect(opts.deadline! - before).toBeGreaterThanOrEqual(CARD_GIF.budgetMs);
+    expect(opts.deadline! - Date.now()).toBeLessThanOrEqual(CARD_GIF.budgetMs);
+    expect(opts.cancelled!()).toBe(false);
+    expect(mockCardGif.mock.calls[0]![1]).toBe(4);
+  });
+
+  test('the sheet closing while the GIF is made shares nothing and writes no file', async () => {
+    let finish: (b: Uint8Array) => void = () => {};
+    mockCardGif.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    let setShown: (v: boolean) => void = () => {};
+    function Controlled() {
+      const [shown, set] = useState(true);
+      setShown = set;
+      return <ShareSheet visible={shown} data={data} onClose={jest.fn()} />;
+    }
+    await draw(<Controlled />);
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    // The tap's share is still making the GIF when the sheet closes.
+    const pressed = press(screen.getByTestId('share-image'));
+    for (let i = 0; i < 50 && mockCardGif.mock.calls.length === 0; i++) await tick();
+    const { cancelled } = mockCardGif.mock.calls[0]![2];
+    expect(cancelled!()).toBe(false);
+    setTimeout(() => setShown(false), 0);
+    for (let i = 0; i < 5; i++) await tick();
+    expect(cancelled!()).toBe(true);
+    finish(gifBytes);
+    await pressed;
+    expect(mockWriteGif).not.toHaveBeenCalled();
+    expect(sharing().shareAsync).not.toHaveBeenCalled();
+    expect(capture()).toHaveBeenCalledTimes(1);
+  });
+
+  test('when the GIF fails, is over 1.5 MB, or its sheet never opens, the PNG goes as before', async () => {
+    const pngShared = () => expect(sharing().shareAsync).toHaveBeenLastCalledWith('file:///card.png', expect.objectContaining({ mimeType: 'image/png' }));
+    // It fails. The PNG is the preview itself, its parked band in place (Reduce Motion is on here).
+    mockCardGif.mockRejectedValueOnce(new Error('bad capture'));
+    let atPng: unknown = 'not captured';
+    capture()
+      .mockImplementationOnce(async () => 'file:///still.png')
+      .mockImplementationOnce(async () => {
+        const preview = screen.getAllByTestId('share-card', H).find((c) => within(c).queryByTestId('share-shine-band', H));
+        atPng = { previewBand: !!preview, bands: screen.queryAllByTestId('share-shine-band', H).length };
+        return 'file:///card.png';
+      });
+    await draw(sheet());
+    await shareTap();
+    expect(capture()).toHaveBeenCalledTimes(2);
+    expect(capture().mock.calls[1]![1]).toEqual({ format: 'png', quality: 1, result: 'tmpfile' });
+    expect(capture().mock.calls[1]![0]).not.toBe(capture().mock.calls[0]![0]);
+    expect(atPng).toEqual({ previewBand: true, bands: 1 });
+    expect(sharing().shareAsync).toHaveBeenCalledTimes(1);
+    pngShared();
+    expect(mockWriteGif).not.toHaveBeenCalled();
+    expect(mockRemove).toHaveBeenCalledWith('file:///still.png');
+    // Too large.
+    sharing().shareAsync.mockClear();
+    mockCardGif.mockResolvedValueOnce(new Uint8Array(CARD_GIF.maxBytes + 1));
+    await shareTap();
+    expect(mockWriteGif).not.toHaveBeenCalled();
+    expect(sharing().shareAsync).toHaveBeenCalledTimes(1);
+    pngShared();
+    // Its sheet doesn't open: the GIF is deleted and the PNG goes.
+    sharing().shareAsync.mockClear();
+    mockRemove.mockClear();
+    sharing().shareAsync.mockRejectedValueOnce(new Error('no sheet'));
+    await shareTap();
+    expect(sharing().shareAsync).toHaveBeenCalledTimes(2);
+    expect(sharing().shareAsync.mock.calls[0]![0]).toBe(GIF_URI);
+    pngShared();
+    expect(mockRemove).toHaveBeenCalledWith(GIF_URI);
+    expect(screen.queryByText("Couldn't share the image. Try again.")).toBeNull();
+  });
+
+  test('tiers 1 to 3, a drive with no score, and a card with the map on share the PNG', async () => {
+    for (const d of [
+      { ...data, score: 88, miles: 5, tier: 3 as const },
+      { ...data, score: 80, miles: 3, tier: 2 as const },
+      { ...data, score: null, tier: null },
+    ]) {
+      await draw(sheet(true, d));
+      await shareTap();
+    }
+    await draw(sheet(true, gold));
+    await fireEvent(screen.getByTestId('share-map-toggle'), 'valueChange', true);
+    await mapLoads();
+    await shareTap();
+    expect(mockCardGif).not.toHaveBeenCalled();
+    expect(sharing().shareAsync).toHaveBeenCalledTimes(4);
+    for (const call of sharing().shareAsync.mock.calls) expect(call[1]).toEqual(expect.objectContaining({ mimeType: 'image/png' }));
+  });
+
+  test('the GIF is captured at 480 × 600 px: points on iPhone (drawn at the screen scale), pixels on Android', () => {
+    expect(gifCaptureSize('ios', 3)).toEqual({ width: 160, height: 200 });
+    expect(gifCaptureSize('ios', 2)).toEqual({ width: 240, height: 300 });
+    expect(gifCaptureSize('android', 2.75)).toEqual({ width: 480, height: 600 });
+  });
+
+  describe('Android', () => {
+    let restoreOS: () => void;
+    const nativeShare = jest.fn(async (..._args: unknown[]) => true as unknown);
+    beforeEach(() => {
+      restoreOS = jest.replaceProperty(Platform, 'OS', 'android').restore;
+      nativeShare.mockClear();
+      setShareModuleForTests({ shareImage: nativeShare });
+    });
+    afterEach(() => {
+      restoreOS();
+      setShareModuleForTests(undefined);
+    });
+
+    test('the GIF goes to the native chooser (Save image there), titled, and stays for the target; the still goes at once', async () => {
+      await draw(sheet());
+      await shareTap();
+      expect(capture()).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ width: 480, height: 600 }));
+      expect(nativeShare).toHaveBeenCalledTimes(1);
+      expect(nativeShare).toHaveBeenCalledWith(GIF_URI, null, 'Share your drive');
+      expect(sharing().shareAsync).not.toHaveBeenCalled();
+      expect(mockRemove).toHaveBeenCalledWith('file:///still.png');
+      expect(mockRemove).not.toHaveBeenCalledWith(GIF_URI);
+    });
+
+    test('a build whose chooser takes no GIF (or fails) opens expo-sharing with the GIF instead', async () => {
+      nativeShare.mockResolvedValueOnce(false);
+      await draw(sheet());
+      await shareTap();
+      expect(nativeShare).toHaveBeenCalledTimes(1);
+      expect(sharing().shareAsync).toHaveBeenCalledWith(GIF_URI, gifOptions);
+      expect(mockRemove).not.toHaveBeenCalledWith(GIF_URI);
+      // The call itself failing goes the same way.
+      nativeShare.mockClear();
+      sharing().shareAsync.mockClear();
+      nativeShare.mockRejectedValueOnce(new Error('no module'));
+      await shareTap();
+      expect(nativeShare).toHaveBeenCalledTimes(1);
+      expect(sharing().shareAsync).toHaveBeenCalledWith(GIF_URI, gifOptions);
+      expect(screen.queryByText("Couldn't share the image. Try again.")).toBeNull();
+    });
+
+    test('a GIF that fails falls back to the native chooser with the PNG', async () => {
+      mockCardGif.mockRejectedValueOnce(new Error('out of time'));
+      await draw(sheet());
+      await shareTap();
+      expect(nativeShare).toHaveBeenCalledWith('file:///card.png', null, 'Share your drive');
+      expect(sharing().shareAsync).not.toHaveBeenCalled();
+    });
   });
 });

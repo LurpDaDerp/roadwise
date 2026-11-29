@@ -1,10 +1,11 @@
 /**
  * The image files a share leaves behind, and their removal. A drive's share card (and a Wrapped's)
- * is captured to a temporary PNG (`react-native-view-shot`, in tmp/ReactNative on iPhone), and its
- * map is a snapshot PNG (`react-native-maps`, in Documents on iPhone, in the cache on Android). The
- * card draws the whole route, the lead-in from where the drive began included, so each file is
- * deleted as soon as it is done with, and a wipe of the phone (Delete account, a sign-out, another
- * driver signing in) sweeps up any a crash left. Every step is best effort: a failure here never
+ * is captured to a temporary PNG (`react-native-view-shot`, in tmp/ReactNative on iPhone); a merit
+ * tier 4 or 5 card goes out as a GIF made from its capture (`writeShareGif`, in the cache on both
+ * platforms); and a card's map is a snapshot PNG (`react-native-maps`, in Documents on iPhone, in
+ * the cache on Android). The card draws the whole route, the lead-in from where the drive began
+ * included, so each file is deleted as soon as it is done with, and a wipe of the phone (Delete
+ * account, a sign-out, another driver signing in) sweeps up any a crash left. Every step is best effort: a failure here never
  * stops a share or a wipe. The data export's folder (`export` in the cache) is swept with them.
  *
  * Android's share sheet answers as soon as it is up (or a target is picked), while the app picked
@@ -22,6 +23,13 @@ interface FsEntry {
   delete(): void;
 }
 
+interface FsFile extends FsEntry {
+  uri: string;
+  bytes(): Promise<Uint8Array>;
+  create(): void;
+  write(content: Uint8Array): void;
+}
+
 interface FsDirectory extends FsEntry {
   uri: string;
   parentDirectory: FsDirectory;
@@ -31,7 +39,7 @@ interface FsDirectory extends FsEntry {
 /** `expo-file-system`'s `File`, `Directory` and `Paths`, or a test's stand-in. */
 export interface ShareFsLike {
   Paths: { cache: FsDirectory; document: FsDirectory };
-  File: new (...parts: (string | FsDirectory)[]) => FsEntry;
+  File: new (...parts: (string | FsDirectory)[]) => FsFile;
   Directory: new (...parts: (string | FsDirectory)[]) => FsDirectory;
 }
 
@@ -69,21 +77,41 @@ export function removeShareImage(uriOrPath: string | null | undefined): void {
   }
 }
 
+/** A captured image's bytes. Throws when the file module or the file isn't there. */
+export async function readShareFile(uriOrPath: string): Promise<Uint8Array> {
+  const fs = loadFs();
+  if (!fs) throw new Error('no file module');
+  return new fs.File(toFileUri(uriOrPath)).bytes();
+}
+
+/** What a share GIF is named, in the cache: the capture prefix, so both sweeps take it. */
+export const shareGifName = (now: number): string => `ReactNative-snapshot-image-card-${now}.gif`;
+
+/** Writes a share GIF to the cache (`shareGifName`) and answers its URI. Throws when it can't. */
+export function writeShareGif(bytes: Uint8Array, now: number = Date.now()): string {
+  const fs = loadFs();
+  if (!fs) throw new Error('no file module');
+  const f = new fs.File(fs.Paths.cache, shareGifName(now));
+  if (!f.exists) f.create();
+  f.write(bytes);
+  return f.uri;
+}
+
 /** The files to sweep in a folder: each one whose name `pick` matches. */
 function sweep(dir: () => FsDirectory, pick: (name: string) => boolean): void {
   sweepWhere(dir, (entry) => pick(entry.name));
 }
 
-const IMAGE = /\.(png|jpe?g)$/i;
+const IMAGE = /\.(png|jpe?g|gif)$/i;
 
-/** Android: view-shot's card captures and the map snapshots, both straight in the cache. */
+/** In the cache: Android's card captures and map snapshots, and the share GIFs on both platforms. */
 const androidCapture = (n: string) => (n.startsWith('ReactNative-snapshot-image') || n.startsWith('AirMapSnapshot')) && IMAGE.test(n);
 /** expo-print's PDFs (the Permit log), in `Print` in the cache on both platforms. */
 const PRINT_DIRECTORY = 'Print';
 const PDF = /\.pdf$/i;
 
 /**
- * Deletes every share image a crash or a closed app left on the phone: card captures, map snapshots,
+ * Deletes every share image a crash or a closed app left on the phone: card captures and GIFs, map snapshots,
  * the data export's folder and the Permit log's PDFs. Never throws.
  */
 export function sweepShareImages(): void {
@@ -93,7 +121,7 @@ export function sweepShareImages(): void {
   // iPhone: view-shot's captures (tmp/ReactNative, beside Documents) and the map snapshots in Documents.
   sweep(() => new Directory(Paths.document.parentDirectory, 'tmp', 'ReactNative'), (n) => IMAGE.test(n));
   sweep(() => Paths.document, (n) => n.startsWith('snapshot-') && IMAGE.test(n));
-  // Android: both land in the cache.
+  // Android's captures and snapshots land in the cache, and so do the share GIFs on both.
   sweep(() => Paths.cache, androidCapture);
   // The data export deletes its own file (on iPhone; Android's goes with the stale sweep); one a crash left goes here.
   sweep(() => new Directory(Paths.cache, 'export'), () => true);
@@ -109,7 +137,7 @@ export function sweepShareImages(): void {
 export const SHARE_FILE_MAX_AGE_MS = 10 * 60_000;
 
 /**
- * Android: deletes every shared file at least `maxAgeMs` old: card and Wrapped captures, map
+ * Android: deletes every shared file at least `maxAgeMs` old: card and Wrapped captures, card GIFs, map
  * snapshots, the data export and the Permit log's PDF. A file whose age is unknown is left for the
  * next wipe. Nothing on iPhone, where each file goes as soon as its sheet closes. Never throws.
  */

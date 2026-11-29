@@ -1,5 +1,10 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
+
+import { meritCardStops } from '@/features/drives/merit';
+import { SHINE_PARK } from '@/features/drives/meritReveal';
+import { MeritShine } from '@/features/drives/MeritShine';
 
 import { ThemeProvider, useTheme } from '../theme';
 import type { Signal, TypeVariant } from '../tokens';
@@ -92,6 +97,47 @@ function Swatch({ color, label }: { color: string; label: string }) {
         {label}
       </Text>
     </View>
+  );
+}
+
+const DEMO_W = 150;
+const DEMO_H = 188;
+
+/**
+ * The five tiers' share-card grounds at a small size, each with its shine at rest: muted low
+ * tiers, then the still shine (3), the ridge and band (4) and the metallic gold with its glint (5).
+ * Replay runs one pass on tiers 4 and 5 (none under the Reduce motion switch).
+ */
+function MeritCards() {
+  const t = useTheme();
+  const [replay, setReplay] = useState(0);
+  return (
+    <>
+      <Row>
+        {MERIT_TIERS.map((tier) => (
+          <View
+            key={tier}
+            testID={`gallery-merit-card-${tier}`}
+            style={{ width: DEMO_W, height: DEMO_H, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', padding: t.space.md, justifyContent: 'flex-end' }}
+          >
+            <LinearGradient colors={meritCardStops(tier)} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }} />
+            <MeritShine
+              key={replay}
+              tier={tier}
+              ground="card"
+              width={DEMO_W}
+              height={DEMO_H}
+              park={SHINE_PARK.card}
+              mode={replay > 0 ? 'animated' : 'parked'}
+              ridge
+              testID={`gallery-merit-shine-${tier}`}
+            />
+            <MeritIcon tier={tier} color="#FFFFFF" size={28} />
+          </View>
+        ))}
+      </Row>
+      <Button label="Replay" size="sm" variant="secondary" onPress={() => setReplay((r) => r + 1)} testID="gallery-merit-replay" />
+    </>
   );
 }
 
@@ -230,6 +276,10 @@ function Body() {
             <MeritIcon key={tier} tier={tier} color={t.colors.text} size={28} testID={`gallery-merit-${tier}`} />
           ))}
         </Row>
+      </Section>
+
+      <Section title="Merit cards">
+        <MeritCards />
       </Section>
 
       <Section title="Progress">

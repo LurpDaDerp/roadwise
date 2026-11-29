@@ -36,6 +36,24 @@ test('the gallery switches theme and reduce motion', async () => {
   expect(screen.getByRole('switch', { name: 'Reduce motion' })).toBeChecked();
 });
 
+test('the gallery shows the five merit cards, each shining from tier 3, and Replay runs a pass', async () => {
+  await render(
+    <SafeAreaProvider>
+      <UiGallery initialScheme="dark" />
+    </SafeAreaProvider>
+  );
+  const H = { includeHiddenElements: true } as const;
+  for (const tier of [1, 2, 3, 4, 5]) expect(screen.getByTestId(`gallery-merit-card-${tier}`)).toBeOnTheScreen();
+  expect(screen.queryByTestId('gallery-merit-shine-2', H)).toBeNull();
+  expect(screen.getByTestId('gallery-merit-shine-3-band', H)).toBeTruthy();
+  expect(screen.getByTestId('gallery-merit-shine-5-glint', H)).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('gallery-merit-replay'));
+  await act(async () => {
+    jest.advanceTimersByTime(3000);
+  });
+  expect(screen.getByTestId('gallery-merit-shine-4-band', H)).toBeTruthy();
+});
+
 test('the gallery previews any hour with any weather: the page sky, its weather layer and a scene card', async () => {
   await render(
     <SafeAreaProvider>

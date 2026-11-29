@@ -9,6 +9,7 @@ import { tokens } from '@/ui/tokens';
 
 import { factInks } from '../MeritFacts';
 import { MERIT_BASE, meritCardStops, meritInk, meritWash } from '../merit';
+import { CARD_WORDMARK_BOX, cardSurfaces, cardTextGrounds, heroShineGround } from '../meritReveal';
 
 const AA = 4.5;
 const TIERS: MeritTier[] = [1, 2, 3, 4, 5];
@@ -80,13 +81,58 @@ test('the gradients keep their hues apart: five different top stops', () => {
   expect(new Set(TIERS.map((t) => meritCardStops(t)[0])).size).toBe(5);
 });
 
+/** HSL saturation (0..1) of `#rrggbb`. */
+function saturation(c: string): number {
+  const n = parseInt(c.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255);
+  const max = Math.max(r!, g!, b!);
+  const min = Math.min(r!, g!, b!);
+  const l = (max + min) / 2;
+  return max === min ? 0 : (max - min) / (l > 0.5 ? 2 - max - min : max + min);
+}
+
+test('the cards grow more vivid with the tier: a near-neutral slate, a muted green, the blue, a richer violet, a metallic gold', () => {
+  const s = TIERS.map((t) => saturation(meritCardStops(t)[0]));
+  for (let i = 1; i < s.length; i++) expect(s[i]).toBeGreaterThan(s[i - 1]!);
+  expect(s[0]).toBeLessThan(0.1);
+  expect(s[4]).toBeGreaterThan(0.9);
+});
+
+describe.each(TIERS)('the tier %i share card with its shine at rest', (tier) => {
+  test('the white wordmark reads at 4.5:1 wherever the ridge and band reach it', () => {
+    for (const g of cardTextGrounds(tier, CARD_WORDMARK_BOX)) expect(ratio('#FFFFFF', g)).toBeGreaterThanOrEqual(AA);
+  });
+
+  test('the facts (tier ink and labels) read at 4.5:1 on the stops and everywhere under the shine', () => {
+    const on = cardSurfaces(tier);
+    expect(on).toHaveLength(3);
+    const ink = meritInk(tier, on);
+    const { label } = factInks(tier, on, '#FFFFFF');
+    for (const g of [...meritCardStops(tier), ...cardTextGrounds(tier)]) {
+      expect(ratio(ink, g)).toBeGreaterThanOrEqual(AA);
+      expect(ratio(label, g)).toBeGreaterThanOrEqual(AA);
+    }
+  });
+});
+
+test('the shine leaves the gold numbers gold: tier 5 keeps its base ink on the card', () => {
+  expect(meritInk(5, cardSurfaces(5))).toBe(MERIT_BASE[5]);
+});
+
 describe.each(['light', 'dark'] as const)('the recap and history in the static %s look', (scheme) => {
   const c = tokens.color[scheme];
-  test('every tier ink reads at 4.5:1 on the card, a pressed row and the hero wash', () => {
+  test('every tier ink reads at 4.5:1 on the card, a pressed row, the hero wash and its parked shine', () => {
     for (const tier of TIERS) {
       const wash = over(c.surface, meritWash(tier, scheme));
-      const hero = meritInk(tier, [c.surface, wash]);
-      for (const g of [c.surface, wash]) expect(ratio(hero, g)).toBeGreaterThanOrEqual(AA);
+      const shined = heroShineGround(tier, scheme, wash);
+      const grounds = [c.surface, wash, ...(shined ? [shined] : [])];
+      const hero = meritInk(tier, grounds);
+      for (const g of grounds) expect(ratio(hero, g)).toBeGreaterThanOrEqual(AA);
+      // The hero's plain ink and its labels read on the shine too (nothing muted sits in the hero).
+      if (shined) {
+        expect(ratio(c.text, shined)).toBeGreaterThanOrEqual(AA);
+        expect(ratio(factInks(tier, grounds, c.text).label, shined)).toBeGreaterThanOrEqual(AA);
+      }
       const row = meritInk(tier, [c.surface, c.surfaceRaised]);
       for (const g of [c.surface, c.surfaceRaised]) expect(ratio(row, g)).toBeGreaterThanOrEqual(AA);
     }
@@ -107,12 +153,14 @@ describe.each(['light', 'dark'] as const)('the recap and history in the static %
 describe.each(moods.filter((m) => m.weather.intensity === 'moderate').map((m) => [`${m.phase}/${m.weather.kind}`, skyBundle(m)] as const))(
   'the recap in the adaptive %s look',
   (_name, b) => {
-    test('every tier ink reads at 4.5:1 on its card and wash', () => {
+    test('every tier ink reads at 4.5:1 on its card, wash and parked shine', () => {
       const c = b.colors;
       for (const tier of TIERS) {
         const wash = over(opaque(c.surface), meritWash(tier, b.scheme));
-        const ink = meritInk(tier, [c.surface, wash]);
-        for (const g of [c.surface, wash]) expect(ratio(ink, g)).toBeGreaterThanOrEqual(AA);
+        const shined = heroShineGround(tier, b.scheme, wash);
+        const grounds = [c.surface, wash, ...(shined ? [shined] : [])];
+        const ink = meritInk(tier, grounds);
+        for (const g of grounds) expect(ratio(ink, g)).toBeGreaterThanOrEqual(AA);
       }
     });
   }

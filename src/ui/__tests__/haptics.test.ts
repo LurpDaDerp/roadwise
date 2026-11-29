@@ -9,9 +9,9 @@ jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(async () => {}),
   notificationAsync: jest.fn(async () => {}),
   performAndroidHapticsAsync: jest.fn(async () => {}),
-  ImpactFeedbackStyle: { Light: 'light' },
+  ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
   NotificationFeedbackType: { Success: 'success' },
-  AndroidHaptics: { Confirm: 'confirm', Segment_Tick: 'segment-tick', Virtual_Key: 'virtual-key' },
+  AndroidHaptics: { Confirm: 'confirm', Segment_Tick: 'segment-tick', Virtual_Key: 'virtual-key', Long_Press: 'long-press' },
 }));
 
 const H = Haptics as unknown as Record<'impactAsync' | 'notificationAsync' | 'performAndroidHapticsAsync', jest.Mock>;
@@ -49,6 +49,21 @@ test('Android 14 and up: segment tick, virtual key, confirm; never the vibrator 
   expect(H.performAndroidHapticsAsync.mock.calls).toEqual([['segment-tick'], ['virtual-key'], ['confirm']]);
   expect(H.impactAsync).not.toHaveBeenCalled();
   expect(H.notificationAsync).not.toHaveBeenCalled();
+});
+
+test('the merit reveal feels: iPhone knocks medium and heavy; Android confirms and long-presses', () => {
+  setPlatform('ios');
+  haptics.medium();
+  haptics.thump();
+  expect(H.impactAsync.mock.calls).toEqual([['medium'], ['heavy']]);
+  jest.clearAllMocks();
+  setPlatform('android', 33);
+  haptics.medium();
+  haptics.thump();
+  expect(H.performAndroidHapticsAsync.mock.calls).toEqual([['confirm'], ['long-press']]);
+  expect(H.impactAsync).not.toHaveBeenCalled();
+  expect(androidHapticFor('medium', 29)).toBe('virtual-key');
+  expect(androidHapticFor('thump', 24)).toBe('long-press');
 });
 
 test('the Android constant falls back to what each release has', () => {

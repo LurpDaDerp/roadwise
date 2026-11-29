@@ -1,20 +1,28 @@
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { driveMerit } from '@scoring';
+import { AppState, type AppStateStatus } from 'react-native';
+import { getAnimatedStyle } from 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { publishUnits, resetUnitsForTests } from '@/data/queries/units';
-import { contrastRatio, SHEET_DISMISS_FALLBACK_MS, ThemeProvider } from '@/ui';
+import { contrastRatio, SHEET_DISMISS_FALLBACK_MS, ThemeProvider, tokens } from '@/ui';
 import { opaque, over } from '@/ui/sky/color';
 import { plainBundle } from '@/ui/sky/palette';
 
 import { DAY, draw, drive, event, HOUR, NOW, press, ROUTE } from '../__fixtures__/drives';
 import { meritInk, meritWash } from '../merit';
+import { heroShineGround } from '../meritReveal';
 import { SummaryView, type SummaryViewProps } from '../SummaryView';
 
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(async () => true), shareAsync: jest.fn(async () => undefined) }));
 jest.mock('react-native-view-shot', () => ({ captureRef: jest.fn(async () => 'file:///card.png') }));
 // The "Save as Home?" card reads the phone's drives and places; it has its own tests (src/features/places).
 jest.mock('@/features/places/DrivePlacePrompt', () => ({ DrivePlacePrompt: () => null }));
+// The merit reveal's feels, by name.
+const mockFeel = jest.fn();
+jest.mock('@/ui/haptics', () => ({
+  haptics: new Proxy({}, { get: (_t, feel: string) => () => mockFeel(feel) }),
+}));
 
 // Dynamic Type at the phone's default (jest's own window says 2×).
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -173,7 +181,7 @@ test('the route map gets the drive’s ends: its summary names them as the “fr
 });
 
 describe('the hero mirrors the share card', () => {
-  test('the tier icon beside the score, then distance and time, labelled, all three in the tier ink on its wash', async () => {
+  test('the tier icon beside the score, then distance and time, labelled, all three in the tier ink on its wash and its parked shine', async () => {
     await draw(<SummaryView {...props()} />);
     // 12 mi with one minor hard brake in 30 slowdowns, read over the 60-slowdown floor: Braking 77, the
     // rest 100, the weighted harmonic mean 92.
@@ -181,7 +189,8 @@ describe('the hero mirrors the share card', () => {
     const tier = driveMerit(92, 12)!;
     expect(tier).toBe(4);
     const wash = meritWash(tier, 'light');
-    const surfaces = [light.surface, over(opaque(light.surface), wash)];
+    const washed = over(opaque(light.surface), wash);
+    const surfaces = [light.surface, washed, heroShineGround(tier, 'light', washed)!];
     const ink = meritInk(tier, surfaces);
     for (const id of ['summary-facts-score', 'summary-facts-distance', 'summary-facts-time']) expect(screen.getByTestId(id)).toHaveStyle({ color: ink });
     expect(screen.getByTestId('summary-facts-icon', { includeHiddenElements: true })).toBeTruthy();
@@ -565,4 +574,231 @@ test('the route line under the title, as the drive rows read it; a drive with no
   await draw(<SummaryView {...props({ drive: drive({ fromLabel: null, toLabel: null }) })} />);
   expect(screen.queryByTestId('summary-route')).toBeNull();
   expect(screen.getByTestId('summary-trip').props.accessibilityLabel).not.toContain(' to ');
+});
+
+describe('the merit reveal on a first open', () => {
+  const H = { includeHiddenElements: true } as const;
+  const R = tokens.motion.reward;
+  const moving = (ui: React.ReactElement) => (
+    <ThemeProvider scheme="dark" reduceMotion={false}>
+      {ui}
+    </ThemeProvider>
+  );
+  /** The hero's box, as the phone lays it out. */
+  const laidOut = async () => {
+    await fireEvent(screen.getByTestId('summary-hero'), 'layout', { nativeEvent: { layout: { x: -8, y: -8, width: 343, height: 132 } } });
+  };
+  const advance = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  const top = props({ drive: drive({ miles: 26 }), events: [] });
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockFeel.mockClear();
+  });
+  afterEach(async () => {
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+    jest.useRealTimers();
+  });
+
+  test('tier 5: the count builds, then the thump and success feels, a burst that clears, and the shine with its glint at rest', async () => {
+    await render(moving(<SummaryView {...top} fresh />));
+    await laidOut();
+    // VoiceOver hears the final score at once, never the count.
+    expect(screen.getByTestId('summary-facts')).toHaveProp('accessibilityLabel', expect.stringMatching(/^Score 100 out of 100, .*merit 5 of 5\.$/));
+    expect(screen.getByTestId('summary-facts-score')).not.toHaveTextContent('100');
+    expect(mockFeel).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('merit-burst', H)).toBeNull();
+    await advance(R.countUp[4]);
+    expect(mockFeel.mock.calls).toEqual([['thump']]);
+    expect(screen.getByTestId('merit-burst', H)).toBeTruthy();
+    await advance(200);
+    expect(mockFeel.mock.calls).toEqual([['thump'], ['success']]);
+    await advance(R.burst);
+    expect(screen.queryByTestId('merit-burst', H)).toBeNull();
+    await advance(R.max);
+    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
+    expect(screen.getByTestId('summary-shine-band', H)).toBeTruthy();
+    expect(screen.getByTestId('summary-shine-glint', H)).toBeTruthy();
+    expect(screen.getByTestId('summary-glow', H)).toBeTruthy();
+    // A tap at rest replays one pass of the shine, nothing else: no feel, no burst.
+    await fireEvent(screen.getByTestId('summary-hero-tap'), 'responderRelease');
+    await advance(R.sweep + R.settle);
+    expect(mockFeel).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('merit-burst', H)).toBeNull();
+    // The tap target adds no element for a screen reader; the facts stay one.
+    expect(screen.getByTestId('summary-hero-tap')).not.toHaveProp('accessible', true);
+  });
+
+  test('tier 1: a quiet count, no feel, no glow, no shine, no burst', async () => {
+    await render(moving(<SummaryView {...props({ drive: drive({ miles: 0.6 }), events: [] })} fresh />));
+    await laidOut();
+    await advance(R.max);
+    expect(mockFeel).not.toHaveBeenCalled();
+    for (const id of ['summary-glow', 'summary-shine', 'merit-burst']) expect(screen.queryByTestId(id, H)).toBeNull();
+  });
+
+  /** The landing pulse's scale on the score (its wrapper's transform). */
+  const scoreScale = (): number => {
+    const { transform } = getAnimatedStyle(screen.getByTestId('summary-facts-score').parent!) as { transform?: { scale?: number }[] };
+    return transform?.find((x) => x.scale !== undefined)?.scale ?? 1;
+  };
+
+  test.each([1, 2] as const)('tier %i: the score still lands with its pulse after the count, before the reveal rests', async (tier) => {
+    const miles = tier === 1 ? 0.6 : 2;
+    await render(moving(<SummaryView {...props({ drive: drive({ miles }), events: [] })} fresh />));
+    await laidOut();
+    await advance(R.countUp[tier - 1]! + tokens.motion.pulse / 2);
+    expect(scoreScale()).toBeGreaterThan(1.02);
+    await advance(R.max);
+    expect(scoreScale()).toBeCloseTo(1, 2);
+  });
+
+  test('a tap on the score skips a reveal in play on any tier (here tier 3): the score at once, no feel after it', async () => {
+    await render(moving(<SummaryView {...props({ drive: drive({ miles: 5 }), events: [] })} fresh />));
+    await laidOut();
+    expect(screen.getByTestId('summary-facts')).toHaveProp('accessibilityLabel', expect.stringMatching(/merit 3 of 5\.$/));
+    await advance(R.countUp[2] / 3);
+    expect(screen.getByTestId('summary-facts-score')).not.toHaveTextContent('100');
+    expect(screen.getByTestId('summary-hero-tap').props.onStartShouldSetResponder()).toBe(true);
+    await fireEvent(screen.getByTestId('summary-hero-tap'), 'responderRelease');
+    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
+    await advance(R.max);
+    expect(mockFeel).not.toHaveBeenCalled();
+    // At rest a tier 3 hero takes no touch (it has no pass to replay), so the screen scrolls freely.
+    expect(screen.getByTestId('summary-hero-tap').props.onStartShouldSetResponder()).toBe(false);
+  });
+
+  describe('a recap that opens with the app in the background (a drive that ends with the phone locked)', () => {
+    let listeners: ((s: AppStateStatus) => void)[] = [];
+    const was = { state: AppState.currentState, listen: AppState.addEventListener };
+    const setState = (s: AppStateStatus) => {
+      (AppState as { currentState: AppStateStatus }).currentState = s;
+    };
+    beforeEach(() => {
+      listeners = [];
+      setState('background');
+      AppState.addEventListener = ((_type: string, fn: (s: AppStateStatus) => void) => {
+        listeners.push(fn);
+        return { remove: () => (listeners = listeners.filter((l) => l !== fn)) };
+      }) as typeof AppState.addEventListener;
+    });
+    afterEach(() => {
+      AppState.addEventListener = was.listen;
+      setState(was.state as AppStateStatus);
+    });
+    const come = (s: AppStateStatus) =>
+      act(async () => {
+        setState(s);
+        for (const l of [...listeners]) l(s);
+      });
+
+    test('waits unseen, playing nothing, then plays in full once the driver brings the app to the front', async () => {
+      await render(moving(<SummaryView {...top} fresh />));
+      await laidOut();
+      await advance(R.max);
+      expect(getAnimatedStyle(screen.getByTestId('summary-hero'))).toMatchObject({ opacity: 0 });
+      expect(mockFeel).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('merit-burst', H)).toBeNull();
+      // Unlocking passes through inactive first: still waiting.
+      await come('inactive');
+      await advance(R.max);
+      expect(mockFeel).not.toHaveBeenCalled();
+      await come('active');
+      expect(screen.getByTestId('summary-facts-score')).not.toHaveTextContent('100');
+      await advance(R.countUp[4]);
+      expect(mockFeel).toHaveBeenCalledWith('thump');
+      expect(screen.getByTestId('merit-burst', H)).toBeTruthy();
+      await advance(R.max);
+      expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
+      expect(getAnimatedStyle(screen.getByTestId('summary-hero'))).toMatchObject({ opacity: 1 });
+    });
+
+    test('a later open in the background is simply still', async () => {
+      await render(moving(<SummaryView {...top} fresh={false} />));
+      await laidOut();
+      expect(screen.getByTestId('summary-hero')).toHaveStyle({ opacity: 1 });
+      expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
+    });
+
+    test('going to the background mid-reveal still skips to the still end', async () => {
+      setState('active');
+      await render(moving(<SummaryView {...top} fresh />));
+      await laidOut();
+      await advance(R.countUp[4] / 2);
+      await come('background');
+      await advance(R.max);
+      expect(mockFeel).not.toHaveBeenCalled();
+      expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
+    });
+  });
+
+  test('a later open is still: no feel, no burst, but the glow and the parked shine are there from the start', async () => {
+    await render(moving(<SummaryView {...top} fresh={false} />));
+    await laidOut();
+    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
+    expect(screen.getByTestId('summary-shine-glint', H)).toBeTruthy();
+    expect(screen.getByTestId('summary-glow', H)).toBeTruthy();
+    await advance(R.max);
+    expect(mockFeel).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('merit-burst', H)).toBeNull();
+  });
+
+  test('while the screen finds out whether it was seen, the hero waits unseen; then it plays', async () => {
+    const view = await render(moving(<SummaryView {...top} fresh={null} />));
+    await laidOut();
+    expect(screen.getByTestId('summary-hero')).toHaveStyle({ opacity: 0 });
+    await advance(R.max);
+    expect(mockFeel).not.toHaveBeenCalled();
+    await view.rerender(moving(<SummaryView {...top} fresh />));
+    await advance(R.countUp[4]);
+    expect(mockFeel).toHaveBeenCalledWith('thump');
+  });
+
+  test('Reduce Motion: nothing moves or bursts, the feels still play, and the shine rests from the start', async () => {
+    await render(
+      <ThemeProvider scheme="dark" reduceMotion>
+        <SummaryView {...top} fresh />
+      </ThemeProvider>
+    );
+    await laidOut();
+    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
+    expect(screen.getByTestId('summary-hero')).toHaveStyle({ opacity: 1 });
+    await advance(300);
+    expect(mockFeel.mock.calls).toEqual([['thump'], ['success']]);
+    expect(screen.queryByTestId('merit-burst', H)).toBeNull();
+    expect(screen.getByTestId('summary-shine-glint', H)).toBeTruthy();
+  });
+
+  test('an event removed later re-scores to a higher tier: no replay, but the glint of the new tier rests there', async () => {
+    const brake = event({ id: 'b1' });
+    const base = props({ drive: drive({ miles: 26 }), events: [brake] });
+    const view = await render(moving(<SummaryView {...base} fresh />));
+    await laidOut();
+    expect(screen.getByTestId('summary-facts')).toHaveProp('accessibilityLabel', expect.stringMatching(/merit 4 of 5\.$/));
+    await advance(R.max);
+    expect(mockFeel.mock.calls).toEqual([['success']]);
+    expect(screen.queryByTestId('summary-shine-glint', H)).toBeNull();
+    await view.rerender(moving(<SummaryView {...base} events={[{ ...brake, removed: true }]} fresh />));
+    await advance(R.max);
+    expect(screen.getByTestId('summary-facts')).toHaveProp('accessibilityLabel', expect.stringMatching(/merit 5 of 5\.$/));
+    expect(mockFeel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('merit-burst', H)).toBeNull();
+    expect(screen.getByTestId('summary-shine-glint', H)).toBeTruthy();
+  });
+
+  test('leaving the screen mid-reveal skips to the still end: no feel or burst after it', async () => {
+    const view = await render(moving(<SummaryView {...top} fresh />));
+    await laidOut();
+    await advance(R.countUp[4] / 2);
+    await view.rerender(moving(<SummaryView {...top} fresh active={false} />));
+    await advance(R.max);
+    expect(mockFeel).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('merit-burst', H)).toBeNull();
+    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('100');
+  });
 });

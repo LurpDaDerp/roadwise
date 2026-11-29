@@ -9,7 +9,29 @@ import { DriveHistoryScreen, DriveSummaryScreen } from '../screens';
 
 const mockRouter = { push: jest.fn(), navigate: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
 let mockParams: Record<string, string> = { clientTripId: 'a1' };
-jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams }));
+jest.mock('expo-router', () => ({
+  useRouter: () => mockRouter,
+  useLocalSearchParams: () => mockParams,
+  // In front for as long as it is mounted.
+  useFocusEffect: (cb: () => void | (() => void)) => jest.requireActual<typeof import('react')>('react').useEffect(cb, [cb]),
+}));
+// Whether the recap was opened before, and the mark this open leaves.
+let mockSeen = false;
+const mockSeenOrder: string[] = [];
+jest.mock('../recapSeen', () => ({
+  wasRecapSeen: async (_db: unknown, id: string) => {
+    mockSeenOrder.push(`read ${id}`);
+    return mockSeen;
+  },
+  markRecapSeen: async (_db: unknown, id: string) => {
+    mockSeenOrder.push(`mark ${id}`);
+  },
+}));
+// The merit reveal's feels: which played says whether the reveal ran.
+const mockFeel = jest.fn();
+jest.mock('@/ui/haptics', () => ({
+  haptics: new Proxy({}, { get: (_t, feel: string) => () => mockFeel(feel) }),
+}));
 // The "Save as Home?" card reads the phone's drives and places; it has its own tests (src/features/places).
 jest.mock('@/features/places/DrivePlacePrompt', () => ({ DrivePlacePrompt: () => null }));
 
@@ -72,6 +94,8 @@ jest.mock('@/data/queries/archived', () => ({ useArchivedKinds: () => ({ data: m
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSeen = false;
+  mockSeenOrder.length = 0;
   mockParams = { clientTripId: 'a1' };
   mockDetail = { drive: mockDrive(), events: [mockEvent()] };
   mockScores = new Map();
@@ -94,6 +118,37 @@ test('the summary reads the drive and the uses left, and reports through the dri
   await press(screen.getByTestId('reason-hazard'));
   await press(screen.getByTestId('report-send'));
   expect(mockReport).toHaveBeenCalledWith('a1', 'e1', 'hazard', { db: 'db', queryClient: 'qc' });
+});
+
+/** Lets the seen read, the mark and the reveal's first feel (at its landing, at once under Reduce Motion) settle. */
+const settle = () => act(async () => new Promise((r) => setTimeout(r, 20)));
+
+describe('the merit reveal plays on the first open only', () => {
+  test('opened from the drive end, never seen: the seen read comes before the mark, and the reveal lands (its feel plays)', async () => {
+    mockParams = { clientTripId: 'a1', fresh: '1' };
+    await draw(<DriveSummaryScreen />);
+    await settle();
+    expect(mockSeenOrder).toEqual(['read a1', 'mark a1']);
+    // The fixture drive is merit 4: its landing is a success feel.
+    expect(mockFeel).toHaveBeenCalledWith('success');
+  });
+
+  test('opened from the notification again after it was seen: still, no feel', async () => {
+    mockParams = { clientTripId: 'a1', fresh: '1' };
+    mockSeen = true;
+    await draw(<DriveSummaryScreen />);
+    await settle();
+    expect(mockSeenOrder).toEqual(['read a1', 'mark a1']);
+    expect(mockFeel).not.toHaveBeenCalled();
+    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('92');
+  });
+
+  test('opened from history: no read, still marked, no reveal', async () => {
+    await draw(<DriveSummaryScreen />);
+    await settle();
+    expect(mockSeenOrder).toEqual(['mark a1']);
+    expect(mockFeel).not.toHaveBeenCalled();
+  });
 });
 
 test('the summary shows the commute line for the drive on show', async () => {

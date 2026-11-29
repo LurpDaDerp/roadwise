@@ -1,7 +1,7 @@
 import type { MeritTier } from '@scoring';
 import { useEffect } from 'react';
 import { Text as RNText, View, type TextStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 
 import { formatDistance, type Units } from '@/lib/units';
 import { ensureContrast, MeritIcon, useCountUp, useFontScale, useTheme, withAlpha, type TypeVariant } from '@/ui';
@@ -25,8 +25,12 @@ export interface MeritFactsProps {
   surfaces: readonly string[];
   /** The surface's ordinary text ink (white on the card, `colors.text` on the hero). */
   plainInk: string;
-  /** Count the score up from 0 and land it with one soft pulse (a fresh recap; never under reduce motion). */
+  /** Count the score up from 0 and land it with one soft pulse (the hero's merit reveal; never under reduce motion). Turned off mid-count, it shows the score at once; turned off after the landing, the pulse finishes. */
   countUp?: boolean;
+  /** The count's length, ms (the merit reveal's, by tier). Default `motion.countUp`. */
+  countMs?: number;
+  /** The landing pulse's peak scale (the merit reveal's, by tier). Default 1.1. */
+  pulse?: number;
   testID?: string;
 }
 
@@ -56,7 +60,7 @@ export function factInks(tier: MeritTier | null, surfaces: readonly string[], pl
  * ("score", "distance", "time") in the plain ink. ONE component draws both, so they can't drift.
  * No tier name anywhere: a tier is its icon and its colour. One element for a screen reader.
  */
-export function MeritFacts({ size, score, miles, durationS, units, tier, surfaces, plainInk, countUp = false, testID }: MeritFactsProps) {
+export function MeritFacts({ size, score, miles, durationS, units, tier, surfaces, plainInk, countUp = false, countMs, pulse: peak = 1.1, testID }: MeritFactsProps) {
   const t = useTheme();
   const hero = size === 'hero';
   const inks = factInks(score === null ? null : tier, surfaces, plainInk);
@@ -80,15 +84,25 @@ export function MeritFacts({ size, score, miles, durationS, units, tier, surface
   };
   const label = style('label', labelScale, inks.label, MIN_LABEL_PT);
   const animate = hero && countUp && !t.reduceMotion && score !== null;
-  const shownScore = useCountUp(score ?? 0, { from: 0, duration: t.motion.countUp, enabled: animate });
+  const duration = countMs ?? t.motion.countUp;
+  const shownScore = useCountUp(score ?? 0, { from: 0, duration, enabled: animate });
   const pulse = useSharedValue(1);
   useEffect(() => {
     if (!animate) return;
+    let landed = false;
     const id = setTimeout(() => {
-      pulse.set(withSequence(withTiming(1.1, { duration: t.motion.pulse / 2 }), withSpring(1, t.motion.spring.bouncy)));
-    }, t.motion.countUp);
-    return () => clearTimeout(id);
-  }, [animate, pulse, t.motion.countUp, t.motion.pulse, t.motion.spring.bouncy]);
+      landed = true;
+      pulse.set(withSequence(withTiming(peak, { duration: t.motion.pulse / 2 }), withSpring(1, t.motion.spring.bouncy)));
+    }, duration);
+    return () => {
+      clearTimeout(id);
+      // Turned off before the landing: the score shows at once, unpulsed. After it, the pulse runs its course.
+      if (!landed) {
+        cancelAnimation(pulse);
+        pulse.set(1);
+      }
+    };
+  }, [animate, pulse, peak, duration, t.motion.pulse, t.motion.spring.bouncy]);
   const pulseStyle = useAnimatedStyle(() => ({ transform: [{ scale: pulse.get() }] }));
 
   const id = (part: string) => (testID ? `${testID}-${part}` : undefined);

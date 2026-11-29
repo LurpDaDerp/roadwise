@@ -1,11 +1,23 @@
 /** @jest-environment node */
 import { Platform } from 'react-native';
 
-import { removeShareImage, setShareFsForTests, SHARE_FILE_MAX_AGE_MS, sweepShareImages, sweepStaleShareFiles, toFileUri, type ShareFsLike } from '@/lib/shareImages';
+import {
+  readShareFile,
+  removeShareImage,
+  setShareFsForTests,
+  SHARE_FILE_MAX_AGE_MS,
+  shareGifName,
+  sweepShareImages,
+  sweepStaleShareFiles,
+  toFileUri,
+  writeShareGif,
+  type ShareFsLike,
+} from '@/lib/shareImages';
 
 /** An in-memory file tree keyed by URI ("file:///app/Documents/snapshot-1.png"), each with its last write (`mtimes`, epoch ms). */
 function fakeFs(paths: string[], opts: { failDelete?: string; mtimes?: Record<string, number | null> } = {}) {
   const files = new Set(paths);
+  const contents = new Map<string, Uint8Array>();
   const join = (parts: (string | { uri: string })[]) =>
     parts
       .map((p) => (typeof p === 'string' ? p : p.uri))
@@ -25,6 +37,18 @@ function fakeFs(paths: string[], opts: { failDelete?: string; mtimes?: Record<st
     delete() {
       if (this.uri === opts.failDelete) throw new Error('busy');
       files.delete(this.uri);
+    }
+    create() {
+      if (files.has(this.uri)) throw new Error('exists');
+      files.add(this.uri);
+    }
+    write(bytes: Uint8Array) {
+      if (!files.has(this.uri)) throw new Error('no such file');
+      contents.set(this.uri, bytes);
+    }
+    async bytes() {
+      if (!files.has(this.uri)) throw new Error('no such file');
+      return contents.get(this.uri) ?? new Uint8Array(0);
     }
   }
   class FakeDir extends FakeFile {
@@ -52,7 +76,7 @@ function fakeFs(paths: string[], opts: { failDelete?: string; mtimes?: Record<st
       return new FakeDir(join(parts));
     },
   } as unknown as ShareFsLike;
-  return { fs, files };
+  return { fs, files, contents };
 }
 
 afterEach(() => setShareFsForTests(undefined));
@@ -78,7 +102,7 @@ test('without the file module, or when a delete fails, nothing throws', () => {
   expect(() => removeShareImage('/app/tmp/ReactNative/a.png')).not.toThrow();
 });
 
-test('the sweep takes card captures, map snapshots and the export folder, and leaves everything else', () => {
+test('the sweep takes card captures and GIFs, map snapshots and the export folder, and leaves everything else', () => {
   const { fs, files } = fakeFs(
     [
       'file:///app/tmp/ReactNative/card.png',
@@ -89,6 +113,8 @@ test('the sweep takes card captures, map snapshots and the export folder, and le
       'file:///app/Documents/notes.png',
       'file:///app/Library/Caches/ReactNative-snapshot-image123.png',
       'file:///app/Library/Caches/AirMapSnapshot456.png',
+      'file:///app/Library/Caches/ReactNative-snapshot-image-card-1764000000000.gif',
+      'file:///app/Library/Caches/other.gif',
       'file:///app/Library/Caches/export/roadwise-data-2026-11-09.json',
       'file:///app/Library/Caches/fonts/a.ttf',
     ],
@@ -100,6 +126,7 @@ test('the sweep takes card captures, map snapshots and the export folder, and le
     'file:///app/Documents/SQLite/roadwise.db',
     'file:///app/Documents/notes.png',
     'file:///app/Library/Caches/fonts/a.ttf',
+    'file:///app/Library/Caches/other.gif',
     // its delete failed: the sweep went on to the rest
     'file:///app/tmp/ReactNative/other.jpg',
     'file:///app/tmp/keep.txt',
@@ -118,6 +145,8 @@ describe('Android: the stale share-file sweep (at launch and on each return to t
         `${C}/ReactNative-snapshot-image1.png`,
         `${C}/ReactNative-snapshot-image2.png`,
         `${C}/AirMapSnapshot3.png`,
+        `${C}/ReactNative-snapshot-image-card-5.gif`,
+        `${C}/ReactNative-snapshot-image-card-6.gif`,
         `${C}/export/roadwise-data-2026-11-15.json`,
         `${C}/export/roadwise-data-2026-11-14.json`,
         `${C}/Print/0b1c.pdf`,
@@ -130,6 +159,8 @@ describe('Android: the stale share-file sweep (at launch and on each return to t
           [`${C}/ReactNative-snapshot-image1.png`]: old,
           [`${C}/ReactNative-snapshot-image2.png`]: fresh,
           [`${C}/AirMapSnapshot3.png`]: old - 60_000,
+          [`${C}/ReactNative-snapshot-image-card-5.gif`]: old,
+          [`${C}/ReactNative-snapshot-image-card-6.gif`]: fresh,
           [`${C}/export/roadwise-data-2026-11-15.json`]: fresh,
           [`${C}/export/roadwise-data-2026-11-14.json`]: old,
           [`${C}/Print/0b1c.pdf`]: old,
@@ -142,6 +173,7 @@ describe('Android: the stale share-file sweep (at launch and on each return to t
     sweepStaleShareFiles(NOW, SHARE_FILE_MAX_AGE_MS, 'android');
     expect([...files].sort()).toEqual([
       `${C}/Print/notes.txt`,
+      `${C}/ReactNative-snapshot-image-card-6.gif`,
       `${C}/ReactNative-snapshot-image2.png`,
       // no age known: left for the next wipe
       `${C}/ReactNative-snapshot-image4.png`,
@@ -176,4 +208,21 @@ test('a wipe takes the Permit log PDFs on both platforms (one a killed share lef
   } finally {
     os.restore();
   }
+});
+
+test('a share GIF is written to the cache under a capture name (so both sweeps take it), and a capture reads back as bytes', async () => {
+  const { fs, files, contents } = fakeFs(['file:///app/tmp/ReactNative/still.png']);
+  setShareFsForTests(fs);
+  expect(shareGifName(1764000000000)).toBe('ReactNative-snapshot-image-card-1764000000000.gif');
+  const gif = new Uint8Array([71, 73, 70]);
+  const uri = writeShareGif(gif, 1764000000000);
+  expect(uri).toBe('file:///app/Library/Caches/ReactNative-snapshot-image-card-1764000000000.gif');
+  expect(files.has(uri)).toBe(true);
+  expect(contents.get(uri)).toBe(gif);
+  contents.set('file:///app/tmp/ReactNative/still.png', new Uint8Array([9, 8]));
+  await expect(readShareFile('/app/tmp/ReactNative/still.png')).resolves.toEqual(new Uint8Array([9, 8]));
+  await expect(readShareFile('file:///app/gone.png')).rejects.toThrow();
+  setShareFsForTests(null);
+  expect(() => writeShareGif(gif)).toThrow('no file module');
+  await expect(readShareFile('/app/a.png')).rejects.toThrow('no file module');
 });

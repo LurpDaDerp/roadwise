@@ -3,16 +3,19 @@ import type { MeritTier } from '@scoring';
 import * as Sharing from 'expo-sharing';
 import { LinearGradient } from 'expo-linear-gradient';
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Text as RNText, StyleSheet, View, type TextStyle } from 'react-native';
+import { PixelRatio, Platform, Text as RNText, StyleSheet, View, type TextStyle } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 
-import { removeShareImage } from '@/lib/shareImages';
+import { CARD_GIF, cardGif, gifTier } from '@/lib/gif';
+import { readShareFile, removeShareImage, writeShareGif } from '@/lib/shareImages';
 import type { Units } from '@/lib/units';
 import { mix } from '@/ui/sky/color';
 import { Banner, Button, SceneScope, Sheet, Text, ToggleRow, tokens, useTheme, withAlpha } from '@/ui';
 
 import { MeritFacts } from './MeritFacts';
 import { meritCardStops } from './merit';
+import { CARD_SIZE, cardSurfaces, SHINE_PARK } from './meritReveal';
+import { MeritShine, type ShineMode } from './MeritShine';
 import type { Lead, Runs } from './route';
 import { RouteSketch } from './RouteSketch';
 import { mapCredit, mapOffered, ShareMapBackdrop, type Band, type Box, type MapStatus } from './ShareMap';
@@ -36,8 +39,8 @@ export type ShareCardData = {
 const GOLD = tokens.color.dark.gold;
 /** The ink on a merit-coloured card. */
 const WHITE = '#FFFFFF';
-const W = 320;
-const H = 400;
+const W = CARD_SIZE.width;
+const H = CARD_SIZE.height;
 /**
  * With the map on: where the route sits. The wordmark ends near y = 44 and the facts' text starts
  * near y = 252, and the sky fades the map out in between (`MAP_BAND`), so the box keeps to the
@@ -70,11 +73,14 @@ function CardText({ children, style, testID }: { children: React.ReactNode; styl
 
 /**
  * The Strava-style image: the "RoadWise" wordmark in white, a dark gradient of the drive's merit
- * colour (`meritCardStops`: the merit tag's hue, deepened; a drive with no tier keeps the hour's sky,
- * the same scene as the app's hero cards), the route in gold (with its dashed lead-in from where the
- * drive began, when it has one) or, with "Show map" on, the map of its area,
- * then the drive's three facts as the recap's hero shows them (`MeritFacts`): the tier's icon beside
- * the score, then distance and time, in the tier's colour. Nothing else: no date, place, event
+ * colour (`meritCardStops`: the merit tag's hue, deepened, muted at the low tiers and richer up to
+ * a metallic gold; a drive with no tier keeps the hour's sky, the same scene as the app's hero
+ * cards), from tier 3 the tier's shine (`MeritShine`: a ridge on tiers 4 and 5, the specular band
+ * parked in the clear diagonal between the wordmark and the facts, and tier 5's corner glint), the
+ * route in gold (with its dashed lead-in from where the drive began, when it has one) or, with
+ * "Show map" on, the map of its area, then the drive's three facts as the recap's hero shows them
+ * (`MeritFacts`): the tier's icon beside the score, then distance and time, in the tier's colour,
+ * repaired against the shine's soft edge too (`cardSurfaces`). Nothing else: no date, place, event
  * count, rating, badge or tier name, and never a speed.
  */
 export const ShareCard = forwardRef<
@@ -86,8 +92,14 @@ export const ShareCard = forwardRef<
      * it afresh, and `onStatus` hears when it is in the card or has failed.
      */
     map?: { attempt: number; onStatus: (s: MapStatus) => void } | null;
+    /**
+     * The shine's band and glint (`ShineMode`): `parked` (default), `animated` (one pass as it turns
+     * on, then parked; the share sheet's preview), or `none` (only the ground and ridge, for a frame
+     * export that draws the band itself, with `meritReveal.ts`'s geometry).
+     */
+    shine?: ShineMode;
   }
->(function ShareCard({ data, map }, ref) {
+>(function ShareCard({ data, map, shine = 'parked' }, ref) {
   const t = useTheme();
   const scene = t.sky.scene;
   const tiered = data.tier !== null;
@@ -113,6 +125,7 @@ export const ShareCard = forwardRef<
             onStatus={map.onStatus}
           />
         ) : null}
+        {data.tier !== null ? <MeritShine tier={data.tier} ground="card" width={W} height={H} park={SHINE_PARK.card} mode={shine} ridge testID="share-shine" /> : null}
         <CardText style={{ fontStyle: 'italic', ...(tiered ? { color: WHITE } : null) }} testID="share-wordmark">
           RoadWise
         </CardText>
@@ -126,7 +139,7 @@ export const ShareCard = forwardRef<
           durationS={data.durationS}
           units={data.units}
           tier={data.tier}
-          surfaces={stops}
+          surfaces={data.tier === null ? stops : cardSurfaces(data.tier)}
           plainInk={tiered ? WHITE : t.onScene.text}
           testID="share-facts"
         />
@@ -154,6 +167,37 @@ async function shareCardImage(uri: string): Promise<boolean> {
 }
 
 /**
+ * Hands the card's GIF to the system share sheet. iPhone: expo-sharing's sheet, as the PNG. Android:
+ * drive-sense's chooser first (Save image there), in a build whose chooser takes a GIF; a build
+ * whose chooser takes only PNG and JPEG answers false at once, and expo-sharing's sheet opens
+ * instead. Rejects when no sheet opened.
+ */
+async function shareCardGif(uri: string): Promise<void> {
+  const native = Platform.OS === 'android' ? nativeShareImage() : null;
+  if (native) {
+    try {
+      if (await native(uri, { title: SHEET_TITLE })) return;
+    } catch {
+      // expo-sharing's sheet instead.
+    }
+  }
+  await Sharing.shareAsync(uri, { mimeType: 'image/gif', UTI: 'com.compuserve.gif', dialogTitle: SHEET_TITLE });
+}
+
+/**
+ * The size to capture the card at for the GIF (`CARD_GIF`, px): view-shot takes points on iPhone
+ * (drawn at the screen's scale) and pixels on Android.
+ */
+export function gifCaptureSize(os: string = Platform.OS, ratio: number = PixelRatio.get()): { width: number; height: number } {
+  const per = os === 'ios' ? ratio : 1;
+  return { width: CARD_GIF.width / per, height: CARD_GIF.height / per };
+}
+
+/** Two frames from now: React has drawn the last change and the native views have it. */
+const twoFrames = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
  * Preview the card, then hand the image to the system share sheet. "Show map" puts the map of the
  * route's area behind the card (Apple's on iPhone, Google's on Android with a maps key); it is off
  * each time the sheet opens. With it on, Share waits for the map, and says so if the map can't load
@@ -171,6 +215,17 @@ export function ShareSheet({ visible, data, onClose }: { visible: boolean; data:
   const waiters = useRef<((ready: boolean) => void)[]>([]);
   /** Bumped when the sheet opens or closes and when Show map goes off: a share begun before stops quietly. */
   const shareGen = useRef(0);
+  /**
+   * The GIF's still: a second card with its band and glint left out (the GIF draws them itself),
+   * drawn under the preview only while it is captured, so the preview never changes.
+   */
+  const still = useRef<View>(null);
+  /** The share whose still is drawn (each share's own number); 0 for none. */
+  const [stillFor, setStillFor] = useState(0);
+  const stillCount = useRef(0);
+  const stillDrawn = useRef<(() => void) | null>(null);
+  /** When the sheet last opened (epoch ms): its preview's pass ends `sweep + settle` later. */
+  const openedAt = useRef(0);
 
   // Off every time the sheet opens.
   const [open, setOpen] = useState(visible);
@@ -181,6 +236,17 @@ export function ShareSheet({ visible, data, onClose }: { visible: boolean; data:
       setState('idle');
     }
   }
+
+  useEffect(() => {
+    if (visible) openedAt.current = Date.now();
+  }, [visible]);
+
+  useEffect(() => {
+    if (stillFor === 0) return;
+    const drawn = stillDrawn.current;
+    stillDrawn.current = null;
+    drawn?.();
+  }, [stillFor]);
 
   /** A share waiting for the map is let go (its map is gone): it never resumes on a later map. */
   const dropWaiters = useCallback(() => {
@@ -212,6 +278,72 @@ export function ShareSheet({ visible, data, onClose }: { visible: boolean; data:
     return new Promise((resolve) => waiters.current.push(resolve));
   };
 
+  /** Draws the GIF's still card under the preview and waits until the native views have it. */
+  const showStill = async (): Promise<void> => {
+    await new Promise<void>((resolve) => {
+      stillDrawn.current = resolve;
+      stillCount.current += 1;
+      setStillFor(stillCount.current);
+    });
+    await twoFrames();
+  };
+
+  /**
+   * Tiers 4 and 5 with Show map off: the card as a GIF of its shine passing (`cardGif`), handed to
+   * the share sheet (`shareCardGif`). It is made from a capture of the still card, deleted once
+   * read; the preview keeps its own shine throughout. True once a sheet opened; false to share the
+   * PNG instead: any failure, the size cap, or past the time budget (both `CARD_GIF`). The GIF goes
+   * as the PNG does: on iPhone when the sheet closes; on Android it waits for the sweep of share
+   * images about 10 minutes old (its name is a capture's), as the target may still be reading it.
+   */
+  const shareGif = async (tier: 4 | 5, stale: () => boolean): Promise<boolean> => {
+    const deadline = Date.now() + CARD_GIF.budgetMs;
+    let gif: string;
+    try {
+      let png: string;
+      try {
+        await showStill();
+        if (stale()) return false;
+        png = await captureRef(still, { format: 'png', quality: 1, result: 'tmpfile', ...gifCaptureSize() });
+      } finally {
+        setStillFor(0);
+      }
+      let bytes: Uint8Array;
+      try {
+        bytes = await readShareFile(png);
+      } finally {
+        removeShareImage(png);
+      }
+      if (stale()) return false;
+      const out = await cardGif(bytes, tier, { deadline, cancelled: stale });
+      if (out.length > CARD_GIF.maxBytes || stale()) return false;
+      gif = writeShareGif(out);
+    } catch {
+      return false;
+    }
+    let opened = false;
+    try {
+      await shareCardGif(gif);
+      opened = true;
+    } catch {
+      // No sheet: the PNG goes instead.
+    } finally {
+      if (Platform.OS === 'ios' || !opened) removeShareImage(gif);
+    }
+    return opened;
+  };
+
+  /**
+   * Before a PNG capture of a tier 4 or 5 card: the pass the preview plays as the sheet opens
+   * (`sweep + settle`) has ended, so the image holds the parked shine, never a frame of the pass.
+   * Under Reduce Motion the preview only ever rests parked, so it goes at once.
+   */
+  const shineAtRest = async (): Promise<void> => {
+    if (!gifTier(data.tier) || t.reduceMotion) return;
+    const left = openedAt.current + t.motion.reward.sweep + t.motion.reward.settle - Date.now();
+    if (left > 0) await sleep(left);
+  };
+
   const share = async () => {
     const gen = shareGen.current;
     const stale = () => gen !== shareGen.current;
@@ -228,6 +360,16 @@ export function ShareSheet({ visible, data, onClose }: { visible: boolean; data:
       const available = await Sharing.isAvailableAsync();
       if (stale()) return;
       if (!available) throw new Error('sharing unavailable');
+      if (gifTier(data.tier) && !(withMap && offered)) {
+        const shared = await shareGif(data.tier, stale);
+        if (stale()) return;
+        if (shared) {
+          setState('idle');
+          return;
+        }
+      }
+      await shineAtRest();
+      if (stale()) return;
       const uri = await captureRef(card, { format: 'png', quality: 1, result: 'tmpfile' });
       // The image carries the whole route: on iPhone it is deleted however the sheet ends (the sheet
       // is done with it by then). Android's chooser answers as soon as it is up (or a target is
@@ -276,7 +418,21 @@ export function ShareSheet({ visible, data, onClose }: { visible: boolean; data:
       testID="share-sheet"
     >
       <View style={{ gap: t.space.lg, alignItems: 'center' }}>
-        <ShareCard ref={card} data={data} map={map ? { attempt, onStatus: onMapStatus } : null} />
+        <View>
+          {/* The GIF's still, covered by the preview: a capture draws only the card it is given. */}
+          {stillFor > 0 ? (
+            <View
+              pointerEvents="none"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={StyleSheet.absoluteFill}
+              testID="share-still"
+            >
+              <ShareCard ref={still} data={data} shine="none" />
+            </View>
+          ) : null}
+          <ShareCard ref={card} data={data} map={map ? { attempt, onStatus: onMapStatus } : null} shine={visible ? 'animated' : 'parked'} />
+        </View>
         {offered ? (
           <View style={{ alignSelf: 'stretch' }}>
             <ToggleRow

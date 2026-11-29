@@ -60,6 +60,7 @@ All MIT unless noted:
 - **Navigation, gesture and animation:** `react-native-screens`, `react-native-safe-area-context`, `react-native-gesture-handler`, `react-native-reanimated`, `react-native-worklets`.
 - **Graphics and maps:**
   - `react-native-svg`, `react-native-qrcode-svg` and `react-native-view-shot`
+  - `gifenc` and `fflate`: they read the captured share card and write it out as an animated GIF, in JavaScript
   - `react-native-maps`. The map tiles themselves come from Apple Maps on iOS and Google Maps on Android, under those platforms' terms.
 - **Data:** `@supabase/supabase-js`, `@tanstack/react-query`, `zustand`, `zod`, `@react-native-async-storage/async-storage`, `react-native-get-random-values`.
 - **DashPal link:** `react-native-ble-manager` (**Apache-2.0**) for Bluetooth LE, and `@noble/ciphers`, `@noble/curves` and `@noble/hashes` for its X25519 key agreement and AES-GCM encryption. `@noble/ciphers` also encrypts the stored sign-in session (AES-256-CTR, its key in the Keychain / Keystore).

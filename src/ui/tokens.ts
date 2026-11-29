@@ -310,7 +310,7 @@ export const tokens = {
     countUp: 900,
     /** The green "gained" pulse. */
     pulse: 320,
-    /** The single red "lost" shake: total duration and peak offset in pt. */
+    /** @deprecated nothing uses it: a merit reveal lands with `reward`'s thump, never this shake. */
     shake: 360,
     shakeDistance: 8,
     /** @deprecated use `spring.snappy`. */
@@ -324,6 +324,30 @@ export const tokens = {
       bouncy: { damping: 12, stiffness: 200, mass: 1 },
       /** Sheets and large surfaces. */
       gentle: { damping: 24, stiffness: 160, mass: 1 },
+    },
+    /**
+     * The recap's merit reveal (`src/features/drives/meritReveal.ts`), scaled by the drive's merit
+     * tier. Every part is finite: the whole reveal is still within `max`, then holds.
+     */
+    reward: {
+      /** The score's count-up, merit tier 1 to 5: the higher the tier, the longer the build-up. */
+      countUp: [600, 700, 900, 1100, 1200],
+      /** The entrance's fade-in. */
+      enter: 200,
+      /** One pass of the shine across the card. */
+      sweep: 1400,
+      /** The pause between two passes. */
+      sweepGap: 500,
+      /** One step of the landing thump (a few steps, each this long). */
+      thumpStep: 45,
+      /** The glow and the parked shine fading in after the last pass. */
+      settle: 400,
+      /** The longest life of a piece in the landing burst. */
+      burst: 1200,
+      /** The corner glint's flash as a pass reaches it. */
+      glint: 520,
+      /** The most auto motion a reveal ever runs, start to rest. */
+      max: 5000,
     },
   },
 } as const;

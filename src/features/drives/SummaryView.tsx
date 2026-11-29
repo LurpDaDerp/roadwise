@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { MIN_SCORED_MILES, MIN_SCORED_S } from '@scoring';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useUnits } from '@/data/queries/units';
@@ -17,7 +18,11 @@ import { recapCopy } from './copy';
 import { EventList } from './EventList';
 import { formatDay, formatDuration, formatTimeSpan, routeLine, spokenDuration, spokenRoute } from './format';
 import { meritWash } from './merit';
+import { MeritBurst } from './MeritBurst';
 import { MeritFacts } from './MeritFacts';
+import { MeritGlow, useMeritReveal } from './useMeritReveal';
+import { heroShineGround, SHINE_PARK } from './meritReveal';
+import { MeritShine } from './MeritShine';
 import type { LocalDrive, LocalDriveEvent } from './model';
 import { NotDrivingSheet, ReportSheet } from './ReportSheet';
 import { decodeRoute, leadIn } from './route';
@@ -40,8 +45,14 @@ import {
 export type SummaryViewProps = {
   drive: LocalDrive;
   events: readonly LocalDriveEvent[];
-  /** Right after the drive ended: count the score up once. Otherwise static. */
-  fresh: boolean;
+  /**
+   * The recap's first open (opened from the drive's end or its notification, and never opened
+   * before): the hero plays its merit reveal once. False: it shows still. Null while the screen is
+   * still finding out (the hero waits unseen).
+   */
+  fresh: boolean | null;
+  /** The screen is in front: leaving it mid-reveal skips to the still end. Default true. */
+  active?: boolean;
   /** "Wasn't driving" uses left this month (from the server summary); null when unknown. */
   notDrivingLeft: number | null;
   now: number;
@@ -90,7 +101,8 @@ function StateHead({ state, drive, units }: { state: Exclude<ScoreState, { kind:
 
 /**
  * The drive recap, top to bottom: time and distance, the route map, then the score card: the hero, the share card's smaller sibling (the tier's icon,
- * score, distance and time in the tier's colour on a soft wash of it) with Share right beside it,
+ * score, distance and time in the tier's colour on a soft wash of it, with the tier's shine from
+ * tier 3 and its glow around the card) with Share right beside it,
  * a commute drive's line against the usual one on its leg (only when as good or better), a
  * practice drive's row (Permit mode: how long, the minutes at night, who supervised), and the
  * drive's events under it; then the speed chart in its own card (only where the events are listed:
@@ -100,6 +112,7 @@ export function SummaryView({
   drive,
   events,
   fresh,
+  active = true,
   notDrivingLeft,
   now,
   onBack,
@@ -138,6 +151,12 @@ export function SummaryView({
   const listed = state.kind === 'score' || state.kind === 'too_short' || state.kind === 'not_scored';
   const wash = tier !== null && score !== null ? meritWash(tier, t.scheme) : null;
   const surface = opaque(t.colors.surface);
+  const ground = t.scheme === 'dark' ? 'dark' : 'light';
+  const washed = wash ? over(surface, wash) : null;
+  const shined = tier !== null && washed ? heroShineGround(tier, ground, washed) : null;
+  const shownTier = score !== null ? tier : null;
+  const { attachShine, ...reveal } = useMeritReveal({ tier: shownTier, play: fresh, active });
+  const box = reveal.box;
   // From → to, as the drive rows show it; a drive with no labels (restored, or from before) shows none.
   const labelled = drive.fromLabel !== null || drive.toLabel !== null;
   const share = (
@@ -176,81 +195,120 @@ export function SummaryView({
         {/* "Save as Home?" when this drive's end or start is surely Home, Work or School (nothing otherwise) */}
         <DrivePlacePrompt clientTripId={drive.clientTripId} />
 
-        {/* 3. The score card: the hero (or the drive's state) with Share beside it, then the events */}
-        <Card testID="summary-score-card">
-          {state.kind === 'score' ? (
-            <View style={{ gap: t.space.xs }}>
-              <View
-                testID="summary-hero"
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'flex-start',
-                  gap: t.space.md,
-                  padding: wash ? t.space.md : 0,
-                  margin: wash ? -t.space.sm : 0,
-                  borderRadius: t.radius.lg,
-                  borderCurve: 'continuous',
-                  backgroundColor: wash ?? 'transparent',
-                }}
-              >
+        {/* 3. The score card: the hero (or the drive's state) with Share beside it, then the events;
+            the tier's glow behind the card and the landing's burst over it */}
+        <View>
+          {shownTier !== null && state.kind === 'score' ? <MeritGlow tier={shownTier} radius={t.radius.card} style={reveal.glowStyle} /> : null}
+          <Card testID="summary-score-card">
+            {state.kind === 'score' ? (
+              <View style={{ gap: t.space.xs }}>
+                <Animated.View
+                  testID="summary-hero"
+                  onLayout={reveal.onLayout}
+                  style={[
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'flex-start',
+                      gap: t.space.md,
+                      padding: wash ? t.space.md : 0,
+                      margin: wash ? -t.space.sm : 0,
+                      borderRadius: t.radius.lg,
+                      borderCurve: 'continuous',
+                      overflow: 'hidden',
+                      backgroundColor: wash ?? 'transparent',
+                    },
+                    reveal.heroStyle,
+                  ]}
+                >
+                  {shownTier !== null && box ? (
+                    <MeritShine
+                      ref={attachShine}
+                      tier={shownTier}
+                      ground={ground}
+                      width={box.width}
+                      height={box.height}
+                      park={SHINE_PARK.hero}
+                      hidden={reveal.shineHidden}
+                      testID="summary-shine"
+                    />
+                  ) : null}
+                  {/* A tap on the facts skips a reveal in play, or replays a pass of the shine on a resting tier 4 or 5; never Share's touch */}
+                  <View
+                    style={{ flex: 1, minWidth: 0 }}
+                    onStartShouldSetResponder={() => reveal.tappable}
+                    onResponderRelease={reveal.tap}
+                    testID="summary-hero-tap"
+                  >
+                    <MeritFacts
+                      key={reveal.factsKey}
+                      size="hero"
+                      score={score}
+                      miles={drive.miles}
+                      durationS={drive.durationS}
+                      units={units}
+                      tier={tier}
+                      surfaces={washed ? [surface, washed, ...(shined ? [shined] : [])] : [surface]}
+                      plainInk={t.colors.text}
+                      countUp={reveal.countUp}
+                      countMs={reveal.countMs}
+                      pulse={reveal.pulse}
+                      testID="summary-facts"
+                    />
+                  </View>
+                  {share}
+                </Animated.View>
+                {commute !== null ? (
+                  <View
+                    accessible
+                    accessibilityLabel={commute.spoken}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingTop: t.space.sm }}
+                    testID="summary-commute"
+                  >
+                    <Ionicons name={COMMUTE_ICON[commute.kind]} size={t.size.iconSm} color={t.colors.textMuted} />
+                    <Text variant="subhead" tone="muted" style={{ flex: 1 }}>
+                      {commute.text}
+                    </Text>
+                  </View>
+                ) : null}
+                {state.sync !== null ? (
+                  <Text variant="footnote" tone="muted" testID={state.sync === 'refused' ? 'state-sync-refused' : 'state-not-synced'} style={{ paddingTop: t.space.sm }}>
+                    {state.sync === 'refused' ? recapCopy.syncRefused : recapCopy.notSynced}
+                  </Text>
+                ) : null}
+              </View>
+            ) : (
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md }}>
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <MeritFacts
-                    size="hero"
-                    score={score}
-                    miles={drive.miles}
-                    durationS={drive.durationS}
-                    units={units}
-                    tier={tier}
-                    surfaces={wash ? [surface, over(surface, wash)] : [surface]}
-                    plainInk={t.colors.text}
-                    countUp={fresh}
-                    testID="summary-facts"
-                  />
+                  <StateHead state={state} drive={drive} units={units} />
                 </View>
                 {share}
               </View>
-              {commute !== null ? (
-                <View
-                  accessible
-                  accessibilityLabel={commute.spoken}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingTop: t.space.sm }}
-                  testID="summary-commute"
-                >
-                  <Ionicons name={COMMUTE_ICON[commute.kind]} size={t.size.iconSm} color={t.colors.textMuted} />
-                  <Text variant="subhead" tone="muted" style={{ flex: 1 }}>
-                    {commute.text}
-                  </Text>
-                </View>
-              ) : null}
-              {state.sync !== null ? (
-                <Text variant="footnote" tone="muted" testID={state.sync === 'refused' ? 'state-sync-refused' : 'state-not-synced'} style={{ paddingTop: t.space.sm }}>
-                  {state.sync === 'refused' ? recapCopy.syncRefused : recapCopy.notSynced}
-                </Text>
-              ) : null}
-            </View>
-          ) : (
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md }}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <StateHead state={state} drive={drive} units={units} />
-              </View>
-              {share}
-            </View>
-          )}
-          {practice !== null && onPracticeSupervisor ? <PracticeDriveRow practice={practice} onSupervisor={onPracticeSupervisor} /> : null}
-          {listed ? (
-            <>
-              <Divider />
-              <EventList
-                rows={rows}
-                allowNotDriving={notDrivingOk}
-                allowReport={reportOk}
-                selectedId={selectedId}
-                onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))}
-                onReport={setReporting}
-              />
-            </>
+            )}
+            {practice !== null && onPracticeSupervisor ? <PracticeDriveRow practice={practice} onSupervisor={onPracticeSupervisor} /> : null}
+            {listed ? (
+              <>
+                <Divider />
+                <EventList
+                  rows={rows}
+                  allowNotDriving={notDrivingOk}
+                  allowReport={reportOk}
+                  selectedId={selectedId}
+                  onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))}
+                  onReport={setReporting}
+                />
+              </>
+            ) : null}
+          </Card>
+          {reveal.burst !== null && shownTier !== null && box ? (
+            <MeritBurst
+              key={reveal.burst}
+              tier={shownTier}
+              light={ground === 'light'}
+              origin={{ x: t.space.lg + box.x + t.space.md + 36, y: t.space.lg + box.y + t.space.md + 20 }}
+              onDone={reveal.endBurst}
+            />
           ) : null}
-        </Card>
+        </View>
 
         {/* 4. Speed over time against the limit (never on the share card); like the events, none on a drive in progress or marked */}
         {listed ? <SpeedChart drive={drive} events={events} units={units} /> : null}
