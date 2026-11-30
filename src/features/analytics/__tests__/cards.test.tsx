@@ -46,7 +46,7 @@ import {
   type Trend,
   type WindowSums,
 } from '../model';
-import { axisAt, RADAR_LABEL_MAX_SCALE, RADAR_RINGS, RADAR_ZERO, radarGeometry, radarLabel, radarPoint, radarPolygon, RadarCard, radiusFor, zeroRadius } from '../RadarCard';
+import { axisAt, RADAR_CENTER_TAP_R, RADAR_LABEL_MAX_SCALE, RADAR_RINGS, radarGeometry, radarLabel, radarPoint, radarPolygon, RadarCard, radiusFor } from '../RadarCard';
 import { SummaryCard } from '../SummaryCard';
 import {
   AXIS_GAP,
@@ -164,13 +164,13 @@ describe('RadarCard', () => {
     expect(onOpen).toHaveBeenLastCalledWith('attention');
   });
 
-  test('without a DashPal, Attention is locked: a greyed chip with a lock, a greyed dot on the zero ring, and it still opens', async () => {
+  test('without a DashPal, Attention is locked: a greyed chip with a lock, its vertex at the centre with no dot, and it still opens', async () => {
     const onOpen = jest.fn();
     await draw(<RadarCard dashpalPaired={false} rating={80} scores={SCORES} onOpen={onOpen} />);
     expect(screen.getByTestId('radar-lock-attention')).toBeOnTheScreen();
     expect(screen.queryByTestId('radar-lock-speed')).toBeNull();
-    expect(screen.getByTestId('radar-dot-attention', { includeHiddenElements: true })).toBeOnTheScreen();
-    expect(screen.getAllByTestId(/^radar-dot-/, { includeHiddenElements: true })).toHaveLength(6);
+    expect(screen.queryByTestId('radar-dot-attention', { includeHiddenElements: true })).toBeNull();
+    expect(screen.getAllByTestId(/^radar-dot-/, { includeHiddenElements: true })).toHaveLength(5);
     expect(shapePoints()).toBe(6);
     expect(
       screen.getByLabelText('Safety Rating 80 out of 100. Acceleration 95, Braking 72, Turning 100, Attention needs DashPal, Phone use 84, Speed 88.')
@@ -181,18 +181,19 @@ describe('RadarCard', () => {
     expect(radarPolygon([100, 100, 100, 100, 100], 100, { x: 150, y: 150 }, [3]).split(' ')).toHaveLength(4);
   });
 
-  test('Phone use with no score yet keeps its vertex on the shape, greyed out, and it still opens', async () => {
+  test('Phone use with no score yet keeps its vertex on the shape, at the centre with no dot, and it still opens', async () => {
     const onOpen = jest.fn();
     await draw(<RadarCard dashpalPaired rating={80} scores={{ ...SCORES, phone: null }} onOpen={onOpen} />);
-    expect(screen.getByTestId('radar-dot-phone', { includeHiddenElements: true })).toBeOnTheScreen();
-    expect(screen.getAllByTestId(/^radar-dot-/, { includeHiddenElements: true })).toHaveLength(6);
+    expect(screen.queryByTestId('radar-dot-phone', { includeHiddenElements: true })).toBeNull();
+    expect(screen.getAllByTestId(/^radar-dot-/, { includeHiddenElements: true })).toHaveLength(5);
     expect(shapePoints()).toBe(6);
     expect(screen.getByLabelText(/Phone use no data, Speed 88\.$/)).toBeOnTheScreen();
     await press(screen.getByRole('button', { name: 'Phone use, no score yet' }));
     expect(onOpen).toHaveBeenLastCalledWith('phone');
-    // With a score, it is a point like any other.
+    // With a score, it is a point like any other, with its dot.
     await draw(<RadarCard dashpalPaired rating={80} scores={SCORES} onOpen={onOpen} />);
     expect(shapePoints()).toBe(6);
+    expect(screen.getByTestId('radar-dot-phone', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
   test('a tap on the chart opens the category whose spoke it is nearest; the middle and far outside open nothing', () => {
@@ -215,9 +216,9 @@ describe('RadarCard', () => {
     expect(keyAt(q.x + 4, q.y - 3)).toBe('speed');
     expect(keyAt(150, 150)).toBeNull();
     expect(keyAt(156, 156)).toBeNull();
-    // Inside the zero ring is the rating's; just outside it is the spoke's.
-    expect(keyAt(150, 150 - zeroRadius(100) + 1)).toBeNull();
-    expect(keyAt(150, 150 - zeroRadius(100) - 1)).toBe('acceleration');
+    // Within 16 pt of the centre is the rating's; just outside it is the spoke's.
+    expect(keyAt(150, 150 - RADAR_CENTER_TAP_R + 1)).toBeNull();
+    expect(keyAt(150, 150 - RADAR_CENTER_TAP_R - 1)).toBe('acceleration');
     expect(keyAt(150, 20)).toBeNull();
   });
 
@@ -230,41 +231,39 @@ describe('RadarCard', () => {
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith('acceleration'));
   });
 
-  test('no rating and no data: a dash in the middle, and the shape lies on the zero ring, never a point', async () => {
+  test('no rating and no data: a dash in the middle, no dots, and every vertex at the centre', async () => {
     await draw(<RadarCard dashpalPaired rating={null} scores={NO_SCORES} onOpen={jest.fn()} />);
     expect(screen.getByTestId('radar-rating')).toHaveTextContent('—');
     expect(screen.queryByTestId('radar-out-of')).toBeNull();
     expect(screen.getAllByText('—')).toHaveLength(1);
-    // every axis keeps a (greyed-out) dot on the zero ring: a perfect small hexagon
-    expect(screen.getAllByTestId(/^radar-dot-/, { includeHiddenElements: true })).toHaveLength(6);
+    // every axis keeps its vertex, at the centre, but none has a dot
+    expect(screen.queryAllByTestId(/^radar-dot-/, { includeHiddenElements: true })).toHaveLength(0);
     expect(shapePoints()).toBe(6);
     expect(radarLabel(null, NO_SCORES)).toBe(
       'Safety Rating, no score yet. Acceleration no data, Braking no data, Turning no data, Attention no data, Phone use no data, Speed no data.'
     );
     const c = { x: 150, y: 150 };
-    const zero = Array.from({ length: 5 }, (_, i) => radarPoint(i, 5, zeroRadius(100), c))
-      .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-      .join(' ');
+    const zero = Array.from({ length: 5 }, () => '150.0,150.0').join(' ');
     expect(radarPolygon([null, null, null, null, null], 100, c)).toBe(zero);
     expect(radarPolygon([0, 0, 0, 0, 0], 100, c)).toBe(zero);
-    expect(new Set(zero.split(' ')).size).toBe(5);
   });
 
-  test('the zero ring: 0 sits at 10 % of the radius (at least 13⅓ pt), 100 on the outer ring, rings drawn at 0/25/50/75/100', async () => {
-    expect(RADAR_ZERO).toBe(0.1);
-    expect(RADAR_RINGS).toEqual([0, 0.25, 0.5, 0.75, 1]);
-    expect(radiusFor(0, 100)).toBeCloseTo(40 / 3);
-    expect(radiusFor(null, 100)).toBeCloseTo(40 / 3);
-    expect(radiusFor(50, 100)).toBeCloseTo(50 + 40 / 6);
-    expect(radiusFor(100, 100)).toBeCloseTo(100);
-    expect(radiusFor(140, 100)).toBeCloseTo(100);
-    expect(radiusFor(-5, 100)).toBeCloseTo(40 / 3);
+  test('0 sits at the centre, 100 on the outer ring, linear between; rings drawn at 25/50/75/100', async () => {
+    expect(RADAR_RINGS).toEqual([0.25, 0.5, 0.75, 1]);
+    expect(radiusFor(0, 100)).toBe(0);
+    expect(radiusFor(null, 100)).toBe(0);
+    expect(radiusFor(50, 100)).toBeCloseTo(50);
+    expect(radiusFor(75, 100)).toBeCloseTo(75);
+    expect(radiusFor(100, 100)).toBe(100);
+    expect(radiusFor(140, 100)).toBe(100);
+    expect(radiusFor(-5, 100)).toBe(0);
     await draw(<RadarCard dashpalPaired rating={80} scores={{ ...SCORES, braking: 0 }} onOpen={jest.fn()} />);
-    for (const k of [0, 25, 50, 75, 100]) expect(screen.getByTestId(`radar-ring-${k}`, { includeHiddenElements: true })).toBeOnTheScreen();
-    // A 0 still has its dot, on the zero ring.
+    for (const k of [25, 50, 75, 100]) expect(screen.getByTestId(`radar-ring-${k}`, { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.queryByTestId('radar-ring-0', { includeHiddenElements: true })).toBeNull();
+    // A real 0 still has its dot, at the centre.
     const g = radarGeometry(390 - 4 * tokens.space.lg, 1);
     const dot = screen.getByTestId('radar-dot-braking', { includeHiddenElements: true });
-    expect(Math.hypot(Number(dot.props.cx) - g.c.x, Number(dot.props.cy) - g.c.y)).toBeCloseTo(zeroRadius(g.r), 1);
+    expect(Math.hypot(Number(dot.props.cx) - g.c.x, Number(dot.props.cy) - g.c.y)).toBeCloseTo(0, 1);
   });
 
   test('geometry: the first axis points straight up, the pentagon runs clockwise', () => {
@@ -278,9 +277,9 @@ describe('RadarCard', () => {
     expect(radarPoint(3, 5, 50, c).x).toBeCloseTo(100 - 50 * Math.sin(Math.PI / 5), 5);
     expect(radarPolygon([100, 50, 0, 0, 0], 100, c).split(' ')[0]).toBe('100.0,0.0');
     expect(radarPolygon([140, 50, 0, 0, 0], 100, c).split(' ')[0]).toBe('100.0,0.0');
-    // a score of 0 sits on the zero ring, straight up 13⅓ from the centre (the zero ring's floor)
-    expect(radarPolygon([0, 50, 0, 0, 0], 100, c).split(' ')[0]).toBe('100.0,86.7');
-    expect(radarPolygon([50, 50, 0, 0, 0], 100, c).split(' ')[0]).toBe('100.0,43.3');
+    // a score of 0 sits at the centre; 50 is halfway out
+    expect(radarPolygon([0, 50, 0, 0, 0], 100, c).split(' ')[0]).toBe('100.0,100.0');
+    expect(radarPolygon([50, 50, 0, 0, 0], 100, c).split(' ')[0]).toBe('100.0,50.0');
   });
 
   const overlaps = (a: { left: number; top: number; width: number; height: number }, b: typeof a) =>

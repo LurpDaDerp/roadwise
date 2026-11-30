@@ -11,16 +11,10 @@ import { sizeAt } from './textSize';
 
 const HOW = analyticsCopy.radar.how;
 
-/** Grid rings, as a share of the full score: 0, 25, 50, 75 and 100. */
-export const RADAR_RINGS = [0, 0.25, 0.5, 0.75, 1] as const;
-/**
- * Where a score of 0 sits, as a share of the radius: the zero ring is a small hexagon of its own
- * close to the centre number, so a shape with low scores (or none yet) is never a point. On a small
- * chart `RADAR_ZERO_MIN` takes over (see `zeroRadius`).
- */
-export const RADAR_ZERO = 0.1;
-/** The zero ring is never smaller than this (pt), so a greyed dot on it is never covered by the others. */
-export const RADAR_ZERO_MIN = 40 / 3;
+/** Grid rings, as a share of the full score: 25, 50, 75 and 100. A score of 0 sits at the centre. */
+export const RADAR_RINGS = [0.25, 0.5, 0.75, 1] as const;
+/** A tap closer to the centre than this (pt) is on the rating, not a category. */
+export const RADAR_CENTER_TAP_R = 16;
 /** The chart's radius stays within these, so it reads on a small phone and stays near its labels on a big one. */
 export const RADAR_R_MIN = 56;
 export const RADAR_R_MAX = 110;
@@ -47,20 +41,14 @@ export function radarPoint(i: number, n: number, r: number, c: Pt): Pt {
   return { x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) };
 }
 
-/** The zero ring's radius for a chart of radius `r`: `RADAR_ZERO` × r, but never under `RADAR_ZERO_MIN`. */
-export function zeroRadius(r: number): number {
-  return Math.max(RADAR_ZERO * r, RADAR_ZERO_MIN);
-}
-
-/** A score's distance from the centre: 0 on the zero ring (`zeroRadius(r)`), 100 on the outer one (r), linear between; clamped to 0–100, a missing score as 0. */
+/** A score's distance from the centre: 0 at the centre, 100 on the outer ring (r), linear between; clamped to 0–100, a missing score as 0. */
 export function radiusFor(score: number | null, r: number): number {
   const s = score === null || !Number.isFinite(score) ? 0 : Math.max(0, Math.min(100, score));
-  const z = zeroRadius(r);
-  return s === 100 ? r : z + ((r - z) * s) / 100;
+  return s === 100 ? r : (r * s) / 100;
 }
 
 /**
- * The score polygon's points ("x,y x,y …"); a missing score sits on the zero ring, and a locked
+ * The score polygon's points ("x,y x,y …"); a missing score sits at the centre, and a locked
  * axis (`skip`) is left out, its neighbours joined across it.
  */
 export function radarPolygon(scores: readonly (number | null)[], r: number, c: Pt, skip: readonly number[] = []): string {
@@ -74,15 +62,15 @@ export function radarPolygon(scores: readonly (number | null)[], r: number, c: P
 }
 
 /**
- * The axis a tap on the chart at (x, y) is nearest to by angle, or null inside the zero ring (the
- * rating, `zeroRadius(r)`) and well outside the outer ring. A tap anywhere on a category's spoke opens it, as its
+ * The axis a tap on the chart at (x, y) is nearest to by angle, or null on the rating at the centre
+ * (`RADAR_CENTER_TAP_R`) and well outside the outer ring. A tap anywhere on a category's spoke opens it, as its
  * label does.
  */
 export function axisAt(x: number, y: number, r: number, c: Pt, n: number = AXES.length): number | null {
   const dx = x - c.x;
   const dy = y - c.y;
   const d = Math.hypot(dx, dy);
-  if (!(d >= zeroRadius(r)) || d > r + 2 * LABEL_GAP) return null;
+  if (!(d >= RADAR_CENTER_TAP_R) || d > r + 2 * LABEL_GAP) return null;
   const step = (2 * Math.PI) / n;
   const i = Math.round((Math.atan2(dy, dx) + Math.PI / 2) / step);
   return ((i % n) + n) % n;
@@ -166,18 +154,16 @@ export function radarLabel(rating: number | null, scores: AxisScores, locked: re
 }
 
 /**
- * The six-axis radar of the last 90 days (a hexagon): grid rings at 0/25/50/75/100 (0 is a small
- * hexagon of its own near the centre, never under `RADAR_ZERO_MIN` out, where a score of 0, or
- * none yet, sits), a spoke per axis, one filled polygon, and the Safety Rating number, with "/100"
- * under it, over the middle of the zero ring (its name is in the footer and the chart's label). All of it in the page ink (no colour
+ * The six-axis radar of the last 90 days (a hexagon): grid rings at 25/50/75/100 (a score of 0, or
+ * none yet, sits at the centre), a spoke per axis, one filled polygon, and the Safety Rating number,
+ * with "/100" under it, at the centre (its name is in the footer and the chart's label). All of it in the page ink (no colour
  * coding), with each axis's name around the outside on a faint chip: a button that opens that
  * category's details, whether or not it has a score yet. A tap on the chart itself opens the
- * category whose spoke it is nearest. Every axis always has a vertex, so the shape is always a
- * hexagon. An axis with no score (Attention without a paired DashPal, which is locked: its chip is
+ * category whose spoke it is nearest. Every axis always has a vertex. An axis with no score (Attention without a paired DashPal, which is locked: its chip is
  * greyed with a lock, its spoke faint, and its sheet says how to get it; Phone use before any drive
- * was watched for pickups; any axis with no score yet) sits at the zero ring, where a score of 0
- * would, as a hollow grey dot on the ring that nothing covers, and the two edges leading into it fade from the ink to that grey as
- * they approach it, so it reads as not counting. Under the chart, "Safety Rating · Last 90 days" and a "How it
+ * was watched for pickups; any axis with no score yet) sits at the centre, where a score of 0
+ * would, with no dot, and the two edges leading into it fade from the ink to grey as they approach
+ * it, so it reads as not counting. Under the chart, "Safety Rating · Last 90 days" and a "How it
  * works" button that opens a sheet saying what makes the total.
  */
 export function RadarCard({
@@ -201,7 +187,7 @@ export function RadarCard({
   const locked: AxisKey[] = dashpalPaired ? [] : [DASHPAL_AXIS];
   const isLocked = (key: AxisKey) => locked.includes(key);
   const values = AXES.map((a) => (isLocked(a.key) ? null : scores[a.key]));
-  // An axis with no score (locked, or nothing measured yet) still has its vertex, on the zero ring, but is greyed out.
+  // An axis with no score (locked, or nothing measured yet) still has its vertex, at the centre, but is greyed out.
   const na = values.map((s) => s === null);
   const vertices = values.map((s, i) => radarPoint(i, n, radiusFor(s, r), c));
   const grey = t.colors.textSubtle;
@@ -276,20 +262,10 @@ export function RadarCard({
                   <Line key={AXES[i]!.key} testID={`radar-edge-${i}`} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={stroke} strokeWidth={2} strokeLinecap="round" />
                 );
               })}
-              {/* A hollow grey dot for an axis with no score, on the zero ring: it does not count. */}
-              {vertices.map((p, i) => (
-                <Circle
-                  key={AXES[i]!.key}
-                  cx={p.x}
-                  cy={p.y}
-                  r={na[i] ? 3.5 : 3}
-                  fill={na[i] ? t.colors.surface : t.colors.text}
-                  stroke={na[i] ? grey : undefined}
-                  strokeWidth={na[i] ? 1.5 : undefined}
-                  opacity={1}
-                  testID={`radar-dot-${AXES[i]!.key}`}
-                />
-              ))}
+              {/* A dot for each scored axis; an axis with no score has none (it sits under the rating). */}
+              {vertices.map((p, i) =>
+                na[i] ? null : <Circle key={AXES[i]!.key} cx={p.x} cy={p.y} r={3} fill={t.colors.text} testID={`radar-dot-${AXES[i]!.key}`} />,
+              )}
             </Svg>
           </View>
           <View
