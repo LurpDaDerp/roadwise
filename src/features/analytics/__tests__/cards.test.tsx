@@ -14,7 +14,6 @@ import { tokens } from '@/ui/tokens';
 import { drives, NO_SCORES, SCORES } from '../__fixtures__/analytics';
 import { AllTimeCard } from '../AllTimeCard';
 import { categoryGroup, CategorySheet, categoryTitle, rateLine } from '../CategorySheet';
-import { analyticsCopy } from '../copy';
 import type { PickupTiming, SpeedingByRoad, WeatherSums } from '../insights';
 import { DRIVES_PAGE, DrivesCard, driveLine } from '../DrivesCard';
 import {
@@ -118,7 +117,7 @@ describe('RadarCard', () => {
     expect(screen.getByRole('header', { name: 'How it works' })).toBeOnTheScreen();
     const body = screen.getByTestId('radar-how-body');
     expect(body).toHaveTextContent(
-      "Your Safety Rating combines your category scores. Speed, Phone use, and Attention count three times as much as Acceleration and Turning, and Braking counts twice as much. A low score pulls your rating down more than a high score lifts it. Each score covers your last 90 days, with recent weeks counting a bit more. It compares your slips to your chances to slip: hard brakes per slowdown, hard starts per speed-up, sharp turns per turn, how much of your driving is over the limit, how often you pick up your phone at driving speed and how long you hold it while you're moving, and with a DashPal, how often your eyes leave the road or you get drowsy in the time it watched. You start at a typical driver's score, and each drive moves you from there."
+      'Your Safety Rating combines your category scores from the last 90 days. Speed, Phone use, and Attention count the most, then Braking, then Acceleration and Turning. A low score pulls your rating down more than a high score lifts it. A category with no slips scores 100. Each slip lowers it, and the more you drive, the less each one counts.'
     );
     // No em dash, no points.
     expect(String(body.props.children)).not.toMatch(/—|points?\b/i);
@@ -864,7 +863,7 @@ describe('CategorySheet', () => {
     expect(screen.getByRole('header', { name: 'Braking · —' })).toBeOnTheScreen();
     expect(screen.getByTestId('category-empty')).toBeOnTheScreen();
     expect(screen.getByText('No data yet')).toBeOnTheScreen();
-    expect(screen.getByText('No drives in the last 7 days. Your numbers show up here after a drive.')).toBeOnTheScreen();
+    expect(screen.getByText('No drives in the last 7 days.')).toBeOnTheScreen();
     expect(screen.queryByTestId('category-coaching')).toBeNull();
     expect(screen.queryByTestId('metrics-braking')).toBeNull();
     // The range still switches, so an older drive can be found.
@@ -872,7 +871,7 @@ describe('CategorySheet', () => {
     // A 90-day score with an empty range keeps its verdict.
     await draw(<CategorySheet {...props} axis="speed" score={60} sums={EMPTY_WINDOW} range="day" />);
     expect(screen.getByTestId('category-coaching')).toBeOnTheScreen();
-    expect(screen.getByText('No drives in the last 24 hours. Your numbers show up here after a drive.')).toBeOnTheScreen();
+    expect(screen.getByText('No drives in the last 24 hours.')).toBeOnTheScreen();
     expect(screen.queryByTestId('category-best')).toBeNull();
   });
 
@@ -886,15 +885,11 @@ describe('CategorySheet', () => {
     expect(screen.getByLabelText('Time in hand, 1 minute')).toBeOnTheScreen();
     expect(screen.getByTestId('category-rate')).toHaveTextContent('1.0 pickups an hour at driving speed');
     const how = screen.getByTestId('category-phone-how');
-    expect(within(how).getByText("A pickup counts once the car is going 10 mph or more. After that, every second your phone is in your hand while you're moving counts too.")).toBeOnTheScreen();
-    expect(within(how).getByText("If you put it down and pick it up again within 10 s, it's still one pickup.")).toBeOnTheScreen();
+    expect(within(how).getByText('A pickup is any time you lift your phone while driving. Longer pickups and pickups at higher speeds count more.')).toBeOnTheScreen();
     expect(screen.queryByText(/—|!|pts|points/)).toBeNull();
   });
 
-  test('Phone use in kilometres says its speed in km/h; other categories have no such lines', async () => {
-    expect(analyticsCopy.category.phoneHow('km')[0]).toBe(
-      "A pickup counts once the car is going 16 km/h or more. After that, every second your phone is in your hand while you're moving counts too."
-    );
+  test('other categories have no pickup line', async () => {
     await draw(<CategorySheet {...props} axis="braking" score={72} />);
     expect(screen.queryByTestId('category-phone-how')).toBeNull();
   });

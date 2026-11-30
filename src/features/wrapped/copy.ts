@@ -44,7 +44,6 @@ export const wrappedCopy = {
     title: 'Phone and speed',
     pickups: 'Phone pickups',
     speeding: 'Speeding events',
-    note: 'Speeds are never shown.',
   },
   /** "per 100 mi". */
   per100: (unit: string) => `per 100 ${unit}`,

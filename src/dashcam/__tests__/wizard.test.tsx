@@ -248,7 +248,7 @@ describe('the steps', () => {
     expect(s.answers).toEqual(['startAim']);
   });
 
-  it('screen 2 explains how to aim DashPal: its title, the three numbered lines ending with the normal driving position, the privacy line', async () => {
+  it('screen 2 explains how to aim DashPal: its title, the three numbered lines ending with sitting as you drive, the privacy line', async () => {
     const s = await open();
     await s.to({ kind: 'instructions', aimAllowed: true, holdLeftS: null, reconnecting: false });
     expect(screen.getByTestId('wizard-instructions-title')).toHaveTextContent('Aim DashPal at your face');
@@ -257,7 +257,7 @@ describe('the steps', () => {
       expect(screen.getByTestId(`wizard-instructions-step-${i + 1}`)).toHaveTextContent(`${i + 1}${line}`);
       expect(screen.getByTestId(`wizard-instructions-step-${i + 1}`).props.accessibilityLabel).toBe(`${i + 1}. ${line}`);
     });
-    expect(wiz.instructions.steps[2]).toMatch(/normal driving position/);
+    expect(wiz.instructions.steps[2]).toMatch(/Sit as you drive/);
     expect(screen.getByTestId('wizard-instructions-privacy')).toHaveTextContent(wiz.instructions.privacy);
     expect(screen.getByTestId('wizard-start')).toHaveTextContent('Start');
     expect(screen.queryByTestId('wizard-instructions-aimed-elsewhere')).toBeNull();
@@ -312,7 +312,7 @@ describe('the steps', () => {
     await tap('wizard-aim-next');
     expect(s.answers).toEqual(['startAim', 'next']);
     await tap('wizard-cancel');
-    expect(screen.getByTestId('wizard-cancel-confirm-body')).toHaveTextContent('DashPal will be unpaired from this phone and ready to pair again.');
+    expect(screen.getByTestId('wizard-cancel-confirm-body')).toHaveTextContent('DashPal will be unpaired from this phone.');
     await tap('wizard-cancel-stop');
     expect(outcomes).toEqual(['closed']);
     expect(s.cancelled()).toBe(1);
@@ -350,7 +350,7 @@ describe('the steps', () => {
     expect(say).toHaveBeenLastCalledWith('Reconnecting…');
     expect(stepText()).toBe('');
     await tap('wizard-cancel');
-    expect(screen.getByTestId('wizard-cancel-confirm-body')).toHaveTextContent('DashPal will be unpaired from this phone and ready to pair again.');
+    expect(screen.getByTestId('wizard-cancel-confirm-body')).toHaveTextContent('DashPal will be unpaired from this phone.');
     await tap('wizard-cancel-stop');
     expect(outcomes).toEqual(['closed']);
     expect(s.cancelled()).toBe(1);
@@ -510,11 +510,11 @@ describe('Cancel', () => {
     [{ kind: 'instructions', aimAllowed: true, holdLeftS: null, reconnecting: false }],
     [{ kind: 'connecting', name: 'DashPal-C4D5', reconnecting: true }],
     [{ kind: 'failed', reason: 'save_failed', name: null, retry: 'commit' }],
-  ] as const)('after the pairing (%o) it says DashPal will be unpaired and ready to pair again', async (phase) => {
+  ] as const)('after the pairing (%o) it says DashPal will be unpaired', async (phase) => {
     const s = await open();
     await s.to(phase as SetupPhase);
     await tap('wizard-cancel');
-    expect(screen.getByTestId('wizard-cancel-confirm-body')).toHaveTextContent('DashPal will be unpaired from this phone and ready to pair again.');
+    expect(screen.getByTestId('wizard-cancel-confirm-body')).toHaveTextContent('DashPal will be unpaired from this phone.');
   });
 
   it('the scrim, Android back and a swipe down on the grabber ask the same; back or the scrim again closes the question', async () => {

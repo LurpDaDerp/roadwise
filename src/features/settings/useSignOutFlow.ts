@@ -7,10 +7,10 @@ export const signOutCheckCopy = {
   title: 'Sign out?',
   unsentDeletes: (n: number) =>
     n === 1
-      ? "1 drive or report hasn't uploaded yet. If you sign out, it uploads next time you sign in on this phone."
-      : `${n} drives or reports haven't uploaded yet. If you sign out, they upload next time you sign in on this phone.`,
+      ? "1 drive or report hasn't uploaded yet. It uploads when you sign in again on this phone."
+      : `${n} drives or reports haven't uploaded yet. They upload when you sign in again on this phone.`,
   unknown:
-    "RoadWise couldn't check if everything uploaded. Anything left uploads next time you sign in on this phone.",
+    "Couldn't check if everything uploaded. Anything left uploads when you sign in again on this phone.",
   cancel: 'Cancel',
   confirm: 'Sign out',
   failedTitle: "Couldn't sign out",

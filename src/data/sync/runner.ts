@@ -86,7 +86,7 @@ export const DISPUTE_REFUSALS: Readonly<Record<string, string>> = {
   too_old: 'This drive is too old to report.',
   already_disputed: 'This event was already reported.',
   reason_mismatch: "That reason doesn't apply to this event.",
-  not_found: 'This event is no longer on the server.',
+  not_found: "This event isn't available anymore.",
 };
 
 export interface AppStateLike {

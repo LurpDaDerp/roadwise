@@ -10,7 +10,7 @@ import { CARD_GIF, cardGif, gifTier } from '@/lib/gif';
 import { readShareFile, removeShareImage, writeShareGif } from '@/lib/shareImages';
 import type { Units } from '@/lib/units';
 import { mix } from '@/ui/sky/color';
-import { Banner, Button, SceneScope, Sheet, Text, ToggleRow, tokens, useTheme, withAlpha } from '@/ui';
+import { Banner, Button, SceneScope, Sheet, ToggleRow, tokens, useTheme, withAlpha } from '@/ui';
 
 import { MeritFacts } from './MeritFacts';
 import { meritCardStops } from './merit';
@@ -451,9 +451,6 @@ export function ShareSheet({ visible, data, onClose }: { visible: boolean; data:
             />
           </View>
         ) : null}
-        <Text variant="footnote" tone="muted" style={{ textAlign: 'center' }}>
-          Speeds are never shown.
-        </Text>
       </View>
     </Sheet>
   );

@@ -5,13 +5,13 @@ import { hudCopy } from '@/features/drive/hudCopy';
 import type { StepId } from './flow';
 
 /** How phone pickups are noticed, and what RoadWise never sees: the How it works row and the Motion step. */
-const PHONE_ROW = "Picking up your phone while you drive counts against your score. RoadWise can tell from how your phone moves and never sees what's on your screen, your apps, or your messages.";
-const PHONE_PRIVACY = "RoadWise spots pickups from how your phone moves. It never sees what's on your screen, your apps, or your messages.";
+const PHONE_ROW = "Picking up your phone while you drive lowers your score. RoadWise never sees your screen, apps, or messages.";
+const PHONE_PRIVACY = "RoadWise notices phone pickups but never sees your screen, apps, or messages.";
 
 /** How it works: the same five lines on both phones (drives start on their own on each). */
 const HOW_ROWS: { icon: keyof typeof Ionicons.glyphMap; title: string; body: string }[] = [
-  { icon: 'car-sport-outline', title: 'It notices your drives', body: "Once you're on the road, RoadWise starts recording by itself." },
-  { icon: 'person-outline', title: 'Just riding along?', body: `Open RoadWise and select "${hudCopy.notDriving}" on the drive screen so that trip won't count.` },
+  { icon: 'car-sport-outline', title: 'It notices your drives', body: 'RoadWise starts recording when you start driving.' },
+  { icon: 'person-outline', title: 'Just riding along?', body: `Select "${hudCopy.notDriving}" on the drive screen so the trip won't count.` },
   { icon: 'speedometer-outline', title: 'Every drive gets a score', body: 'Gentle stops, smooth starts, easy turns, and staying near the limit all help.' },
   { icon: 'phone-portrait-outline', title: 'Phone down', body: PHONE_ROW },
   { icon: 'people-outline', title: 'Better with friends', body: 'Build your Safety Rating and see how it compares with your friends.' },
@@ -48,7 +48,7 @@ export const onboardingCopy = {
   } satisfies Record<StepId, string>,
   username: {
     title: 'Pick a username',
-    body: 'This is the name friends see, so leave your real name out of it.',
+    body: 'Friends see this name, so don’t use your real name.',
     label: 'Username',
     placeholder: 'Username',
     rules: '3 to 20 letters, numbers, or underscores.',
@@ -88,7 +88,7 @@ export const onboardingCopy = {
   location: {
     ios: {
       title: 'Let RoadWise notice your drives',
-      body: 'RoadWise uses your location to notice when you start driving and to record the drive, even when the app is closed. It also checks the local weather.',
+      body: 'RoadWise uses your location to record your drives, even when the app is closed, and to check the weather.',
       steps: 'Your iPhone asks twice.',
       promise: 'Your drives stay in your RoadWise account and are never sold',
       /** Opens the system alert (see `permissions`). */
@@ -97,14 +97,14 @@ export const onboardingCopy = {
       continue: 'Continue',
       openSettings: 'Open Settings',
       always: "You're all set. RoadWise now notices your drives.",
-      whileUsing: "Location is on only while RoadWise is open, so drives won't start on their own. Start them from Home, or set Location to Always in Settings.",
+      whileUsing: "Drives won't start on their own. Set Location to Always in Settings, or start drives from Home.",
       denied: "Location is off, so RoadWise can't record drives. Turn it on later in Settings.",
       approximate: "Location is set to approximate, so drives can't record. Turn on Precise Location in Settings.",
       failed: "Your phone didn't answer. Try again.",
     },
     android: {
       title: 'Let RoadWise notice your drives',
-      body: 'RoadWise uses your location to notice when you start driving and to record the drive, even when the app is closed. It also checks the local weather.',
+      body: 'RoadWise uses your location to record your drives, even when the app is closed, and to check the weather.',
       steps: 'Your phone asks twice. Choose "While using the app", then "Allow all the time".',
       promise: 'Your drives stay in your RoadWise account and are never sold',
       allow: 'Allow location',
@@ -116,8 +116,8 @@ export const onboardingCopy = {
       always: "You're all set. RoadWise now notices your drives.",
       /** A phone without the drive detector (no automatic drives): While Using is all it needs. */
       allowed: 'Location is allowed.',
-      whileUsing: "Location is on only while RoadWise is in use, so drives won't start on their own. Start them from Home, or allow it all the time.",
-      denied: "Location is off, so RoadWise can't record drives. Finish setting up now and turn it on later in Settings.",
+      whileUsing: "Drives won't start on their own. Allow location all the time, or start drives from Home.",
+      denied: "Location is off, so RoadWise can't record drives. Turn it on later in Settings.",
       approximate: "Location is set to approximate, so drives can't record. Turn on Precise Location in Settings.",
       failed: "Your phone didn't answer. Try again.",
     },
@@ -125,8 +125,8 @@ export const onboardingCopy = {
   motion: {
     title: { ios: 'Motion & Fitness', android: 'Physical activity' },
     body: {
-      ios: 'Motion & Fitness lets RoadWise tell driving from walking, so your drives start and end at the right time. RoadWise measures speed, braking, and phone pickups either way.',
-      android: 'Physical activity lets RoadWise tell driving from walking, so your drives start and end at the right time. RoadWise measures speed, braking, and phone pickups either way.',
+      ios: 'RoadWise uses Motion & Fitness to tell driving from walking, so your drives start and end on time.',
+      android: 'RoadWise uses physical activity to tell driving from walking, so your drives start and end on time.',
     },
     /** Under the body: phone pickups are felt, never seen. */
     phone: PHONE_PRIVACY,
@@ -141,15 +141,15 @@ export const onboardingCopy = {
       android: "Physical activity is off, so drives won't start on their own. Start them from Home, or turn it on in Settings.",
     },
     unavailable: "Your phone didn't let RoadWise ask here. Turn it on in Settings.",
-    cantCheck: "RoadWise couldn't check motion access on this phone.",
+    cantCheck: "Couldn't check motion access.",
     failed: "Your phone didn't answer. Try again.",
   },
   /** The examples are the app's own recap and the server's push copy (`supabase/functions/_shared/push_copy.ts`). */
   notifications: {
     title: 'Notifications',
-    body: 'Get a recap after each drive, your Sunday summary and monthly Wrapped, and a heads-up when a friend adds you.',
+    body: 'Get drive recaps, weekly and monthly summaries, and friend requests.',
     /** Android only: the drive notification (the Live Activity's counterpart) needs this permission there. */
-    android: 'They also show your drive on the lock screen while it records.',
+    android: 'They also show your drive on the lock screen.',
     examples: 'Examples',
     previews: [
       { id: 'drive_recap', title: 'Your drive recap is ready', body: '24 min · 12.0 mi. See how it went.' },

@@ -122,7 +122,7 @@ test('no drives at all points back to Home, in the words of how drives start her
   await press(screen.getByText('Go to Home'));
   expect(p.onHome).toHaveBeenCalled();
   await draw(<HistoryView {...props({ drives: [], autoDrives: true })} />);
-  expect(screen.getByText("Your drives show up here after you've driven. RoadWise notices them on its own.")).toBeOnTheScreen();
+  expect(screen.getByText('Just drive. Your drives show up here.')).toBeOnTheScreen();
 });
 
 test('with the drives of a kind all past 183 days (archived), its empty list says “in the last 6 months”, not “yet”; the body and button stay', async () => {

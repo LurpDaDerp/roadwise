@@ -14,7 +14,7 @@ export const friendsCopy = {
   acceptHint: (u: string) => `Adds ${u} as a friend`,
   rating: (r: number | null) => (r === null ? UNRANKED : `Safety Rating ${formatRating(r, true)}`),
   empty: 'No friends yet',
-  emptyBody: 'Add friends by username or QR code, then see how your ratings compare on the Friends tab.',
+  emptyBody: 'Add friends by username or QR code to compare Safety Ratings.',
   loadError: "Couldn't load your friends.",
   retry: 'Try again',
 
@@ -23,7 +23,7 @@ export const friendsCopy = {
   searchPlaceholder: 'Search usernames',
   searchHint: 'Enter at least 3 letters.',
   noResults: (q: string) => `No usernames start with "${q}".`,
-  searchError: "Couldn't search right now. Try again.",
+  searchError: "Couldn't search. Try again.",
   myCode: 'Your code',
   myCodeBody: 'Friends scan this with RoadWise to add you.',
   share: 'Share your link',
@@ -33,10 +33,10 @@ export const friendsCopy = {
 
   scanTitle: 'Scan a code',
   scanBody: "Aim your camera at a friend's RoadWise code.",
-  cameraWhy: "RoadWise needs the camera to read a friend's code. It doesn't record or save anything.",
+  cameraWhy: "Allow camera access to scan a friend's code.",
   allowCamera: 'Allow camera',
   openSettings: 'Open Settings',
-  cameraDenied: 'Camera access is off for RoadWise. Turn it on in Settings to scan codes.',
+  cameraDenied: 'Turn on camera access for RoadWise in Settings to scan codes.',
   notOurs: "That's not a RoadWise friend code.",
   noCamera: "This phone's camera isn't available.",
 } as const;

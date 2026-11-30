@@ -147,7 +147,7 @@ describe('Friends list', () => {
     await screen.findByTestId('incoming-newbie');
     const before = reads();
     await tap('accept-newbie');
-    expect(await screen.findByText("That's a lot of tries. Wait a minute, then try again.")).toBeOnTheScreen();
+    expect(await screen.findByText('Too many tries. Wait a minute and try again.')).toBeOnTheScreen();
     await tap('cancel-crush');
     expect(await screen.findByText("Couldn't reach RoadWise. Check your connection and try again.")).toBeOnTheScreen();
     expect(reads()).toBe(before);
@@ -227,7 +227,7 @@ describe('Friends list', () => {
     const w = await appWorld();
     await w.render(<FriendsScreen />);
     expect(await screen.findByText(copy.empty)).toBeOnTheScreen();
-    expect(screen.getByText('Add friends by username or QR code, then see how your ratings compare on the Friends tab.')).toBeOnTheScreen();
+    expect(screen.getByText('Add friends by username or QR code to compare Safety Ratings.')).toBeOnTheScreen();
   });
 });
 

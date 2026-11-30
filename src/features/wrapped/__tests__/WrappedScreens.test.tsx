@@ -106,7 +106,6 @@ describe('the own story', () => {
     // A hidden percentile has no chip.
     expect(screen.queryByTestId('wrapped-chip-pickupsPer100')).toBeNull();
     expect(screen.getByTestId('wrapped-chip-speedingPer100')).toHaveTextContent('Better than 40% of drivers');
-    expect(screen.getByText('Speeds are never shown.')).toBeOnTheScreen();
 
     await next();
     expect(screen.getByTestId('wrapped-day-value')).toHaveTextContent('Tuesday');

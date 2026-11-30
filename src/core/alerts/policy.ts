@@ -30,8 +30,8 @@ export const ALERT_LEVEL: Readonly<Record<EventType, AlertLevel>> = {
 export const ALERT_VOICE: Readonly<Record<EventType, string | null>> = {
   speeding: null,
   hard_brake: 'Hard brake',
-  hard_accel: 'Hard acceleration',
-  hard_corner: 'Hard corner',
+  hard_accel: 'Hard start',
+  hard_corner: 'Sharp turn',
   phone_pickup: 'Phone down',
   eyes_off: 'Eyes up',
   drowsy: 'Take a break',

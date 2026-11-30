@@ -785,13 +785,13 @@ export function timeComment(grid: DriveGrid, nightPct: number | null): TimeComme
   const ALL_BANDS = [0, 1, 2, 3, 4, 5, 6, 7];
   const share = (count: number) => count / n;
   if (share(sum(ALL_DAYS, [0, 1])) >= 0.25) {
-    return { kind: 'late', text: 'Quite a few of your drives start between midnight and 6am. Late nights are tiring, so go easy on those.' };
+    return { kind: 'late', text: "Many of your drives start between midnight and 6am. Take extra care when you're tired." };
   }
   if (nightPct !== null && nightPct >= 40) {
     return { kind: 'dark', text: `About ${nightPct}% of your miles are after dark. Give yourself a bit more room at night.` };
   }
   if (share(sum([0, 1, 2, 3, 4], [2, 5])) >= 0.5) {
-    return { kind: 'rush', text: 'Most of your drives hit weekday rush hour. Leave a little extra following distance to make traffic calmer.' };
+    return { kind: 'rush', text: 'Most of your drives are in weekday rush hour. Leave extra room in traffic.' };
   }
   if (share(sum([5, 6], ALL_BANDS)) >= 0.6) {
     return { kind: 'weekend', text: "You're mostly a weekend driver. Enjoy the quieter roads." };

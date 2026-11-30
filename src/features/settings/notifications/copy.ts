@@ -6,14 +6,14 @@ export const notificationSettingsCopy = {
   all: {
     title: 'All notifications',
     on: 'Every notification below is on.',
-    some: 'Some notifications are off. Turn this on to get them all.',
+    some: 'Some notifications are off.',
     off: "RoadWise won't send you any notifications.",
   },
   /** The notifications this phone posts itself: its own switches. */
   driveStarted: {
     title: 'Drive started',
-    on: 'When RoadWise starts recording a drive on its own.',
-    off: 'No notification when a drive starts on its own.',
+    on: 'When a drive starts recording automatically.',
+    off: 'No notification when a drive starts.',
   },
   driveRecaps: {
     title: 'Drive recaps',
@@ -22,13 +22,13 @@ export const notificationSettingsCopy = {
   },
   areYouDriving: {
     title: 'Are you driving?',
-    on: "Asks during a drive if your car isn't connected, in case you're a passenger.",
+    on: "Asks if you're a passenger when your car isn't connected.",
     off: "RoadWise won't ask if you're a passenger.",
   },
   kinds: {
     weekly_recap: {
       title: 'Weekly and monthly recaps',
-      on: 'Your week in review every Sunday evening, and your Wrapped on the 1st of each month.',
+      on: 'Your weekly recap on Sundays and your Wrapped each month.',
       off: 'No weekly recap or monthly Wrapped.',
     },
     social: {
@@ -40,14 +40,14 @@ export const notificationSettingsCopy = {
   /** The weather heads-up before the commute: this phone's own switch. */
   commute: {
     title: 'Weather before your commute',
-    on: 'A heads-up when bad weather is due around the time you usually leave.',
+    on: 'A heads-up when bad weather is due before you usually leave.',
     off: 'No weather heads-ups before your commute.',
   },
   quiet: {
     title: 'Quiet hours',
     on: (start: string, end: string) => `Anything sent between ${start} and ${end} waits until ${end}.`,
     off: 'Notifications can arrive at any hour.',
-    same: 'Start and end are the same, so quiet hours do nothing.',
+    same: 'Choose different start and end times.',
     starts: 'Starts',
     ends: 'Ends',
     earlier: (what: string) => `${what} earlier`,
@@ -55,9 +55,9 @@ export const notificationSettingsCopy = {
     zone: (zone: string) => `Times are in ${zone}.`,
   },
   os: {
-    denied: "RoadWise notifications are off in your phone's settings, so none of these will arrive.",
+    denied: "Notifications are off in your phone's settings.",
     openSettings: 'Open Settings',
-    undetermined: "RoadWise hasn't asked to send notifications on this phone yet.",
+    undetermined: 'Allow notifications to get these.',
     allow: 'Allow',
   },
   loadError: "Couldn't load your notification settings.",

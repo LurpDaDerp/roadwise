@@ -41,11 +41,11 @@ export const profileCopy = {
     title: 'Heat map',
     intro: 'To see the roads you drive most, go to All trips in Analytics.',
     visibility: 'Who can see it',
-    visibilityHint: 'It starts as Only me. Choose Friends and they’ll see it on your profile.',
+    visibilityHint: 'Choose Friends to show it on your profile.',
     zones: 'Privacy zones',
     zonesSubtitle: 'Hide routes near home or school',
     /** A zone trims a drive when it ends, before it uploads, so drives uploaded before it was added keep those routes. */
-    privacy: 'It never shows the first and last quarter mile of a drive, or routes inside a privacy zone on drives recorded after you added the zone.',
+    privacy: 'It always hides the first and last quarter mile of each drive and routes inside your privacy zones.',
     noMap: "Maps aren't available in this build.",
   },
 
@@ -84,12 +84,12 @@ export const profileCopy = {
     block: 'Block',
     blockTitle: (u: string) => `Block ${u}?`,
     /** The blocked list is a row on the Profile tab (Settings has none). */
-    blockBody: "They can't find or add you, and you won't see each other on the Friends tab. To unblock them, go to Profile › Blocked users.",
+    blockBody: "They can't find or add you. To unblock them, go to Profile › Blocked users.",
     cancel: 'Cancel',
     stats: 'Last 30 days',
     statsEmpty: 'No drives in the last 30 days.',
     reportTitle: (u: string) => `Report ${u}`,
-    reportIntro: 'What’s wrong? Reports are private, so they’ll never know it was you.',
+    reportIntro: 'What’s wrong? They won’t know you reported them.',
     reportReasons: {
       inappropriate_name: 'Inappropriate username',
       harassment: 'Harassment or bullying',

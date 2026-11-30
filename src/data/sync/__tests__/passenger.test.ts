@@ -93,7 +93,7 @@ describe('the recap notification’s "I wasn’t driving"', () => {
     expect(trip).toMatchObject({ status: 'scored', sync_error: 'passenger_too_late' });
     const d = toLocalDrive(trip);
     expect(canMarkNotDriving(d, (trip.ended_at ?? trip.started_at) + 60_000)).toBe(true);
-    expect(notDrivingRetryNote(d)).toMatch(/still use “Wasn’t driving”/);
+    expect(notDrivingRetryNote(d)).toMatch(/Use “Wasn’t driving” instead/);
     await r.stop();
   });
 

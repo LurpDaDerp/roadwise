@@ -3,7 +3,7 @@ import { MAX_CUSTOM_PLACES, PLACE_NAME_MAX, type PlaceKind, type PlaceProblem } 
 
 export const placesCopy = {
   title: 'Places',
-  intro: 'Your places name your drives and show your commute. They also give you quick directions on the driving screen and a heads-up when bad weather is due before you usually leave.',
+  intro: 'Save places to name your drives, see your commute, and get quick directions and weather heads-ups.',
   fixedTitle: 'Your places',
   otherTitle: 'Other places',
   add: 'Add a place',
@@ -30,7 +30,7 @@ export const placesCopy = {
     noMatches: 'No matches yet. Keep typing, or look up the exact address.',
     searchFailed: "Couldn't search right now. Look up the exact address instead.",
     exact: (q: string) => `Look up “${q}”`,
-    exactHint: 'Exact street address, from your phone',
+    exactHint: 'Search for the exact street address',
     exactFailed: "Couldn't find that address. Check it and try again.",
     credit: 'Search by Photon · © OpenStreetMap contributors',
     unnamed: 'Address not found',

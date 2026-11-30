@@ -169,16 +169,12 @@ function SmoothnessSlide({ v }: { v: StoryView }) {
 }
 
 function PhoneSpeedSlide({ v }: { v: StoryView }) {
-  const t = useTheme();
   const c = v.core;
   return (
     <Body>
       <SlideTitle>{copy.phoneSpeed.title}</SlideTitle>
       <Stat value={rateText(c.pickupsPer100, v.units)} label={copy.phoneSpeed.pickups} chip={<PercentileChip k="pickupsPer100" x={c.percentiles.pickupsPer100} testID="wrapped-chip-pickupsPer100" />} testID="wrapped-pickups" />
       <Stat value={rateText(c.speedingPer100, v.units)} label={copy.phoneSpeed.speeding} chip={<PercentileChip k="speedingPer100" x={c.percentiles.speedingPer100} testID="wrapped-chip-speedingPer100" />} testID="wrapped-speeding" />
-      <Text variant="footnote" style={{ color: SOFT, marginTop: t.space.sm }}>
-        {copy.phoneSpeed.note}
-      </Text>
     </Body>
   );
 }

@@ -63,7 +63,7 @@ test.each(['ios', 'android'] as const)('%s: under what motion access is for, the
   const adapter = fakeAdapter(snap({ platform, motion: 'undetermined' }));
   await renderStep(platform, adapter);
   expect(await screen.findByText(copy.body[platform])).toBeOnTheScreen();
-  expect(screen.getByTestId('motion-phone')).toHaveTextContent("RoadWise spots pickups from how your phone moves. It never sees what's on your screen, your apps, or your messages.");
+  expect(screen.getByTestId('motion-phone')).toHaveTextContent("RoadWise notices phone pickups but never sees your screen, apps, or messages.");
 });
 
 test('unavailable: the briefed line, no claim about when the phone will ask, and Continue moves on', async () => {

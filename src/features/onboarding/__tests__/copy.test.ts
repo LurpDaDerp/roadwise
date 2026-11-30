@@ -41,10 +41,10 @@ describe('onboarding copy', () => {
     }
   });
 
-  it('tells an iPhone passenger to open RoadWise, then tap Not driving? on the drive screen', () => {
+  it('tells a passenger to select Not driving? on the drive screen', () => {
     const row = onboardingCopy.how.rows.ios[1]!;
     expect(row.title).toBe('Just riding along?');
-    expect(row.body).toBe(`Open RoadWise and select "Not driving?" on the drive screen so that trip won't count.`);
+    expect(row.body).toBe(`Select "Not driving?" on the drive screen so the trip won't count.`);
     expect(onboardingCopy.how.rows.android[1]).toEqual(row);
   });
 
@@ -55,23 +55,23 @@ describe('onboarding copy', () => {
     expect(onboardingCopy.how.body.android).toBe(onboardingCopy.how.body.ios);
   });
 
-  it('says on both phones that a phone pickup counts, felt by motion, and that RoadWise never sees the screen, apps or messages', () => {
+  it('says on both phones that a phone pickup counts, and that RoadWise never sees the screen, apps or messages', () => {
     for (const rows of [onboardingCopy.how.rows.ios, onboardingCopy.how.rows.android]) {
       expect(rows[3]).toEqual({
         icon: 'phone-portrait-outline',
         title: 'Phone down',
-        body: "Picking up your phone while you drive counts against your score. RoadWise can tell from how your phone moves and never sees what's on your screen, your apps, or your messages.",
+        body: "Picking up your phone while you drive lowers your score. RoadWise never sees your screen, apps, or messages.",
       });
     }
-    expect(onboardingCopy.motion.phone).toBe("RoadWise spots pickups from how your phone moves. It never sees what's on your screen, your apps, or your messages.");
+    expect(onboardingCopy.motion.phone).toBe("RoadWise notices phone pickups but never sees your screen, apps, or messages.");
   });
 
-  it('says what motion access is for on each phone, and that speed, braking and phone pickups need none', () => {
+  it('says what motion access is for on each phone', () => {
     expect(onboardingCopy.motion.body.ios).toBe(
-      'Motion & Fitness lets RoadWise tell driving from walking, so your drives start and end at the right time. RoadWise measures speed, braking, and phone pickups either way.'
+      'RoadWise uses Motion & Fitness to tell driving from walking, so your drives start and end on time.'
     );
     expect(onboardingCopy.motion.body.android).toBe(
-      'Physical activity lets RoadWise tell driving from walking, so your drives start and end at the right time. RoadWise measures speed, braking, and phone pickups either way.'
+      'RoadWise uses physical activity to tell driving from walking, so your drives start and end on time.'
     );
     expect(onboardingCopy.motion.denied.android).toBe("Physical activity is off, so drives won't start on their own. Start them from Home, or turn it on in Settings.");
     for (const s of strings(onboardingCopy.motion)) expect(s).not.toMatch(/hard braking|detect/i);
@@ -91,10 +91,10 @@ describe('onboarding copy', () => {
   it('says why each permission is asked, in one line where it is asked', () => {
     expect(onboardingCopy.location.ios.steps).toBe('Your iPhone asks twice.');
     expect(onboardingCopy.location.android.body).toBe(
-      'RoadWise uses your location to notice when you start driving and to record the drive, even when the app is closed. It also checks the local weather.'
+      'RoadWise uses your location to record your drives, even when the app is closed, and to check the weather.'
     );
-    expect(onboardingCopy.notifications.android).toBe('They also show your drive on the lock screen while it records.');
+    expect(onboardingCopy.notifications.android).toBe('They also show your drive on the lock screen.');
     expect(onboardingCopy.location.ios.approximate).toBe('Location is set to approximate, so drives can\'t record. Turn on Precise Location in Settings.');
-    expect(onboardingCopy.notifications.body).toBe('Get a recap after each drive, your Sunday summary and monthly Wrapped, and a heads-up when a friend adds you.');
+    expect(onboardingCopy.notifications.body).toBe('Get drive recaps, weekly and monthly summaries, and friend requests.');
   });
 });

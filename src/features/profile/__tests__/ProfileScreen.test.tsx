@@ -264,7 +264,7 @@ describe('the heat map row opens who can see it', () => {
     // it names the Analytics card by its own title
     expect(profileCopy.heatmap.intro).toContain(analyticsCopy.map.title);
     expect(screen.getByTestId('heatmap-privacy')).toHaveTextContent(profileCopy.heatmap.privacy);
-    expect(screen.getByTestId('heatmap-visibility-hint')).toHaveTextContent('It starts as Only me. Choose Friends and they’ll see it on your profile.');
+    expect(screen.getByTestId('heatmap-visibility-hint')).toHaveTextContent('Choose Friends to show it on your profile.');
     expect(screen.queryByTestId('heatmap-map')).toBeNull();
     expect(screen.queryByTestId('heatmap-empty')).toBeNull();
     await tap('heatmap-zones');
@@ -299,14 +299,14 @@ describe('the heat map row opens who can see it', () => {
 
   it('the privacy note promises only what a zone does: drives recorded after it, and both ends of every drive', () => {
     expect(profileCopy.heatmap.privacy).toBe(
-      'It never shows the first and last quarter mile of a drive, or routes inside a privacy zone on drives recorded after you added the zone.'
+      'It always hides the first and last quarter mile of each drive and routes inside your privacy zones.'
     );
   });
 });
 
 it('the block confirmation points at Blocked users on the Profile tab, where the list is', () => {
   expect(profileCopy.public.blockBody).toBe(
-    "They can't find or add you, and you won't see each other on the Friends tab. To unblock them, go to Profile › Blocked users."
+    "They can't find or add you. To unblock them, go to Profile › Blocked users."
   );
   expect(profileCopy.public.blockBody).toContain(profileCopy.rows.blocked.title);
 });

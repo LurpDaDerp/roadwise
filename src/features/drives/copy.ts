@@ -60,7 +60,7 @@ export const recapCopy = {
   /** The refusals a later tap can get past: the line shows under "Wasn't driving", which stays. */
   refusalsRetry: {
     not_found: 'This drive hasn’t reached the server yet. Try again in a moment.',
-    passenger_too_late: 'Your passenger mark from the notification arrived too late. You can still use “Wasn’t driving”.',
+    passenger_too_late: 'Your passenger mark came too late. Use “Wasn’t driving” instead.',
   } as Readonly<Record<string, string>>,
   /** The speed chart's card (recap only; the share card never shows a speed). */
   speed: {
@@ -89,7 +89,7 @@ export const recapCopy = {
     notSynced: 'not synced',
     words: { recording: 'Recording', too_short: 'Too short', not_scored: 'Not scored', not_driving: 'Not driving' },
     week: (n: number, dist: string) => `${n} ${n === 1 ? 'drive' : 'drives'} · ${dist}`,
-    emptyAuto: { title: 'No drives yet', body: "Your drives show up here after you've driven. RoadWise notices them on its own." },
+    emptyAuto: { title: 'No drives yet', body: 'Just drive. Your drives show up here.' },
     emptyManual: { title: 'No drives yet', body: 'Swipe Start drive on Home before you pull out. Every drive shows up here.' },
   },
 } as const;

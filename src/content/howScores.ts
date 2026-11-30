@@ -16,15 +16,11 @@ import {
   MIN_SCORED_S,
   NOT_DRIVING_PER_MONTH,
   PHONE_PICKUP_MIN_MPH,
-  PHONE_PICKUP_WEIGHT_S,
-  PHONE_PUTDOWN_QUIET_S,
   RANKED_MIN_MILES,
   RATING_WINDOW_DAYS,
-  SPEED_FACTOR,
   speedTolerance,
   type AxisKey,
 } from '@scoring';
-import { SIGHT_CAPS_MPH, SPEED_FACTOR_PCT } from '@/core/road';
 
 /** The driving screen's own words for its "Not driving?" link, quoted wherever the rules name it. */
 const ND = hudCopy.notDriving;
@@ -67,19 +63,9 @@ const IDLE_MIN = Math.round(IDLE_END_S / 60);
 /** How far over a limit (mph) the speeding line sits, to the nearest mph: 3 at 25, 5 at 35, 11 at 65, 12 at 70. */
 const overAt = (limitMph: number): number => Math.round(speedTolerance(limitMph));
 
-/**
- * The sooner warnings in rain, snow, ice and fog: the share of the posted limit "Slow down" warns at
- * for each grip (`SPEED_FACTOR_PCT`) and the span of the visibility caps (`SIGHT_CAPS_MPH`). They
- * never change the score.
- */
-function weatherLine(): string {
-  const f = SPEED_FACTOR_PCT;
-  const caps = SIGHT_CAPS_MPH;
-  return (
-    `In rain, snow, ice, or fog, RoadWise warns you sooner, because the car needs more room to stop. “${hudCopy.alert.speeding}” comes as if the limit were ${f.wet}% of the posted one on a wet road, ${f.water}% in heavy rain, ${f.snow}% on snow, and ${f.ice}% on ice. In fog, it comes at ${Math.max(...caps)} mph down to ${Math.min(...caps)} mph, lower the less you can see. ` +
-    'Hard brake, start, and turn warnings come at a lighter touch on a wet road, and lighter still on snow or ice. These warnings show the weather’s icon and color, and they never change your score. The weather comes from a forecast model for where you are.'
-  );
-}
+/** The sooner warnings in rain, snow, ice and fog. They never change the score. */
+const weatherLine = (): string =>
+  `In rain, snow, ice, or fog, “${hudCopy.alert.speeding}” and other warnings come sooner. They show the weather’s icon and never change your score.`;
 
 /** Each category as a sentence names it. */
 const AXIS_WORD: Record<AxisKey, string> = {
@@ -144,13 +130,13 @@ export const rules = (autoDrives: boolean, n: DriveNumbers): RuleSection[] => [
     icon: 'speedometer-outline',
     lines: [
       'Every drive gets a score from 0 to 100 for braking, starts, turns, speed, and phone use, plus attention when DashPal rides along. A drive with no events scores 100.',
-      'RoadWise measures each one against your chances: hard brakes against the times you slowed down, hard starts against the times you sped up, and sharp turns against the real turns you made. A busy city drive doesn’t score lower just for having more stops.',
-      'Speed counts how much of your driving time with a known limit you spent over it, and how far over you went for that road.',
-      'Every event counts, and a more serious one counts more. That includes a harder brake, start, or turn, a longer or faster stretch over the limit, and a pickup that’s longer or at a higher speed. RoadWise weighs most events against the whole drive, so one hard brake lowers a long drive’s score less than a short one’s. A pickup costs the same however long the drive is.',
+      'Hard brakes, starts, and turns count against how often you slow down, speed up, and turn, so a busy city drive doesn’t score lower just for having more stops.',
+      'Speed counts how long you spend over the limit and how far over you go.',
+      'A more serious event counts more. One event lowers a long drive’s score less than a short one’s.',
       autoDrives
-        ? `A drive under ${MIN_SCORED_MILES} mi with under ${MIN_SCORED_S / 60} min of driving gets no score. If you started it with Start drive, RoadWise doesn’t save it at all.`
+        ? `A drive under ${MIN_SCORED_MILES} mi with under ${MIN_SCORED_S / 60} min of driving doesn’t get a score.`
         : `RoadWise doesn’t save a drive under ${MIN_SCORED_MILES} mi with under ${MIN_SCORED_S / 60} min of driving.`,
-      'The score’s color and icon also weigh the drive’s length, so a short perfect drive gets a modest one and a long smooth drive gets the top one.',
+      'Long, smooth drives earn the top color and icon. Short ones earn a more modest one.',
       weatherLine(),
     ],
   },
@@ -159,8 +145,8 @@ export const rules = (autoDrives: boolean, n: DriveNumbers): RuleSection[] => [
     title: 'Speeding',
     icon: 'speedometer-outline',
     lines: [
-      `Speeding starts a little over the posted limit, and a little further over on faster roads: about ${overAt(25)} mph over at 25 mph, ${overAt(35)} at 35, ${overAt(45)} at 45, ${overAt(55)} at 55, ${overAt(65)} at 65, and ${overAt(70)} at 70.`,
-      `You hear a chime and see “${hudCopy.alert.speeding}” when you cross that line. Every second over it counts, and it counts more the further over you are. The same amount over counts more on a slow street than on a highway.`,
+      `Speeding starts a little over the limit, and a bit further over on faster roads: about ${overAt(25)} mph over at 25 mph and ${overAt(65)} mph over at 65 mph.`,
+      `You hear a chime and see “${hudCopy.alert.speeding}” when you cross that line. The longer and further over you go, the more it counts.`,
       'If RoadWise doesn’t know the limit, nothing counts as speeding.',
     ],
   },
@@ -169,11 +155,9 @@ export const rules = (autoDrives: boolean, n: DriveNumbers): RuleSection[] => [
     title: 'Phone use',
     icon: 'phone-portrait-outline',
     lines: [
-      'RoadWise notices when you pick up your phone while driving, from how your phone moves. It never sees what’s on your screen, your apps, or your messages.',
-      `A pickup counts once the car is going ${PHONE_PICKUP_MIN_MPH} mph or more. If you pick it up at a red light and put it down before you pull away, it doesn’t count.`,
-      `Every second it stays in your hand while you’re moving adds to it. If you put it down and pick it up again within ${PHONE_PUTDOWN_QUIET_S} s, it’s still one pickup.`,
-      `Each pickup weighs ${PHONE_PICKUP_WEIGHT_S} s plus its time in hand, and more the faster you were going (twice as much at ${2 * SPEED_FACTOR.refMph} mph as at ${SPEED_FACTOR.refMph}). On a drive, each pickup costs the same however long the drive is. Your Safety Rating weighs pickups against your time at driving speed, so it stays fair however much you drive.`,
-      `With the drive screen open, you hear a tone and see “${hudCopy.alert.phone_pickup}”. With RoadWise in the background, you don’t hear a sound, but the pickup is still recorded and counts.`,
+      'RoadWise notices when you lift your phone while driving. It never sees your screen, apps, or messages.',
+      `A pickup counts once you’re going ${PHONE_PICKUP_MIN_MPH} mph or more. Longer pickups and pickups at higher speeds count more.`,
+      `With the drive screen open, you hear a tone and see “${hudCopy.alert.phone_pickup}”. In the background, there’s no sound, but pickups still count.`,
     ],
   },
   {
@@ -181,15 +165,10 @@ export const rules = (autoDrives: boolean, n: DriveNumbers): RuleSection[] => [
     title: 'Safety Rating',
     icon: 'shield-checkmark-outline',
     lines: [
-      `Your Safety Rating rolls your last ${RATING_WINDOW_DAYS} days of drives into one score from 0 to 100.`,
-      'Recent weeks count more, so better habits show up quickly and an old rough day fades.',
-      ['It combines your braking, starts, turns, speed, and phone use scores, plus attention with DashPal.', heavierLine(), 'A low score pulls your rating down more than a high score lifts it.']
-        .filter(Boolean)
-        .join(' '),
-      'New drivers start from a typical driver’s score, so one rough drive early on won’t sink you.',
-      'It’s fair to city and highway drivers alike, because RoadWise judges each part against your chances, not your miles.',
+      `Your Safety Rating rolls your last ${RATING_WINDOW_DAYS} days of drives into one score from 0 to 100. Recent drives count more.`,
+      [heavierLine(), 'A low score pulls your rating down more than a high score lifts it.'].filter(Boolean).join(' '),
+      'A category with no slips scores 100. Each slip lowers it, and the more you drive, the less each one counts.',
       `You get a rating once you’ve driven ${RANKED_MIN_MILES} mi in the last ${RATING_WINDOW_DAYS} days.`,
-      'The time of day and how far you drive don’t change it.',
     ],
   },
   autoDrives
@@ -198,9 +177,9 @@ export const rules = (autoDrives: boolean, n: DriveNumbers): RuleSection[] => [
         title: 'How drives start and end',
         icon: 'car-sport-outline',
         lines: [
-          `Once you’re over ${n.autoMinMph} mph, RoadWise starts recording after about ${n.autoMaxHoldS} s, ${n.autoStepS} s sooner for every ${n.autoStepMph} mph faster, and right away from ${n.autoInstantMph} mph. Short stops in traffic don’t reset it, and the drive counts from the moment you set off.`,
+          `Once you’re going over ${n.autoMinMph} mph, RoadWise starts recording within about ${n.autoMaxHoldS} s. The drive counts from the moment you set off.`,
           `The drive ends when you park and walk away, or after ${IDLE_MIN} min parked.`,
-          `Riding along? Open RoadWise and select “${ND}” on the drive screen. It appears once the car reaches driving speed and stays for your first ${n.notDrivingMin} minutes on that screen.`,
+          `Riding along? Select “${ND}” on the drive screen. It’s there for your first ${n.notDrivingMin} minutes on that screen.`,
           `Want to get set before you leave? Swipe Start drive on Home. RoadWise waits up to ${n.waitMin} min for you to get moving.`,
         ],
       }
@@ -211,7 +190,7 @@ export const rules = (autoDrives: boolean, n: DriveNumbers): RuleSection[] => [
         lines: [
           `Swipe Start drive on Home before you pull out. RoadWise waits up to ${n.waitMin} min for you to get moving.`,
           `It records until you swipe End drive, park and walk away, or stay parked for ${IDLE_MIN} min.`,
-          `Riding along? Select “${ND}” on the drive screen. It appears once the car reaches driving speed and stays for your first ${n.notDrivingMin} minutes on that screen.`,
+          `Riding along? Select “${ND}” on the drive screen. It’s there for your first ${n.notDrivingMin} minutes on that screen.`,
         ],
       },
   {
@@ -219,10 +198,10 @@ export const rules = (autoDrives: boolean, n: DriveNumbers): RuleSection[] => [
     title: 'DashPal dashcam',
     icon: 'videocam-outline',
     lines: [
-      'With a DashPal, eyes off the road and drowsiness count toward Attention, but only for the time it watched.',
-      `They count only at ${DASHCAM_MIN_MPH} mph or more with good GPS. Each one counts more the faster you were going and the longer it lasted.`,
-      'DashPal may sound an alarm at lower speeds, even when you’re stopped. Those alarms don’t count.',
-      'Without a DashPal, your rating leaves out Attention and comes from the other categories.',
+      'With a DashPal, eyes off the road and drowsiness count toward Attention.',
+      `They count at ${DASHCAM_MIN_MPH} mph or more. Longer ones, and ones at higher speeds, count more.`,
+      'Alarms at lower speeds or while you’re stopped don’t count.',
+      'Without a DashPal, your rating leaves out Attention.',
     ],
   },
   {
@@ -250,9 +229,9 @@ export const rules = (autoDrives: boolean, n: DriveNumbers): RuleSection[] => [
     lines: [
       'Every event on a drive has a Report link.',
       `“Braked for a hazard”, “wrong speed limit”, and “phone was mounted” are accepted right away, up to ${DISPUTE_AUTO_PER_WEEK} times a week.`,
-      `“DashPal got it wrong” is accepted right away too, up to ${CAMERA_DISPUTE_AUTO_PER_WEEK} times a week, on top of those.`,
-      `If someone else drove, “Wasn’t driving” takes the whole drive off. It works ${NOT_DRIVING_PER_MONTH} times a month, within a day of the drive, as long as “${ND}” hadn’t run out on that drive.`,
-      'Recorded drives can’t be deleted, so nobody can hide a rough drive.',
+      `“DashPal got it wrong” is accepted right away too, up to ${CAMERA_DISPUTE_AUTO_PER_WEEK} times a week.`,
+      `If someone else drove, “Wasn’t driving” removes the whole drive. You can use it ${NOT_DRIVING_PER_MONTH} times a month, within a day of the drive.`,
+      'Recorded drives can’t be deleted.',
     ],
   },
 ];

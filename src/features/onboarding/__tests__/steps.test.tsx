@@ -156,10 +156,10 @@ describe('username', () => {
     await type('swift_fox');
     await waitFor(() => expect(screen.getByTestId('username-claim')).toBeEnabled());
     await tap('username-claim');
-    expect(await screen.findByTestId('username-claim-error')).toHaveTextContent("That's a lot of tries. Wait a minute, then try again.");
+    expect(await screen.findByTestId('username-claim-error')).toHaveTextContent('Too many tries. Wait a minute and try again.');
     expect(onNext).not.toHaveBeenCalled();
     // Read out as it appears, away from the field VoiceOver is on.
-    expect(spoken()).toContain("That's a lot of tries. Wait a minute, then try again.");
+    expect(spoken()).toContain('Too many tries. Wait a minute and try again.');
   });
 
   it('iPhone: each answer of the check is read out once as it shows, a taken name too', async () => {
@@ -188,8 +188,8 @@ describe('username', () => {
       expect(screen.getByTestId('username-status').parent?.props.accessibilityLiveRegion).toBe('polite');
       expect(spokenAndroid()).toEqual([]);
       await tap('username-claim');
-      expect(await screen.findByTestId('username-claim-error')).toHaveTextContent("That's a lot of tries. Wait a minute, then try again.");
-      expect(spokenAndroid()).toEqual(["That's a lot of tries. Wait a minute, then try again."]);
+      expect(await screen.findByTestId('username-claim-error')).toHaveTextContent('Too many tries. Wait a minute and try again.');
+      expect(spokenAndroid()).toEqual(['Too many tries. Wait a minute and try again.']);
       expect(spoken()).toEqual([]);
     } finally {
       os.restore();

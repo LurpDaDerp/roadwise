@@ -33,9 +33,9 @@ export const settingsCopy = {
     /** The switch for drives that start on their own (where the phone runs them), and what they need first while it is on. */
     autoDrives: {
       title: 'Automatic drives',
-      on: 'On. RoadWise notices your drives.',
+      on: 'On. Your drives record automatically.',
       /** Switched off: a drive records only from the Start drive swipe. */
-      disabled: 'Off. Swipe Start drive on Home before you pull out.',
+      disabled: 'Off. Start your drives from Home.',
       /** Switched on, but the phone still has to allow something. */
       needs: (what: string) => `On, but it needs ${what}.`,
       /** The row under the switch while something is missing: where to allow it. */
@@ -85,7 +85,7 @@ export const settingsCopy = {
     },
     heatmap: 'Heat map',
     privacyFooter:
-      "Only your friends can see what you share here. The heat map shows the roads you drive most. RoadWise can tell when you pick up your phone on a drive, but it never sees what's on your screen, your apps, or your messages.",
+      "Only your friends can see what you share here. RoadWise never sees your screen, apps, or messages.",
     you: 'You',
     units: 'Units',
     appearance: {
@@ -115,16 +115,16 @@ export const settingsCopy = {
     title: 'Alerts',
     voice: {
       title: 'Voice alerts',
-      on: 'Alerts say a short phrase, like “Hard brake”, after the tone.',
-      off: 'Alerts play a tone with no voice.',
+      on: 'Alerts say what happened, like “Hard brake”.',
+      off: 'Alerts play a tone only.',
     },
     tonesStay: 'Warning tones play either way.',
     test: {
       label: 'Play a test alert',
-      hint: "Plays the warning tone, then the voice if it's on",
+      hint: 'Plays a sample alert',
       playing: 'Playing',
       busy: 'Test the sound when you’re not on a drive.',
-      failed: "The test alert didn't play. Make sure your phone isn't muted and try again.",
+      failed: "Couldn't play the alert. Check that your phone isn't muted.",
     },
     saveError: "Couldn't save that setting. Try again.",
   },
@@ -136,9 +136,9 @@ export const settingsCopy = {
      * uploaded. The driver's own maps and share cards draw the whole route the phone recorded.
      */
     intro:
-      'RoadWise cuts routes inside a zone from the copy of each drive it uploads, so friends and the heat map never get them. A zone applies to drives recorded after you add it.',
+      'Friends and your heat map won’t see routes inside a zone. Zones apply to new drives.',
     local: 'Zones stay on this phone. They’re never uploaded.',
-    trim: 'RoadWise also cuts the first and last quarter mile of every drive from the upload. Your own maps and share cards show the whole route.',
+    trim: 'The first and last quarter mile of every drive are always hidden. You still see the whole route.',
     add: 'Add a zone',
     max: 'You can set up to 6 zones.',
     /** The saved places, each with a switch that hides it. */
@@ -146,7 +146,7 @@ export const settingsCopy = {
       title: 'Your places',
       hidden: (radiusM: number) => `Hidden · ${radiusM} m radius`,
       shown: 'Not hidden',
-      footer: 'Turn on a place to hide it in a zone centered on its address. Select a hidden place to change the zone’s size.',
+      footer: 'Turn on a place to hide routes near it. Select it to change the zone’s size.',
       add: { title: 'Add your places', subtitle: 'Home, work, school, and more' },
       others: 'Other zones',
       full: 'You already have 6 zones. Delete one to hide this place.',
@@ -179,10 +179,10 @@ export const settingsCopy = {
     remove: 'Delete zone',
     removeTitle: (name: string) => `Delete “${name}”?`,
     /** Delete zone and Stop hiding {name}: drives already uploaded keep their cut routes. */
-    removeBody: 'Drives recorded after this will upload routes near this place, so friends and the heat map can get them. Drives already uploaded stay as they are.',
+    removeBody: 'New drives near this place will show to friends and on your heat map. Past drives stay hidden.',
     cancel: 'Cancel',
-    locationDenied: 'Location is off for RoadWise, so it can’t find you. Turn it on in Settings, or select a spot on the map.',
-    locationNotAsked: 'Location isn’t allowed yet, so RoadWise can’t find you. Try again, or select a spot on the map.',
+    locationDenied: 'Location is off. Turn it on in Settings, or select a spot on the map.',
+    locationNotAsked: 'Location isn’t allowed yet. Try again, or select a spot on the map.',
     locationFailed: "Couldn't get your location. Try again.",
     problems: {
       name_empty: 'Enter a name.',
@@ -222,7 +222,7 @@ export const settingsCopy = {
       'Your profile, username, and drives',
       'Your Safety Rating, weekly goals, and achievements',
       'Your friends and blocked list',
-      'Your notification settings and the devices saved on RoadWise servers',
+      'Your notification settings and saved devices',
     ],
     exportFirst: 'Want a copy first? Export your data before you delete.',
     exportAction: 'Export your data first',
@@ -241,7 +241,7 @@ export const settingsCopy = {
 
   blocked: {
     title: 'Blocked users',
-    intro: 'People you block can’t find you or add you, and you won’t see each other on boards.',
+    intro: 'People you block can’t find or add you.',
     empty: 'Nobody blocked',
     emptyBody: 'To block someone, go to their profile.',
     unblock: 'Unblock',

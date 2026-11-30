@@ -127,7 +127,7 @@ describe('Settings', () => {
       const sw = await screen.findByTestId('settings-auto-drives');
       expect(sw).toBe(autoSwitch());
       expect(sw.props.value).toBe(true);
-      expect(sw).toHaveProp('accessibilityLabel', 'Automatic drives, On. RoadWise notices your drives.');
+      expect(sw).toHaveProp('accessibilityLabel', 'Automatic drives, On. Your drives record automatically.');
       expect(screen.queryByTestId('settings-auto-drives-fix')).toBeNull();
       // nothing to fix: no trip to Permissions from here
       expect(mockRouter.push).not.toHaveBeenCalled();
@@ -141,11 +141,11 @@ describe('Settings', () => {
       await act(async () => fireEvent(autoSwitch(), 'valueChange', false));
       expect(mockSetAutoEnabled).toHaveBeenLastCalledWith(false);
       await waitFor(() => expect(autoSwitch().props.value).toBe(false));
-      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, Off. Swipe Start drive on Home before you pull out.');
+      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, Off. Start your drives from Home.');
       await act(async () => fireEvent(autoSwitch(), 'valueChange', true));
       expect(mockSetAutoEnabled).toHaveBeenLastCalledWith(true);
       await waitFor(() => expect(autoSwitch().props.value).toBe(true));
-      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, On. RoadWise notices your drives.');
+      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, On. Your drives record automatically.');
     });
 
     it('switched off reads as off whatever is missing, with nothing to fix', async () => {
@@ -153,7 +153,7 @@ describe('Settings', () => {
       const w = await appWorld();
       await w.render(<SettingsScreen />);
       await waitFor(() => expect(autoSwitch().props.value).toBe(false));
-      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, Off. Swipe Start drive on Home before you pull out.');
+      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, Off. Start your drives from Home.');
       expect(screen.queryByTestId('settings-auto-drives-fix')).toBeNull();
     });
 
@@ -198,8 +198,8 @@ describe('Settings', () => {
       expect(autoDrivesLine({ state: 'off', missing: ['locationAlways', 'motion'] })).toBe('On, but it needs Location set to Always.');
       expect(autoDrivesLine({ state: 'off', missing: ['precise'] })).toBe('On, but it needs Precise Location.');
       expect(autoDrivesLine({ state: 'off', missing: ['backgroundRefresh'] })).toBe('On, but it needs Background App Refresh.');
-      expect(autoDrivesLine({ state: 'disabled' })).toBe('Off. Swipe Start drive on Home before you pull out.');
-      expect(autoDrivesLine({ state: 'on' })).toBe('On. RoadWise notices your drives.');
+      expect(autoDrivesLine({ state: 'disabled' })).toBe('Off. Start your drives from Home.');
+      expect(autoDrivesLine({ state: 'on' })).toBe('On. Your drives record automatically.');
       expect(autoDrivesLine({ state: 'unknown' })).toBeNull();
       expect(autoDrivesLine({ state: 'unsupported' })).toBeNull();
     });
@@ -263,10 +263,10 @@ describe('Settings', () => {
       const w = await appWorld();
       await w.render(<SettingsScreen />);
       await screen.findByTestId('settings-auto-drives');
-      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, On. RoadWise notices your drives.');
+      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, On. Your drives record automatically.');
       await act(async () => fireEvent(autoSwitch(), 'valueChange', false));
       await waitFor(() => expect(isOn()).toBe(false));
-      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, Off. Swipe Start drive on Home before you pull out.');
+      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, Off. Start your drives from Home.');
     });
 
     it("the line names Android's settings, in the same order", () => {

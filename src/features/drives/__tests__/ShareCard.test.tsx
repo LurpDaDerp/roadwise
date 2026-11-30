@@ -188,10 +188,9 @@ describe('a short phone (667 pt) with Show map offered', () => {
   test('Share image is pinned under the scrolling column, so it never scrolls off the sheet', async () => {
     await draw(sheet());
     expect(scrolls(screen.getByTestId('share-image'))).toBe(false);
-    // The card, Show map and the footnote scroll above it.
+    // The card and Show map scroll above it.
     expect(scrolls(screen.getByTestId('share-card'))).toBe(true);
     expect(scrolls(screen.getByTestId('share-map-toggle'))).toBe(true);
-    expect(scrolls(screen.getByText('Speeds are never shown.'))).toBe(true);
   });
 
   test('a failed share says so right above the pinned button, on screen without a scroll', async () => {
@@ -370,12 +369,11 @@ test('a lead-in is framed with the route inside the box and ends where the route
   expect(shareFrame([ROUTE], 320, 400, MAP_BOX, null)).toEqual(shareFrame([ROUTE], 320, 400, MAP_BOX));
 });
 
-test('the card draws the dashed lead-in on the sketch and on the map; the note under it speaks only of speeds', async () => {
+test('the card draws the dashed lead-in on the sketch and on the map, with no note under it', async () => {
   const lead = [{ lat: ROUTE[0]!.lat - 0.02, lng: ROUTE[0]!.lng }, ROUTE[0]!] as const;
   await draw(sheet(true, { ...data, lead }));
   expect(screen.getByTestId('route-sketch-lead', H)).toBeOnTheScreen();
-  expect(screen.getByText('Speeds are never shown.')).toBeOnTheScreen();
-  expect(screen.queryByText(/trimmed/)).toBeNull();
+  expect(screen.queryByText(/Speeds are never shown|trimmed/)).toBeNull();
   await fireEvent(screen.getByTestId('share-map-toggle'), 'valueChange', true);
   await mapLoads();
   expect(screen.getByTestId('share-map-lead', H)).toBeOnTheScreen();

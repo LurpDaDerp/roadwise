@@ -1,13 +1,8 @@
-import { PHONE_PICKUP_MIN_MPH, PHONE_PUTDOWN_QUIET_S } from '@scoring';
-
-import { distanceIn, type Units } from '@/lib/units';
+import type { Units } from '@/lib/units';
 
 import type { PickupMoment, PickupSpeed, RoadKind, WeatherView } from './insights';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** "10 mph" or "16 km/h": a speed in the driver's units, whole. */
-const speed = (mph: number, units: Units) => (units === 'km' ? `${Math.round(distanceIn(mph, 'km'))} km/h` : `${mph} mph`);
 
 /** "45 min" under an hour, "3.2 h" from there: driving time in a sentence. */
 function hours(seconds: number): string {
@@ -92,7 +87,7 @@ export const analyticsCopy = {
       label: 'How it works',
       hint: 'Explains the Safety Rating',
       title: 'How it works',
-      body: "Your Safety Rating combines your category scores. Speed, Phone use, and Attention count three times as much as Acceleration and Turning, and Braking counts twice as much. A low score pulls your rating down more than a high score lifts it. Each score covers your last 90 days, with recent weeks counting a bit more. It compares your slips to your chances to slip: hard brakes per slowdown, hard starts per speed-up, sharp turns per turn, how much of your driving is over the limit, how often you pick up your phone at driving speed and how long you hold it while you're moving, and with a DashPal, how often your eyes leave the road or you get drowsy in the time it watched. You start at a typical driver's score, and each drive moves you from there.",
+      body: "Your Safety Rating combines your category scores from the last 90 days. Speed, Phone use, and Attention count the most, then Braking, then Acceleration and Turning. A low score pulls your rating down more than a high score lifts it. A category with no slips scores 100. Each slip lowers it, and the more you drive, the less each one counts.",
     },
   },
   category: {
@@ -112,18 +107,15 @@ export const analyticsCopy = {
     },
     /** Attention with a DashPal but no watched drives in the range. */
     noDashpal: 'No DashPal drives yet',
-    noDashpalBody: (range: string) => `DashPal didn't watch any drives in the ${range.toLowerCase()}. Your Attention numbers show up here once it does.`,
-    /** Phone use: how a pickup is judged, under its numbers. */
-    phoneHow: (units: Units) => [
-      `A pickup counts once the car is going ${speed(PHONE_PICKUP_MIN_MPH, units)} or more. After that, every second your phone is in your hand while you're moving counts too.`,
-      `If you put it down and pick it up again within ${PHONE_PUTDOWN_QUIET_S} s, it's still one pickup.`,
-    ],
+    noDashpalBody: (range: string) => `No DashPal drives in the ${range.toLowerCase()}.`,
+    /** Phone use: what a pickup is, under its numbers. */
+    phoneHow: 'A pickup is any time you lift your phone while driving. Longer pickups and pickups at higher speeds count more.',
     /** Phone use before any drive was watched for it. */
     noPhone: 'No phone data yet',
     noPhoneBody: 'Your Phone use numbers show up here after your next drive.',
     /** In place of the numbers when the range has no drives. */
     empty: 'No data yet',
-    emptyBody: (range: string) => `No drives in the ${range.toLowerCase()}. Your numbers show up here after a drive.`,
+    emptyBody: (range: string) => `No drives in the ${range.toLowerCase()}.`,
     /** The line under a category's numbers. */
     rate: {
       braking: (n: number, slowdowns: number) => eventsRate(n, slowdowns, ['hard brake', 'hard brakes'], ['slowdown', 'slowdowns'], 'A hard brake on your only slowdown'),

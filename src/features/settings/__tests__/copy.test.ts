@@ -34,18 +34,18 @@ describe('Appearance', () => {
 describe('the rest of the settings words', () => {
   it('Privacy says who sees what, and that phone pickups are felt, never seen', () => {
     expect(settingsCopy.root.privacyFooter).toBe(
-      "Only your friends can see what you share here. The heat map shows the roads you drive most. RoadWise can tell when you pick up your phone on a drive, but it never sees what's on your screen, your apps, or your messages."
+      "Only your friends can see what you share here. RoadWise never sees your screen, apps, or messages."
     );
   });
 
   it('Privacy zones say what a zone cuts: the uploaded copy of drives recorded after it, never your own maps or share cards', () => {
     const z = settingsCopy.zones;
     expect(z.intro).toBe(
-      'RoadWise cuts routes inside a zone from the copy of each drive it uploads, so friends and the heat map never get them. A zone applies to drives recorded after you add it.'
+      'Friends and your heat map won’t see routes inside a zone. Zones apply to new drives.'
     );
-    expect(z.trim).toBe('RoadWise also cuts the first and last quarter mile of every drive from the upload. Your own maps and share cards show the whole route.');
+    expect(z.trim).toBe('The first and last quarter mile of every drive are always hidden. You still see the whole route.');
     expect(z.removeBody).toBe(
-      'Drives recorded after this will upload routes near this place, so friends and the heat map can get them. Drives already uploaded stay as they are.'
+      'New drives near this place will show to friends and on your heat map. Past drives stay hidden.'
     );
     // Your maps and share cards draw the whole route, so nothing may say a zone hides it there.
     for (const line of [z.intro, z.trim, z.removeBody]) expect(line).not.toMatch(/hidden on your maps|share cards and heat map|show on your maps again/i);
@@ -53,8 +53,8 @@ describe('the rest of the settings words', () => {
 
   it('Automatic drives: on, switched off, and on with what it still needs', () => {
     const a = settingsCopy.root.autoDrives;
-    expect(a.on).toBe('On. RoadWise notices your drives.');
-    expect(a.disabled).toBe('Off. Swipe Start drive on Home before you pull out.');
+    expect(a.on).toBe('On. Your drives record automatically.');
+    expect(a.disabled).toBe('Off. Start your drives from Home.');
     expect(a.needs(a.what.locationAlways)).toBe('On, but it needs Location set to Always.');
     expect(a.fix).toBe('Fix it in Permissions');
     expect(Object.values(a.what)).toEqual(['Location set to Always', 'Precise Location', 'Motion & Fitness', 'Background App Refresh']);

@@ -196,11 +196,9 @@ export function CategorySheet({ axis, visible, onClose, score, last90, sums, ran
       )}
       {phone ? (
         <View style={{ gap: t.space.xs }} testID="category-phone-how">
-          {c.phoneHow(units).map((line) => (
-            <Text key={line} variant="footnote" tone="muted">
-              {line}
-            </Text>
-          ))}
+          <Text variant="footnote" tone="muted">
+            {c.phoneHow}
+          </Text>
         </View>
       ) : null}
     </Sheet>

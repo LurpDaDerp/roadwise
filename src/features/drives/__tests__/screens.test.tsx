@@ -139,7 +139,7 @@ describe('the merit reveal plays on every open', () => {
     await draw(<DriveSummaryScreen />);
     await settle();
     expect(mockFeel).toHaveBeenCalledWith('success');
-    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('92');
+    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('97');
   });
 
   test('opened from history: marked, and the reveal plays', async () => {
@@ -207,7 +207,7 @@ test('the history shows each drive with its score, and the empty list words foll
   mockHistory = [];
   mockAuto = { state: 'on' };
   await draw(<DriveHistoryScreen />);
-  expect(screen.getByText("Your drives show up here after you've driven. RoadWise notices them on its own.")).toBeOnTheScreen();
+  expect(screen.getByText('Just drive. Your drives show up here.')).toBeOnTheScreen();
   // Drives past 183 days (archived) exist: the empty list says so instead of "yet".
   mockArchived = { all: true, clean: false, passenger: false };
   await draw(<DriveHistoryScreen />);

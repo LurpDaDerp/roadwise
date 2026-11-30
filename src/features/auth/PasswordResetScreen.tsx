@@ -20,12 +20,12 @@ import {
 
 export const resetCopy = {
   title: 'Reset your password',
-  body: "Enter your account's email. RoadWise sends it an 8-digit code, and then you choose a new password.",
+  body: 'Enter your email to get a code and set a new password.',
   send: 'Send code',
   back: 'Back to sign in',
   codeTitle: 'Check your email',
   sentTo: (email: string) =>
-    `If ${email} has a RoadWise password, RoadWise sent an 8-digit code to it. If you sign in with Apple or Google, the email says so instead.`,
+    `If ${email} uses a password to sign in, you’ll get an 8-digit code there.`,
   codeLabel: '8-digit code',
   newPassword: 'New password',
   confirmPassword: 'Confirm new password',

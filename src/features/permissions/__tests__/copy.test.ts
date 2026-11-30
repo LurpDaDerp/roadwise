@@ -78,13 +78,13 @@ test('the motion lines say what motion access does on each phone', () => {
 });
 
 test('the automatic-drive rows and notifications say what they do', () => {
-  expect(rowDetail('locationAlways', { kind: 'granted' }, IOS)).toBe('RoadWise can notice your drives and record them with the app closed.');
+  expect(rowDetail('locationAlways', { kind: 'granted' }, IOS)).toBe('Drives record automatically, even with the app closed.');
   expect(rowDetail('locationAlways', m('denied'), IOS)).toBe('Drives won\'t start on their own. Start them from Home instead.');
   expect(rowDetail('locationAlways', { kind: 'idle' }, IOS)).toBe('Allow Location first.');
-  expect(rowDetail('backgroundRefresh', { kind: 'granted' }, IOS)).toBe('iOS can wake RoadWise when a drive starts.');
-  expect(rowDetail('backgroundRefresh', m('denied'), IOS)).toBe('iOS can\'t wake RoadWise, so drives won\'t start on their own.');
-  expect(rowDetail('notifications', { kind: 'granted' }, ANDROID)).toBe('Drive recaps, weekly and monthly recaps, and friend requests can reach you.');
-  expect(rowDetail('notifications', m('denied'), IOS)).toBe('You won\'t get drive recaps, weekly and monthly recaps, or friend requests.');
+  expect(rowDetail('backgroundRefresh', { kind: 'granted' }, IOS)).toBe('RoadWise can catch every drive.');
+  expect(rowDetail('backgroundRefresh', m('denied'), IOS)).toBe('Drives won\'t start on their own.');
+  expect(rowDetail('notifications', { kind: 'granted' }, ANDROID)).toBe('You get recaps and friend requests.');
+  expect(rowDetail('notifications', m('denied'), IOS)).toBe('You won\'t get recaps or friend requests.');
   expect(requestLabel('locationAlways', m('notYet', true))).toBe('Allow Always');
   expect(requestLabel('locationAlways', m('notYet', true), IOS)).toBe('Allow Always');
   expect(requestLabel('backgroundRefresh', m('denied'))).toBe('Open Settings');
@@ -95,10 +95,10 @@ test('Android words the automatic-drive rows in its own names', () => {
   expect(rowTitle('backgroundRefresh', ANDROID)).toBe('App battery usage');
   expect(rowTitle('unusedApps', ANDROID)).toBe('Pause app activity if unused');
   expect(rowTitle('unusedApps', ANDROID_11)).toBe("Remove permissions if app isn't used");
-  expect(rowDetail('locationAlways', { kind: 'granted' }, ANDROID)).toBe('RoadWise can notice your drives and record them with the app closed.');
+  expect(rowDetail('locationAlways', { kind: 'granted' }, ANDROID)).toBe('Drives record automatically, even with the app closed.');
   expect(rowDetail('locationAlways', m('notYet', true), ANDROID)).toBe("Drives won't start on their own. Start them from Home instead.");
   expect(rowDetail('locationAlways', { kind: 'idle' }, ANDROID)).toBe('Allow Location first.');
-  expect(rowDetail('backgroundRefresh', { kind: 'granted' }, ANDROID)).toBe('Android can wake RoadWise when a drive starts.');
+  expect(rowDetail('backgroundRefresh', { kind: 'granted' }, ANDROID)).toBe('RoadWise can catch every drive.');
   expect(rowDetail('backgroundRefresh', m('denied'), ANDROID)).toBe("Battery use is set to Restricted, so drives won't start on their own.");
   expect(rowDetail('unusedApps', { kind: 'granted' }, ANDROID)).toBe("RoadWise keeps working even if you don't open it for months.");
   expect(rowDetail('unusedApps', m('denied'), ANDROID)).toBe("If RoadWise goes unopened for a few months, Android may pause it and drives won't start.");
@@ -124,10 +124,10 @@ test("Google Play's background-location disclosure names the data, the backgroun
 });
 
 test('the note under the list follows the phone, and no line mentions a reminder or points', () => {
-  expect(permissionsCopy.about.ios).toBe('With Location set to Always, RoadWise notices drives and records them even when it\'s closed. Your location is never sold.');
-  expect(permissionsCopy.about.android).toBe("With Location set to Allow all the time, RoadWise notices drives and records them even when it's closed. Your location is never sold.");
-  // Phone pickups need no permission: a note of their own says they are felt, never seen.
-  expect(permissionsCopy.phone).toBe("On a drive, RoadWise can tell from how your phone moves when you pick it up. It never sees what's on your screen, your apps, or your messages.");
+  expect(permissionsCopy.about.ios).toBe("Set Location to Always so RoadWise can record drives when it's closed. Your location is never sold.");
+  expect(permissionsCopy.about.android).toBe("Allow location all the time so RoadWise can record drives when it's closed. Your location is never sold.");
+  // Phone pickups need no permission: a note of their own says so, and that the screen is never seen.
+  expect(permissionsCopy.phone).toBe("Phone pickups don't need a permission. RoadWise never sees your screen, apps, or messages.");
   for (const c of CTXS) {
     for (const id of PERMISSION_IDS) {
       for (const s of ALL_STATES) {
@@ -141,8 +141,8 @@ test('the note under the list follows the phone, and no line mentions a reminder
 test('Settings details by state and platform', () => {
   expect(rowDetail('location', m('servicesOff'), IOS)).toBe('Location Services are off. Turn them on in Settings › Privacy & Security › Location Services.');
   expect(rowDetail('location', m('servicesOff', true, 'locationServices'), ANDROID)).toBe("Location Services are off, so drives can't record.");
-  expect(rowDetail('precise', m('denied'), IOS)).toBe('Approximate location is too rough to record a drive.');
-  expect(rowDetail('precise', { kind: 'unknown' }, IOS)).toBe("RoadWise couldn't check this on this phone.");
+  expect(rowDetail('precise', m('denied'), IOS)).toBe("Drives can't record with approximate location.");
+  expect(rowDetail('precise', { kind: 'unknown' }, IOS)).toBe("Couldn't check this setting.");
   expect(rowDetail('bluetooth', { kind: 'idle' }, IOS)).toBe('Used only with a paired car or DashPal.');
   expect(rowDetail('bluetooth', { kind: 'idle' }, IOS_CAR)).toBe('RoadWise asks for it in Settings › Your car.');
   expect(rowDetail('bluetooth', { kind: 'granted' }, IOS_CAR)).toBe("RoadWise can tell when you're riding as a passenger.");
@@ -155,7 +155,7 @@ test('Settings details by state and platform', () => {
   expect(rowDetail('bluetooth', { kind: 'granted' }, { ...ANDROID, car: true })).toBe("RoadWise can tell when you're riding as a passenger.");
   expect(rowDetail('bluetooth', m('denied'), { ...ANDROID, car: true })).toBe("Without it, RoadWise can't tell when you're riding as a passenger.");
   expect(rowDetail('bluetooth', { kind: 'idle' }, ANDROID_11)).toBe('Uses Location on this phone.');
-  expect(rowDetail('bluetooth', m('denied'), ANDROID)).toBe("Your DashPal can't connect, so it plays its alerts itself.");
+  expect(rowDetail('bluetooth', m('denied'), ANDROID)).toBe("Your DashPal can't connect.");
   expect(rowDetail('camera', { kind: 'idle' }, IOS)).toBe('RoadWise asks when you scan a QR code.');
   expect(rowDetail('camera', m('denied'), ANDROID)).toBe("RoadWise can't scan QR codes. Add friends by username.");
   expect(rowDetail('camera', { kind: 'granted' }, IOS)).toBe('You can scan friend QR codes.');

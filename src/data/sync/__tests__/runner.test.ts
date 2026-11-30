@@ -302,7 +302,7 @@ test('a report on an event the server does not hold (404 not_found) reads as ref
   await r.start();
   await db.execute('UPDATE sync_queue SET next_attempt_at = 0');
   expect(await r.drainOnce()).toMatchObject({ failed: 1 });
-  expect(await createEventsRepo(db).get(uuid(1))).toMatchObject({ dispute_status: 'rejected', dispute_message: 'This event is no longer on the server.' });
+  expect(await createEventsRepo(db).get(uuid(1))).toMatchObject({ dispute_status: 'rejected', dispute_message: "This event isn't available anymore." });
   expect(await createQueueRepo(db).reopenRetryable(T0 + 9_000_000_000)).toBe(0);
   expect(await r.owed()).toBe(0);
   await r.stop();

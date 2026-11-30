@@ -38,11 +38,11 @@ export const permissionsCopy = {
   },
   /** The note under the list. */
   about: {
-    ios: "With Location set to Always, RoadWise notices drives and records them even when it's closed. Your location is never sold.",
-    android: "With Location set to Allow all the time, RoadWise notices drives and records them even when it's closed. Your location is never sold.",
+    ios: "Set Location to Always so RoadWise can record drives when it's closed. Your location is never sold.",
+    android: "Allow location all the time so RoadWise can record drives when it's closed. Your location is never sold.",
   },
   /** The second note: how phone pickups are noticed, which needs no permission. */
-  phone: "On a drive, RoadWise can tell from how your phone moves when you pick it up. It never sees what's on your screen, your apps, or your messages.",
+  phone: "Phone pickups don't need a permission. RoadWise never sees your screen, apps, or messages.",
   status: { on: 'On', notYet: 'Needs a look', off: 'Off', idle: 'Not in use', unknown: "Can't check" },
   openSettings: 'Open Settings',
   hiddenFromHome: 'Hidden from Home',
@@ -166,7 +166,7 @@ export function homeLine(id: PermissionId, state: MissingState, c: CopyCtx): str
   }
 }
 
-const CANT_CHECK = "RoadWise couldn't check this on this phone.";
+const CANT_CHECK = "Couldn't check this setting.";
 
 /** One line under a Settings row's title: what this state means (≤ 100 characters). */
 export function rowDetail(id: PermissionId, state: PermState, c: CopyCtx): string {
@@ -178,12 +178,12 @@ export function rowDetail(id: PermissionId, state: PermState, c: CopyCtx): strin
       if (state.kind === 'missing' && state.reason === 'servicesOff') {
         return ios ? 'Location Services are off. Turn them on in Settings › Privacy & Security › Location Services.' : "Location Services are off, so drives can't record.";
       }
-      return on ? 'RoadWise can measure speed and miles on your drives.' : "Without it, RoadWise can't record drives.";
+      return on ? 'RoadWise can record your drives.' : "Without it, RoadWise can't record drives.";
     case 'precise':
-      return on ? 'RoadWise measures speed and distance accurately.' : 'Approximate location is too rough to record a drive.';
+      return on ? 'RoadWise measures speed and distance accurately.' : "Drives can't record with approximate location.";
     case 'locationAlways':
       if (state.kind === 'idle') return 'Allow Location first.';
-      return on ? 'RoadWise can notice your drives and record them with the app closed.' : "Drives won't start on their own. Start them from Home instead.";
+      return on ? 'Drives record automatically, even with the app closed.' : "Drives won't start on their own. Start them from Home instead.";
     case 'motion': {
       if (on) return 'RoadWise can tell driving from walking, so drives start and end on time.';
       return ios && state.kind === 'missing' && state.reason === 'denied'
@@ -191,8 +191,8 @@ export function rowDetail(id: PermissionId, state: PermState, c: CopyCtx): strin
         : "Without it, drives won't start on their own.";
     }
     case 'backgroundRefresh':
-      if (ios) return on ? 'iOS can wake RoadWise when a drive starts.' : "iOS can't wake RoadWise, so drives won't start on their own.";
-      return on ? 'Android can wake RoadWise when a drive starts.' : "Battery use is set to Restricted, so drives won't start on their own.";
+      if (ios) return on ? 'RoadWise can catch every drive.' : "Drives won't start on their own.";
+      return on ? 'RoadWise can catch every drive.' : "Battery use is set to Restricted, so drives won't start on their own.";
     case 'batterySaver':
       return on ? 'Battery Saver leaves location alone.' : 'Battery Saver is limiting location, so drives may be missed or cut short.';
     case 'unusedApps':
@@ -202,7 +202,7 @@ export function rowDetail(id: PermissionId, state: PermState, c: CopyCtx): strin
         ? "If RoadWise goes unopened for a few months, Android may pause it and drives won't start."
         : "If RoadWise goes unopened for months, Android may remove its permissions and drives won't start.";
     case 'notifications':
-      return on ? 'Drive recaps, weekly and monthly recaps, and friend requests can reach you.' : "You won't get drive recaps, weekly and monthly recaps, or friend requests.";
+      return on ? 'You get recaps and friend requests.' : "You won't get recaps or friend requests.";
     case 'bluetooth':
       if (state.kind === 'idle') {
         // Android 11 and lower: DashPal's scans use Location; the car link needs nothing.
@@ -212,7 +212,7 @@ export function rowDetail(id: PermissionId, state: PermState, c: CopyCtx): strin
       }
       if (carOnly(c)) return on ? "RoadWise can tell when you're riding as a passenger." : "Without it, RoadWise can't tell when you're riding as a passenger.";
       if (carToo(c)) return on ? "Your DashPal can connect, and RoadWise can tell when you're a passenger." : "Your DashPal can't connect, and RoadWise can't tell when you're a passenger.";
-      return on ? 'Your DashPal can connect.' : "Your DashPal can't connect, so it plays its alerts itself.";
+      return on ? 'Your DashPal can connect.' : "Your DashPal can't connect.";
     case 'camera':
       if (state.kind === 'idle') return 'RoadWise asks when you scan a QR code.';
       return on ? 'You can scan friend QR codes.' : "RoadWise can't scan QR codes. Add friends by username.";

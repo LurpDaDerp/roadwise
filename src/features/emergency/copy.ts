@@ -8,8 +8,8 @@ export const emergencyCopy = {
   listTitle: 'Your contacts',
   add: 'Add a contact',
   max: `You can add up to ${MAX_CONTACTS} contacts.`,
-  confirm: 'Your phone asks you to confirm each call before it goes through.',
-  always: `${EMERGENCY_NUMBER} is always on the call list while you drive, so you don't need to add it.`,
+  confirm: 'Your phone asks before each call.',
+  always: `${EMERGENCY_NUMBER} is always on the list, so you don't need to add it.`,
   saveError: "Couldn't save your contacts. Try again.",
   /** One contact's row, read aloud: "Mom, (555) 123-4567". */
   rowSpoken: (name: string, number: string) => `${name}, ${number}`,

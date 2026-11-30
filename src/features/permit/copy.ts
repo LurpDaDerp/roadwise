@@ -20,7 +20,7 @@ export const permitCopy = {
 
   title: 'Permit mode',
   switchTitle: "I have a learner's permit",
-  switchBody: 'RoadWise logs your practice hours, day and night, so you can show them when you apply for your license.',
+  switchBody: 'Log your day and night practice hours for your license application.',
 
   progress: {
     title: 'Your practice hours',
@@ -53,14 +53,14 @@ export const permitCopy = {
     placeholder: 'None',
     save: 'Save',
     reset: (state: string) => `Reset to ${state}'s numbers`,
-    hint: "Check that these match your state's current rules. Some states change the hours with driver's ed.",
+    hint: "Check these against your state's current rules.",
   },
 
   supervisor: {
     title: 'Supervisor',
     notSet: 'Not set',
     sheetTitle: 'Supervisor',
-    body: 'The person who rides with you while you practice. Each new practice drive gets this name, and you can change it on any drive.',
+    body: 'The person who rides with you while you practice. You can change it on any drive.',
     label: 'Name',
     placeholder: 'Name',
     save: 'Save',
@@ -88,7 +88,7 @@ export const permitCopy = {
     title: 'Practice drives',
     rowSubtitle: (n: number) => (n === 0 ? 'None yet' : n === 1 ? '1 drive' : `${n} drives`),
     empty: 'No practice drives yet',
-    emptyBody: 'Drives you make from your log start date on show up here.',
+    emptyBody: 'Drives from your log start date on show up here.',
     nightLine: (n: number) => `${n} min at night`,
     with: (name: string) => `with ${name}`,
   },
@@ -106,7 +106,7 @@ export const permitCopy = {
     change: 'Change',
     add: 'Add supervisor',
     sheetTitle: 'Who supervised this drive?',
-    body: 'Only this drive changes. Your saved supervisor stays the same.',
+    body: 'This changes only this drive.',
   },
 
   /** The printed log. */

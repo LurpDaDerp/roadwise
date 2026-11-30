@@ -161,7 +161,7 @@ describe('Settings › Emergency contacts', () => {
     await w.render(<EmergencyContactsScreen />);
     expect(await screen.findByText(emergencyCopy.intro)).toBeOnTheScreen();
     expect(emergencyCopy.intro).toBe('Add up to 5 people to call from the driving screen. They stay on this phone.');
-    expect(screen.getByTestId('emergency-always')).toHaveTextContent("911 is always on the call list while you drive, so you don't need to add it.");
+    expect(screen.getByTestId('emergency-always')).toHaveTextContent("911 is always on the list, so you don't need to add it.");
     expect(screen.queryByTestId('emergency-list')).toBeNull();
   });
 

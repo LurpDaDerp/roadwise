@@ -12,7 +12,7 @@ export const dashpalCopy = {
   screen: {
     title: 'DashPal',
     intro:
-      'DashPal is a dashcam that watches for drowsiness and eyes off the road. After you pair it, its alerts play on your phone and its events count toward Attention in your Safety Rating.',
+      'DashPal is a dashcam that watches for drowsiness and eyes off the road. Its alerts play on your phone, and its events count toward Attention.',
     setUp: 'Set up DashPal',
     status: {
       connected: 'Connected',
@@ -27,13 +27,13 @@ export const dashpalCopy = {
       unverified: 'Can’t verify DashPal',
     },
     fix: {
-      notInRange: 'Your phone connects on its own when your DashPal is on and nearby.',
-      bluetoothOff: 'Turn on Bluetooth to hear DashPal alerts on your phone. Until then, DashPal beeps on its own.',
+      notInRange: 'Your phone connects when DashPal is on and nearby.',
+      bluetoothOff: 'Turn on Bluetooth to hear DashPal alerts on your phone.',
       notAllowed: 'Allow Bluetooth for RoadWise in Settings to connect to your DashPal.',
       needsRepair: 'Your DashPal doesn’t know this phone anymore. Set it up again.',
-      downgrade: 'This DashPal needs a firmware update. Your phone reconnects after the update.',
-      updateApp: 'This DashPal needs a newer version of RoadWise. Update the app to reconnect.',
-      unverified: 'Your phone can’t confirm this is your DashPal and keeps trying. If this message stays, set up DashPal again.',
+      downgrade: 'This DashPal needs a firmware update.',
+      updateApp: 'Update RoadWise to reconnect to this DashPal.',
+      unverified: 'Your phone can’t verify this DashPal. If this doesn’t go away, set it up again.',
       openSettings: 'Open Settings',
       setUpAgain: 'Set up again',
     },
@@ -58,7 +58,7 @@ export const dashpalCopy = {
     forget: 'Forget DashPal',
     forgetConfirm: {
       title: 'Forget DashPal?',
-      body: 'This phone stops connecting to DashPal and won’t get its alerts or events.',
+      body: 'This phone won’t get DashPal’s alerts or events anymore.',
       confirm: 'Forget',
       cancel: 'Cancel',
     },
@@ -69,7 +69,7 @@ export const dashpalCopy = {
       needs: 'Camera needs adjusting',
       title: 'Adjust DashPal’s camera',
       good: 'Good position. Sit as you drive, look at the road, then select Done.',
-      privacy: 'The picture is encrypted and goes only to this phone. It’s never saved. DashPal beeps twice, and its light blinks dash-dot while it sends.',
+      privacy: 'The picture goes only to this phone and is never saved.',
       recalibrates: 'When you select Done, DashPal relearns where the road is.',
       offline: 'Connect to DashPal first. Turn on the car and keep RoadWise open.',
       unsupported: 'This DashPal needs a firmware update to show its camera here. Select Done to recalibrate it.',
@@ -77,7 +77,7 @@ export const dashpalCopy = {
         moving: 'Stop the car to adjust the camera.',
         drive: 'Stop the car to adjust the camera.',
         budget: 'You’ve used up the camera view time. Press DashPal’s button 5 times for 10 more minutes.',
-        busy: 'Another phone or the USB viewer is using the camera view.',
+        busy: 'Another device is using the camera view.',
         camera: 'DashPal’s camera isn’t ready. Try again in a moment.',
         memory: 'DashPal’s camera isn’t ready. Try again in a moment.',
         no_state: 'The picture stopped. Try again.',
@@ -99,7 +99,7 @@ export const dashpalCopy = {
     permission: 'RoadWise needs Bluetooth to find your DashPal.',
     denied: 'Bluetooth isn’t allowed for RoadWise. Allow it in Settings, then try again.',
     off: 'Turn on Bluetooth, then try again.',
-    unavailable: 'This phone doesn’t support Bluetooth LE.',
+    unavailable: 'This phone can’t connect to DashPal.',
   },
 
   /** The setup sheet's words (screen 1 the DashPal and Pair, screen 2 how to aim it, screen 3 the picture). */
@@ -141,11 +141,11 @@ export const dashpalCopy = {
     instructions: {
       title: 'Aim DashPal at your face',
       steps: [
-        'Put DashPal low in front of you, where it sees your whole face without blocking the road.',
-        'Select Start to see what DashPal sees. Move it until the frame turns blue and says Good position. Your face doesn’t need to be centered.',
-        'Sit in your normal driving position, hands on the wheel and eyes on the road. If the frame stays blue, select Next.',
+        'Place DashPal low in front of you, where it sees your face without blocking the road.',
+        'Select Start, then move DashPal until the frame turns blue and says Good position.',
+        'Sit as you drive and look at the road. If the frame stays blue, select Next.',
       ],
-      privacy: 'The picture is encrypted and goes only to this phone. It’s never saved and stops when you leave this step. DashPal’s light blinks dash-dot while it sends.',
+      privacy: 'The picture goes only to this phone and is never saved.',
       start: 'Start',
       nextSkip: 'Next',
       aimedElsewhere: 'Your other phone already aimed DashPal.',
@@ -203,7 +203,7 @@ export const dashpalCopy = {
     cancelConfirm: {
       title: 'Stop setting up DashPal?',
       before: 'DashPal won’t be paired with this phone.',
-      after: 'DashPal will be unpaired from this phone and ready to pair again.',
+      after: 'DashPal will be unpaired from this phone.',
       stop: 'Stop setup',
       keep: 'Keep setting up',
     },

@@ -82,7 +82,7 @@ it('iOS lists Location Always and Background App Refresh with the note about Alw
   expect(screen.getByTestId('permission-locationAlways-status')).toHaveTextContent('Needs a look');
   expect(screen.getByTestId('permission-backgroundRefresh-status')).toHaveTextContent('Off');
   expect(screen.getByTestId('permission-backgroundRefresh-fix')).toHaveTextContent('Open Settings');
-  expect(screen.getByText(/With Location set to Always, RoadWise notices drives/)).toBeOnTheScreen();
+  expect(screen.getByText(/Set Location to Always so RoadWise can record drives/)).toBeOnTheScreen();
   expect(screen.getByTestId('permission-locationAlways-fix')).toHaveTextContent('Allow Always');
   await tap('permission-locationAlways-fix');
   await waitFor(() => expect(screen.getByTestId('permission-locationAlways-status')).toHaveTextContent('On'));
@@ -90,11 +90,11 @@ it('iOS lists Location Always and Background App Refresh with the note about Alw
   clearQueryClients();
   await open(fakeAdapter(snap({ platform: 'android' })));
   expect(ids()).toEqual(['location', 'precise', 'motion', 'notifications', 'bluetooth', 'camera']);
-  expect(screen.getByText("With Location set to Allow all the time, RoadWise notices drives and records them even when it's closed. Your location is never sold.")).toBeOnTheScreen();
+  expect(screen.getByText("Allow location all the time so RoadWise can record drives when it's closed. Your location is never sold.")).toBeOnTheScreen();
   // On both phones, the note on phone pickups.
   expect(
     within(screen.getByTestId('permissions-phone-note')).getByText(
-      "On a drive, RoadWise can tell from how your phone moves when you pick it up. It never sees what's on your screen, your apps, or your messages."
+      "Phone pickups don't need a permission. RoadWise never sees your screen, apps, or messages."
     )
   ).toBeOnTheScreen();
 });

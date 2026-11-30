@@ -75,7 +75,7 @@ describe('Settings › Permit mode', () => {
     const w = await appWorld();
     await w.render(<PermitScreen deps={{ state: noState }} />);
     expect((await screen.findByTestId('permit-switch')).props.accessibilityLabel).toBe("I have a learner's permit");
-    expect(screen.getByText('RoadWise logs your practice hours, day and night, so you can show them when you apply for your license.')).toBeOnTheScreen();
+    expect(screen.getByText('Log your day and night practice hours for your license application.')).toBeOnTheScreen();
     expect(screen.queryByTestId('permit-progress')).toBeNull();
     expect(screen.queryByTestId('permit-download')).toBeNull();
   });
@@ -91,7 +91,7 @@ describe('Settings › Permit mode', () => {
     expect(screen.getByTestId('permit-progress-night-value')).toHaveTextContent(/of 10 h$/);
     expect(screen.getByTestId('permit-state')).toHaveTextContent(/California\ ·\ Chosen\ by\ you/);
     expect(screen.getByTestId('permit-targets')).toHaveTextContent(/50\ h\ total\ ·\ 10\ h\ at\ night/);
-    expect(screen.getByTestId('permit-targets-hint')).toHaveTextContent("Check that these match your state's current rules. Some states change the hours with driver's ed.");
+    expect(screen.getByTestId('permit-targets-hint')).toHaveTextContent("Check these against your state's current rules.");
     expect(screen.queryByTestId('permit-state-note')).toBeNull();
     expect(screen.getByTestId('permit-supervisor')).toHaveTextContent(/Not\ set/);
     expect(screen.getByTestId('permit-driver-name')).toHaveTextContent(/Optional/);
