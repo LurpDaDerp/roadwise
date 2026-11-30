@@ -104,9 +104,9 @@ select pg_temp.drive('00000000-0000-0000-0000-000000000001', 'a0000000-0000-4000
 select is((select row(n_events, n_speeding, clean, scoring_version)::text from public.trips where client_trip_id = 'a0000000-0000-4000-8000-0000000000aa'),
   row(7, 2, false, 9)::text, 'the 3-second speeding is an event like the rest: it is counted and breaks a clean drive');
 select is(pg_temp.scores('00000000-0000-0000-0000-000000000001'),
-  array[66.3, 60.56350089920356, 42.384105960264904, 57.58630714983263, 64.35707191680784, 87.4757281553398, 87.73860574551252]::float8[],
-  'pin Q: 66.3 and every category to the digit (scoring ratingAt; Attention over 1800 watched seconds)');
-select is((select safety_rating from public.progress where user_id = '00000000-0000-0000-0000-000000000001'), 66.3, 'the stored rating is the new one');
+  array[84, 87.91645947289906, 70.97195042400521, 89.48715869467001, 69.62897414828392, 97.72234273318871, 99.24663561632076]::float8[],
+  'pin Q: 84 and every category to the digit (scoring ratingAt; Attention over 1800 watched seconds)');
+select is((select safety_rating from public.progress where user_id = '00000000-0000-0000-0000-000000000001'), 84.0, 'the stored rating is the new one');
 -- a short episode weighs on Speed: taking it away raises the score
 update public.trip_events set status = 'removed' where client_event_id = 'a1000000-0000-4000-8000-000000000005';
 select cmp_ok((private.rating_at('00000000-0000-0000-0000-000000000001', now()) -> 'scores' ->> 'speed')::float8, '>', 87.73860574551252::float8,
@@ -128,7 +128,7 @@ select cmp_ok((private.rating_at('00000000-0000-0000-0000-000000000001', now()) 
   'a 4-second eyes-off weighs less than a 12.5-second one');
 update public.trip_events set duration_s = 12.5 where client_event_id = 'a1000000-0000-4000-8000-000000000008';
 select is(pg_temp.scores('00000000-0000-0000-0000-000000000001'),
-  array[66.3, 60.56350089920356, 42.384105960264904, 57.58630714983263, 64.35707191680784, 87.4757281553398, 87.73860574551252]::float8[],
+  array[84, 87.91645947289906, 70.97195042400521, 89.48715869467001, 69.62897414828392, 97.72234273318871, 99.24663561632076]::float8[],
   'and back as it was');
 
 -- ---------------------------------------------------------------------------
@@ -145,7 +145,7 @@ select pg_temp.drive('00000000-0000-0000-0000-000000000002', 'b0000000-0000-4000
   jsonb_build_object('exposure', jsonb_build_object('slowdowns', 60, 'speedups', 60, 'turns', 36, 'limitS', 6000, 'movingS', 6900, 'phoneS', 0)));
 select cmp_ok((private.rating_at('00000000-0000-0000-0000-000000000002', now()) -> 'scores' ->> 'speed')::float8, '>', (select speed from short_drive),
   'the same speeding marks a 2-hour drive down less than a 20-minute one');
-select cmp_ok((select speed from short_drive), '<', 87.48261474269819::float8, 'and the short one is marked down: no speeding is free');
+select cmp_ok((select speed from short_drive), '<', 100::float8, 'and the short one is marked down: no speeding is free');
 
 -- the API roles still cannot reach the helpers
 select is(array[has_function_privilege('authenticated', 'private.attention_weight(text, numeric, jsonb)', 'execute'),

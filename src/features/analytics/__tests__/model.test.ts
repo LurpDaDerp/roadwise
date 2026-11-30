@@ -283,7 +283,7 @@ describe('levels and coaching', () => {
       drive({ startedAt: now - 3 * DAY, miles: 50, status: 'not_driving' }),
       drive({ startedAt: now - 100 * DAY, miles: 100 }),
     ];
-    const brakes = [1, 2, 3].map((i) => ev({ type: 'hard_brake', tier: 'severe', startedAt: now - 2 * DAY + i * 1000 }));
+    const brakes = [1, 2, 3, 4, 5, 6].map((i) => ev({ type: 'hard_brake', tier: 'severe', startedAt: now - 2 * DAY + i * 1000 }));
     const out = coachWindow(list, brakes, since, now);
     expect(out.totals).toEqual({ drives: 3, cleanDrives: 2, miles: 15, watchedMiles: 3 });
     const kept = scoredSince(list, since);

@@ -83,12 +83,12 @@ begin
     return jsonb_build_object('rating', null, 'ranked', false, 'miles', 0, 'scores', jsonb_build_object(
       'acceleration', null, 'braking', null, 'turning', null, 'attention', null, 'phone', null, 'speed', null));
   end if;
-  s_b := private.rate_score((bw + 60::float8 * 0.010::float8) / (bo + 60::float8), 0.010::float8);
-  s_a := private.rate_score((aw + 60::float8 * 0.008::float8) / (ao + 60::float8), 0.008::float8);
-  s_t := private.rate_score((tw + 60::float8 * 0.008::float8) / (tow + 60::float8), 0.008::float8);
-  s_s := private.rate_score((sw + 3600::float8 * 0.040::float8) / (so + 3600::float8), 0.040::float8);
-  s_p := case when po > 0 then private.rate_score((pw + 3600::float8 * 0.040::float8) / (po + 3600::float8), 0.040::float8) end;
-  s_att := case when aso > 0 then private.rate_score((ap + 3600::float8 * 0.024::float8) / (aso + 3600::float8), 0.024::float8) end;
+  s_b := private.rate_score(bw / (bo + 60::float8), 0.030::float8);
+  s_a := private.rate_score(aw / (ao + 60::float8), 0.030::float8);
+  s_t := private.rate_score(tw / (tow + 60::float8), 0.040::float8);
+  s_s := private.rate_score(sw / (so + 3600::float8), 0.080::float8);
+  s_p := case when po > 0 then private.rate_score(pw / (po + 3600::float8), 0.040::float8) end;
+  s_att := case when aso > 0 then private.rate_score(ap / (aso + 3600::float8), 0.024::float8) end;
   -- the weighted harmonic mean in radar order: acceleration 1, braking 2, turning 1, attention 3,
   -- phone use 3, speed 3; a null or non-positive score left out of both sums
   if s_a > 0 then v_w := v_w + 1::float8; v_inv := v_inv + 1::float8 / s_a; end if;

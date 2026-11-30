@@ -100,9 +100,9 @@ select is((select d - 'rating' - 'tripId' from m1), '{"eventId": "a2000000-0000-
 select is((select row(status, (select n_events from pg_temp.t('a0000000-0000-4000-8000-0000000000a2')))::text from public.trip_events where client_event_id = 'a2000000-0000-4000-8000-000000000002'),
   row('removed', 2)::text, 'the pickup is removed and the drive''s events recounted');
 select is(pg_temp.scores('00000000-0000-0000-0000-000000000001'),
-  array[87.5, 91.9280828053141, 81.02731927681675, 89.93932012720053, null, 86.73833371909146, 90.79165984378409]::float8[],
-  'pin P: 87.5, Phone use 86.73833371909146 (each pickup weighed by its top speed since 0028) and every category to the digit (scoring ratingAt)');
-select is((select row(safety_rating, ranked, miles_90d)::text from public.progress where user_id = '00000000-0000-0000-0000-000000000001'), row(87.5, true, 43.00)::text,
+  array[96.9, 100, 95.34873661221046, 100, null, 93.73361997777172, 99.44894607788609]::float8[],
+  'pin P: 96.9, Phone use 93.73361997777172 (each pickup weighed by its top speed since 0028) and every category to the digit (scoring ratingAt)');
+select is((select row(safety_rating, ranked, miles_90d)::text from public.progress where user_id = '00000000-0000-0000-0000-000000000001'), row(96.9, true, 43.00)::text,
   'the stored rating counts Phone use');
 select is(private.dispute_event('00000000-0000-0000-0000-000000000001', 'a0000000-0000-4000-8000-0000000000a2', 'a2000000-0000-4000-8000-000000000002', 'mounted'), (select d from m1),
   'a repeat of the report answers what was stored');
@@ -114,7 +114,7 @@ select pg_temp.drive('00000000-0000-0000-0000-000000000002', 'b0000000-0000-4000
     {"id":"b1000000-0000-4000-8000-000000000003","type":"phone_pickup","tier":"severe","durationS":24,"at":300}]',
   pg_temp.exp(15, 15, 9, 840, 1136, 900));
 select is(pg_temp.scores('00000000-0000-0000-0000-000000000002'),
-  array[83, 87.62886597938144, 72.64957264957265, 86.69623059866963, null, 83.88157894736842, 87.48261474269819]::float8[], 'pin P1: 83.0, Phone use 83.88157894736842');
+  array[97, 100, 92.72727272727273, 100, null, 95.14925373134328, 100]::float8[], 'pin P1: 97.0, Phone use 95.14925373134328');
 
 -- ---------------------------------------------------------------------------
 -- not tracked, no score (cat, dan)
@@ -123,26 +123,26 @@ select is(pg_temp.scores('00000000-0000-0000-0000-000000000002'),
 select pg_temp.drive('00000000-0000-0000-0000-000000000003', 'c0000000-0000-4000-8000-0000000000c1', now() - interval '1 hour', 3600, 6, '[]', pg_temp.exp(15, 15, 9, 840, 1136));
 select is((pg_temp.t('c0000000-0000-4000-8000-0000000000c1')).phone_s, 0, 'a v4 upload (no phoneS) stores no phone seconds');
 select is(pg_temp.scores('00000000-0000-0000-0000-000000000003'),
-  array[87.4, 87.62886597938144, 87.62886597938144, 86.69623059866963, null, null, 87.48261474269819]::float8[],
-  'not watched for phone use: Phone use null, the rating 87.4 as before phone tracking (0023 pin E)');
+  array[100, 100, 100, 100, null, null, 100]::float8[],
+  'not watched for phone use: Phone use null, the rating 100 as before phone tracking (0023 pin E)');
 select is(private.rating_at('00000000-0000-0000-0000-000000000003', now()) -> 'scores' -> 'phone', 'null'::jsonb, 'the null is in the answer');
 -- the same drive watched (v5, 900 s at driving speed), no pickup
 delete from public.trips where user_id = '00000000-0000-0000-0000-000000000003';
 select pg_temp.drive('00000000-0000-0000-0000-000000000003', 'c0000000-0000-4000-8000-0000000000c2', now() - interval '1 hour', 3600, 6, '[]', pg_temp.exp(15, 15, 9, 840, 1136, 900));
 select is(pg_temp.scores('00000000-0000-0000-0000-000000000003'),
-  array[87.5, 87.62886597938144, 87.62886597938144, 86.69623059866963, null, 87.62886597938144, 87.48261474269819]::float8[],
-  'watched with no pickup: Phone use 87.6, the rating 87.5');
+  array[100, 100, 100, 100, null, 100, 100]::float8[],
+  'watched with no pickup: Phone use 100, the rating 100');
 -- a pickup on a drive with no phone seconds: its seconds in hand are the opportunities
 select pg_temp.drive('00000000-0000-0000-0000-000000000004', 'd0000000-0000-4000-8000-0000000000d1', now() - interval '1 hour', 3600, 6,
   '[{"id":"d1000000-0000-4000-8000-000000000001","type":"phone_pickup","tier":"moderate","durationS":12,"at":400}]', pg_temp.exp(15, 15, 9, 840, 1136));
 select is(pg_temp.scores('00000000-0000-0000-0000-000000000004'),
-  array[86.1, 87.62886597938144, 87.62886597938144, 86.69623059866963, null, 83.14241611828743, 87.48261474269819]::float8[],
-  'a pickup with no phone seconds still scores Phone use: 83.14241611828743, the rating 86.1');
+  array[99.2, 100, 100, 100, null, 97.38319535636121, 100]::float8[],
+  'a pickup with no phone seconds still scores Phone use: 97.38319535636121, the rating 99.2');
 -- a removed pickup on such a drive leaves nothing to judge
 select is((private.dispute_event('00000000-0000-0000-0000-000000000004', 'd0000000-0000-4000-8000-0000000000d1', 'd1000000-0000-4000-8000-000000000001', 'mounted')) ->> 'clean', 'true',
   'a mounted report on the only event makes the drive clean');
 select is(pg_temp.scores('00000000-0000-0000-0000-000000000004'),
-  array[87.4, 87.62886597938144, 87.62886597938144, 86.69623059866963, null, null, 87.48261474269819]::float8[], 'and with it removed, Phone use is null again');
+  array[100, 100, 100, 100, null, null, 100]::float8[], 'and with it removed, Phone use is null again');
 
 -- ---------------------------------------------------------------------------
 -- phone_s held to the drive (eve)
@@ -259,10 +259,10 @@ select is((select d -> 'exposure' from jsonb_array_elements(public.list_my_drive
 select is((select array_agg(e ->> 'type' order by e ->> 'startedAt') from jsonb_array_elements(public.list_my_drives(null, 20)) d, jsonb_array_elements(d -> 'events') e
     where d ->> 'clientTripId' = 'a0000000-0000-4000-8000-0000000000a1'), array['phone_pickup', 'hard_brake', 'phone_pickup'], 'and its pickups');
 select is(public.get_profile('ava') -> 'scores',
-  '{"acceleration": 92, "braking": 81, "turning": 90, "attention": null, "phone": 87, "speed": 91}'::jsonb, 'the profile''s category scores name Phone use, whole numbers');
+  '{"acceleration": 100, "braking": 95, "turning": 100, "attention": null, "phone": 94, "speed": 99}'::jsonb, 'the profile''s category scores name Phone use, whole numbers');
 select is(public.get_profile('cat') -> 'scores', 'null'::jsonb, 'a stranger''s scores stay hidden');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000003","role":"authenticated"}', true);
-select is(public.get_profile('cat') -> 'scores' -> 'phone', '88'::jsonb, 'cat''s own Phone use (87.6 rounds to 88)');
+select is(public.get_profile('cat') -> 'scores' -> 'phone', '100'::jsonb, 'cat''s own Phone use: no pickups, 100');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000004","role":"authenticated"}', true);
 select is(jsonb_typeof(public.get_profile('dan') -> 'scores' -> 'phone'), 'number', 'once a drive was watched for phone use, Phone use has a score');
 reset role;

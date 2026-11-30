@@ -317,9 +317,9 @@ describe('summary', () => {
   });
 
   test('the score state and the word a row shows instead', () => {
-    expect(scoreState(drive(), [event()])).toEqual({ kind: 'score', value: 92, sync: null });
-    expect(scoreState(drive({ status: 'pending', result: null, uploadFailed: true }), [event()])).toEqual({ kind: 'score', value: 92, sync: 'retrying' });
-    expect(scoreState(drive({ status: 'failed', result: null }), [event()])).toEqual({ kind: 'score', value: 92, sync: 'refused' });
+    expect(scoreState(drive(), [event()])).toEqual({ kind: 'score', value: 97, sync: null });
+    expect(scoreState(drive({ status: 'pending', result: null, uploadFailed: true }), [event()])).toEqual({ kind: 'score', value: 97, sync: 'retrying' });
+    expect(scoreState(drive({ status: 'failed', result: null }), [event()])).toEqual({ kind: 'score', value: 97, sync: 'refused' });
     expect(scoreState(drive({ miles: 0 }), [])).toEqual({ kind: 'not_scored' });
     expect(stateWord({ kind: 'score' })).toBeNull();
     expect(stateWord({ kind: 'recording' })).toBe('Recording');
@@ -401,15 +401,15 @@ describe('summary', () => {
 
 describe('drive score', () => {
   test('each category judged per chance over this drive alone: a hard brake against its slowdowns, a whole number', () => {
-    // 12 mi, one minor hard brake in 30 slowdowns, read over the 60-slowdown floor: Braking 77, the rest
+    // 12 mi, one minor hard brake in 30 slowdowns, read over the 60-slowdown floor: Braking 91, the rest
     // 100; weighted harmonic mean of Acceleration 1, Braking 2, Turning 1 and Speed 3 (no Attention, no
-    // Phone use) → 92.
-    expect(driveScoreOf(drive(), [event()])).toBe(92);
+    // Phone use) → 97.
+    expect(driveScoreOf(drive(), [event()])).toBe(97);
     expect(driveScoreOf(drive(), [])).toBe(100);
-    // A severe one weighs twice: Braking 63 → 86.
-    expect(driveScoreOf(drive(), [event({ tier: 'severe' })])).toBe(86);
-    // Few slowdowns floor at 60, so one hard brake weighs on a short drive as on this one: Braking 77 → 92.
-    expect(driveScoreOf(drive({ exposure: { slowdowns: 2, speedups: 2, turns: 1, limitS: 60, movingS: 200, phoneS: 0 } }), [event()])).toBe(92);
+    // A severe one weighs twice → 95.
+    expect(driveScoreOf(drive(), [event({ tier: 'severe' })])).toBe(95);
+    // Few slowdowns floor at 60, so one hard brake weighs on a short drive as on this one: Braking 91 → 97.
+    expect(driveScoreOf(drive({ exposure: { slowdowns: 2, speedups: 2, turns: 1, limitS: 60, movingS: 200, phoneS: 0 } }), [event()])).toBe(97);
   });
 
   test('a phone pickup counts against Phone use, judged against the drive’s time at driving speed; not watched, Phone use is left out', () => {
@@ -427,7 +427,7 @@ describe('drive score', () => {
   test('an event a report took off, or one removed, no longer counts', () => {
     expect(driveScoreOf(drive(), [event({ disputeStatus: 'accepted' })])).toBe(100);
     expect(driveScoreOf(drive(), [event({ removed: true })])).toBe(100);
-    expect(driveScoreOf(drive(), [event({ disputeStatus: 'pending' })])).toBe(92);
+    expect(driveScoreOf(drive(), [event({ disputeStatus: 'pending' })])).toBe(97);
     expect(toScoringEvent(event({ removed: true }))).toMatchObject({ status: 'removed' });
   });
 
@@ -453,8 +453,8 @@ describe('drive score', () => {
 
   test('only for a drive with a score to show', () => {
     const e = [event()];
-    expect(driveScoreOf(drive({ status: 'pending', result: null }), e)).toBe(92);
-    expect(driveScoreOf(drive({ status: 'failed', result: null }), e)).toBe(92);
+    expect(driveScoreOf(drive({ status: 'pending', result: null }), e)).toBe(97);
+    expect(driveScoreOf(drive({ status: 'failed', result: null }), e)).toBe(97);
     expect(driveScoreOf(drive({ status: 'pending', reason: 'too_short', result: null }), e)).toBeNull();
     expect(driveScoreOf(drive({ status: 'unscored', reason: 'too_short', result: null }), e)).toBeNull();
     expect(driveScoreOf(drive({ status: 'unscored', reason: 'spoofed', result: null }), e)).toBeNull();
@@ -467,10 +467,10 @@ describe('drive score', () => {
     expect(meritOf(drive({ miles: 0.5 }), [])).toBe(1);
     expect(meritOf(drive({ miles: 20 }), [])).toBe(4);
     expect(meritOf(drive({ miles: 26 }), [])).toBe(5);
-    // 12 mi at 92: tier 4 (90 and 10 mi); tier 5 needs 95 and 25 mi.
+    // 12 mi at 97: tier 4 (90 and 10 mi); tier 5 needs 95 and 25 mi.
     expect(meritOf(drive(), [event()])).toBe(4);
-    // 12 mi at 86: tier 4 needs 90, so tier 3.
-    expect(meritOf(drive(), [event({ tier: 'severe' })])).toBe(3);
+    // 12 mi with three severe hard brakes: under tier 4's 90, so tier 3.
+    expect(meritOf(drive(), ['h1', 'h2', 'h3'].map((id) => event({ id, tier: 'severe' })))).toBe(3);
     expect(meritOf(drive({ status: 'not_driving' }), [])).toBeNull();
   });
 });

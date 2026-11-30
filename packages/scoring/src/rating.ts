@@ -6,7 +6,7 @@
 // driving speed, and DashPal's eyes-off and drowsy episodes (each weighted by its speed and its
 // length) per second the dashcam watched. Every event that qualifies weighs something, and more for
 // a more severe one; dividing by the drive's own opportunities means one event marks a long drive
-// down less than a short one. The categories combine as a weighted harmonic mean, so a weak category
+// down less than a short one. A category with no events scores 100. The categories combine as a weighted harmonic mean, so a weak category
 // pulls the total down harder than a strong one lifts it. The window is the last 90 days, recent
 // weeks counting more.
 //
@@ -37,7 +37,7 @@ export function recencyWeight(ageDays: number): number {
 
 /** Raw miles in the window needed to be ranked. */
 export const RANKED_MIN_MILES = 10;
-/** What typical driving scores on every category: the curve's anchor. */
+/** What a category scores at its `BASELINE` rate: the curve's anchor. */
 export const TYPICAL_SCORE = 85;
 
 /** The six categories, in radar order, clockwise from the top. */
@@ -78,7 +78,10 @@ export function axisOf(type: string): AxisKey | null {
   }
 }
 
-/** Typical rate per opportunity and the prior's pseudo-opportunities, as the Safety Rating reads them. */
+/**
+ * The rate per opportunity that scores `TYPICAL_SCORE` (85), and the prior: clean pseudo-opportunities
+ * the Safety Rating adds to every window, so a few events on little driving never crater a score.
+ */
 export interface Baseline {
   rate: number;
   prior: number;
@@ -94,14 +97,14 @@ export interface FlooredBaseline extends Baseline {
 /** The categories a drive judges per chance to slip (every one but Phone use: `PHONE_DRIVE_REF_S`). */
 export type FlooredAxis = Exclude<RateAxis, 'phone'>;
 export const BASELINE: Readonly<Record<FlooredAxis, FlooredBaseline> & Record<'phone', Baseline>> = {
-  /** 1 hard brake per 100 slowdowns. */
-  braking: { rate: 0.01, prior: 60, floor: 60 },
-  /** 1 hard start per 125 speed-ups. */
-  acceleration: { rate: 0.008, prior: 60, floor: 60 },
-  /** 1 sharp turn per 125 turns. */
-  turning: { rate: 0.008, prior: 60, floor: 60 },
-  /** 4 weighted seconds over the line per 100 s with a limit. */
-  speed: { rate: 0.04, prior: 3600, floor: 3600 },
+  /** 3 hard brakes per 100 slowdowns. */
+  braking: { rate: 0.03, prior: 60, floor: 60 },
+  /** 3 hard starts per 100 speed-ups. */
+  acceleration: { rate: 0.03, prior: 60, floor: 60 },
+  /** 4 sharp turns per 100 turns. */
+  turning: { rate: 0.04, prior: 60, floor: 60 },
+  /** 8 weighted seconds over the line per 100 s with a limit. */
+  speed: { rate: 0.08, prior: 3600, floor: 3600 },
   /** 4 weighted phone seconds (`PHONE_PICKUP_WEIGHT_S` + in hand, per pickup) per 100 s at driving speed. */
   phone: { rate: 0.04, prior: 3600 },
   /**
@@ -445,7 +448,9 @@ const driveOrder = (x: RatingDrive, y: RatingDrive): number => {
 /**
  * The Safety Rating as of `at` (epoch ms): over the drives started in (at − 90 d, at], each weighted
  * by recencyWeight(floor((at − startedAt) / 86 400 000)). Per category:
- *   W = Σ w·weight, O = Σ w·max(opportunities, count), r = (W + prior·rate) / (O + prior), score = rateScore(r, rate).
+ *   W = Σ w·weight, O = Σ w·max(opportunities, count), r = W / (O + prior), score = rateScore(r, rate).
+ * The prior is clean driving: a window with no events scores 100, and a few events on little
+ * driving are spread over at least the prior's opportunities.
  * Phone use is null (not tracked, no score) when its O is 0: no phone seconds and no pickups in the
  * window, as on every drive recorded before phone use was tracked. Attention is null when its O (the
  * watched seconds) is 0: no DashPal drive in the window.
@@ -473,7 +478,7 @@ export function ratingAt(drives: readonly RatingDrive[], at: number): RatingResu
   if (!(miles > 0)) return { rating: null, ranked: false, scores: { ...NO_SCORES }, miles: 0 };
   const rateOf = (axis: RateAxis): number => {
     const b = BASELINE[axis];
-    return rateScore((W[axis] + b.prior * b.rate) / (O[axis] + b.prior), b.rate);
+    return rateScore(W[axis] / (O[axis] + b.prior), b.rate);
   };
   const scores: AxisScores = {
     acceleration: rateOf('acceleration'),

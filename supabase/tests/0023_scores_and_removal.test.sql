@@ -153,23 +153,23 @@ select is(array[private.event_weight_of('hard_brake', 'minor', 2, '{}'), private
 select pg_temp.drive('00000000-0000-0000-0000-000000000001', 'a0000000-0000-4000-8000-00000000000a', now() - interval '1 hour', 3600, 6,
   '[{"id":"a1000000-0000-4000-8000-000000000001","type":"hard_brake"},{"id":"a1000000-0000-4000-8000-000000000002","type":"speeding","tier":"moderate","durationS":25,"measured":{"overMphS":160},"at":120}]',
   pg_temp.exp(15, 15, 9, 840, 1136));
-select is(private.rating_at('00000000-0000-0000-0000-000000000001', now()) - 'scores', '{"miles": 6.00, "rating": 81.4, "ranked": false}'::jsonb, 'pin A: 81.4, not ranked');
+select is(private.rating_at('00000000-0000-0000-0000-000000000001', now()) - 'scores', '{"miles": 6.00, "rating": 97.0, "ranked": false}'::jsonb, 'pin A: 97.0, not ranked');
 select is((select array[(s ->> 'acceleration')::float8, (s ->> 'braking')::float8, (s ->> 'turning')::float8, (s ->> 'speed')::float8] from (select private.rating_at('00000000-0000-0000-0000-000000000001', now()) -> 'scores' as s) x),
-  array[87.62886597938144, 72.64957264957265, 86.69623059866963, 84.47488584474887]::float8[], 'pin A: the unrounded categories to the digit');
+  array[100, 92.72727272727273, 100, 98.00560922405735]::float8[], 'pin A: the unrounded categories to the digit');
 select pg_temp.drive('00000000-0000-0000-0000-000000000001', 'a0000000-0000-4000-8000-00000000000b', now() - interval '10 days', 3600, 20,
   '[{"id":"b1000000-0000-4000-8000-000000000001","type":"hard_brake","tier":"severe"},{"id":"b1000000-0000-4000-8000-000000000002","type":"hard_accel"}]',
   pg_temp.exp(40, 40, 25, 2400, 3200));
 select is((select array[(r ->> 'rating')::float8, (s ->> 'acceleration')::float8, (s ->> 'braking')::float8, (s ->> 'turning')::float8, (s ->> 'speed')::float8]
     from (select r, r -> 'scores' as s from (select private.rating_at('00000000-0000-0000-0000-000000000001', now()) as r) y) x),
-  array[79.5, 79.68828603627973, 65.93366008869643, 89.14703209011581, 88.31173295747533]::float8[], 'pin B: 79.5 with the categories to the digit');
+  array[95.1, 96.08387235243296, 87.85733640428126, 100, 98.55567315786266]::float8[], 'pin B: 95.1 with the categories to the digit');
 select pg_temp.drive('00000000-0000-0000-0000-000000000001', 'a0000000-0000-4000-8000-00000000000c', now() - interval '40 days', 3600, 30,
   '[{"id":"c1000000-0000-4000-8000-000000000001","type":"eyes_off","tier":"severe","measured":{"source":"dashcam","speedMph":30}},{"id":"c1000000-0000-4000-8000-000000000002","type":"hard_corner","tier":"severe"},
     {"id":"c1000000-0000-4000-8000-000000000003","type":"speeding","tier":"severe","durationS":65,"measured":{"overMphS":720},"at":180}]',
   pg_temp.exp(10, 10, 5, 1800, 2000), '{"dashcam": {"deviceId": "a4c1380f2b7e", "movingS": 2000, "coveredS": 2000, "synced": true, "on": true}}'::jsonb);
 select is((select array[(r ->> 'rating')::float8, (s ->> 'acceleration')::float8, (s ->> 'braking')::float8, (s ->> 'turning')::float8, (s ->> 'attention')::float8, (s ->> 'speed')::float8]
     from (select r, r -> 'scores' as s from (select private.rating_at('00000000-0000-0000-0000-000000000001', now()) as r) y) x),
-  array[79.6, 80.09658912192572, 66.5022298398257, 79.78673027342722, 85.27547141423663, 84.79315314921631]::float8[], 'pin C: 79.6 with Attention over its 2000 watched seconds, to the digit');
-select is((select row(safety_rating, ranked, miles_90d)::text from public.progress where user_id = '00000000-0000-0000-0000-000000000001'), row(79.6, true, 56.00)::text,
+  array[95.1, 96.17839947819125, 88.12589531908552, 97.40057263311968, 98.13521668768125, 95.98070849609279]::float8[], 'pin C: 95.1 with Attention over its 2000 watched seconds, to the digit');
+select is((select row(safety_rating, ranked, miles_90d)::text from public.progress where user_id = '00000000-0000-0000-0000-000000000001'), row(95.1, true, 56.00)::text,
   'refresh_rating stores the rating, ranked and the 90-day miles');
 select is((select rating_week_ago from public.progress where user_id = '00000000-0000-0000-0000-000000000001'),
   private.rating_as_of('00000000-0000-0000-0000-000000000001', now() - interval '7 days'), 'and the rating as of 7 days before, for the trend');
@@ -182,9 +182,9 @@ update public.trip_events set status = 'active' where client_event_id = 'c100000
 
 -- E and F: one clean 6-mi drive (ben), the same at 10 mi (cat)
 select pg_temp.drive('00000000-0000-0000-0000-000000000002', 'e0000000-0000-4000-8000-00000000000e', now() - interval '1 hour', 3600, 6, '[]', pg_temp.exp(15, 15, 9, 840, 1136));
-select is(private.rating_at('00000000-0000-0000-0000-000000000002', now()) - 'scores', '{"miles": 6.00, "rating": 87.4, "ranked": false}'::jsonb, 'pin E: one clean drive reads 87.4, not 100');
+select is(private.rating_at('00000000-0000-0000-0000-000000000002', now()) - 'scores', '{"miles": 6.00, "rating": 100.0, "ranked": false}'::jsonb, 'pin E: one clean drive reads 100');
 select pg_temp.drive('00000000-0000-0000-0000-000000000003', 'e0000000-0000-4000-8000-00000000000f', now() - interval '1 hour', 3600, 10, '[]', pg_temp.exp(15, 15, 9, 840, 1136));
-select is(private.rating_at('00000000-0000-0000-0000-000000000003', now()) - 'scores', '{"miles": 10.00, "rating": 87.4, "ranked": true}'::jsonb, 'pin F: ranked from 10 mi');
+select is(private.rating_at('00000000-0000-0000-0000-000000000003', now()) - 'scores', '{"miles": 10.00, "rating": 100.0, "ranked": true}'::jsonb, 'pin F: ranked from 10 mi');
 
 -- ---------------------------------------------------------------------------
 -- counters: estimated when absent, held to what the drive allows
@@ -260,28 +260,28 @@ select is((select completed_at is null from public.weekly_challenges where user_
 -- ---------------------------------------------------------------------------
 -- reads: the summary, the profile, the export, the board
 -- ---------------------------------------------------------------------------
-create temporary table trend as select 79.6 - private.rating_as_of('00000000-0000-0000-0000-000000000001', now() - interval '7 days') as d;
+create temporary table trend as select 95.1 - private.rating_as_of('00000000-0000-0000-0000-000000000001', now() - interval '7 days') as d;
 grant select on trend to authenticated;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
 create temporary table s as select public.get_my_summary() as s;
 select is((select array(select jsonb_object_keys(s) order by 1) from s), array['achievements', 'challenges', 'not_driving_left', 'profile', 'progress'], 'the summary has no league');
 select is((select (s -> 'progress') - 'rating_trend' from s),
-  '{"safety_rating": 79.6, "ranked": true, "miles_90d": 56.00, "points": 0, "lifetime": 0, "level": 1, "level_floor": 0, "level_next": 250, "streak": 0, "at_risk": false, "next_mult": 1, "freezes": 0, "clean_run": 0, "freeze_progress": 0, "phone_free_run": 0, "clean_miles_30d": 0, "league_tier": "bronze", "miles_30d": 56.00}'::jsonb,
+  '{"safety_rating": 95.1, "ranked": true, "miles_90d": 56.00, "points": 0, "lifetime": 0, "level": 1, "level_floor": 0, "level_next": 250, "streak": 0, "at_risk": false, "next_mult": 1, "freezes": 0, "clean_run": 0, "freeze_progress": 0, "phone_free_run": 0, "clean_miles_30d": 0, "league_tier": "bronze", "miles_30d": 56.00}'::jsonb,
   'progress: the rating, ranked and the 90-day miles, plus the LEGACY literals an older build reads');
 select is((select s -> 'progress' -> 'rating_trend' from s), (select to_jsonb(d) from trend),
   'the trend is the rating less the rating a week ago');
 select is((select array_agg(c ->> 'id' order by c ->> 'id') from s, jsonb_array_elements(s -> 'challenges') c), array['clean', 'no_speeding', 'smooth'], 'this week''s three goals');
 select is(public.get_profile('ava') - 'user_id' - 'scores' - 'achievements',
-  '{"clan": null, "level": 1, "ranked": true, "streak": 0, "username": "ava", "league_tier": "bronze", "relationship": "self", "safety_rating": 79.6, "can_view_stats": true, "can_view_heatmap": true}'::jsonb,
+  '{"clan": null, "level": 1, "ranked": true, "streak": 0, "username": "ava", "league_tier": "bronze", "relationship": "self", "safety_rating": 95.1, "can_view_stats": true, "can_view_heatmap": true}'::jsonb,
   'the profile card keeps its LEGACY level, streak and tier literals');
 select is((select array_agg(x ->> 'username' || '=' || coalesce(x ->> 'value', '-') || '/' || (x ->> 'rank') order by (x ->> 'rank')::int) from jsonb_array_elements(public.get_friends_board()) x),
-  array['ava=79.6/1'], 'with no friends the board is the driver alone, by rating');
+  array['ava=95.1/1'], 'with no friends the board is the driver alone, by rating');
 reset role;
 insert into public.friendships (user_a, user_b) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'), ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003');
 set local role authenticated;
 select is((select array_agg(x ->> 'username' || '=' || coalesce(x ->> 'value', '-') order by (x ->> 'rank')::int) from jsonb_array_elements(public.get_friends_board()) x),
-  array['cat=87.4', 'ava=79.6', 'ben=-'], 'the board ranks by Safety Rating; an unranked friend comes last with no value');
+  array['cat=100.0', 'ava=95.1', 'ben=-'], 'the board ranks by Safety Rating; an unranked friend comes last with no value');
 reset role;
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
