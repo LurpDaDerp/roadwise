@@ -183,10 +183,10 @@ test('the route map gets the drive’s ends: its summary names them as the “fr
 describe('the hero mirrors the share card', () => {
   test('the tier icon beside the score, then distance and time, labelled, all three in the tier ink on its wash and its parked shine', async () => {
     await draw(<SummaryView {...props()} />);
-    // 12 mi with one minor hard brake in 30 slowdowns, read over the 60-slowdown floor: Braking 91, the
-    // rest 100, the weighted harmonic mean 97.
-    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('97');
-    const tier = driveMerit(97, 12)!;
+    // 12 mi with one minor hard brake in 30 slowdowns, read over the 60-slowdown floor: Braking 77.3, the
+    // rest 100, its shortfall × 2 of 10 → 94.
+    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('94');
+    const tier = driveMerit(94, 12)!;
     expect(tier).toBe(4);
     const wash = meritWash(tier, 'light');
     const washed = over(opaque(light.surface), wash);
@@ -199,7 +199,7 @@ describe('the hero mirrors the share card', () => {
     expect(within(screen.getByTestId('summary-facts')).getByText('score')).toBeOnTheScreen();
     expect(within(screen.getByTestId('summary-facts')).getByText('distance')).toBeOnTheScreen();
     expect(within(screen.getByTestId('summary-facts')).getByText('time')).toBeOnTheScreen();
-    expect(screen.getByTestId('summary-facts')).toHaveProp('accessibilityLabel', 'Score 97 out of 100, 12.0 miles, 24 minutes, merit 4 of 5.');
+    expect(screen.getByTestId('summary-facts')).toHaveProp('accessibilityLabel', 'Score 94 out of 100, 12.0 miles, 24 minutes, merit 4 of 5.');
   });
 
   test('the hero uses the share card type at 0.8×', async () => {
@@ -218,15 +218,15 @@ describe('the hero mirrors the share card', () => {
 
   test('the score never waits for the server: an uploading drive and one not synced yet show theirs', async () => {
     await draw(<SummaryView {...props({ drive: drive({ status: 'pending', result: null }) })} />);
-    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('97');
+    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('94');
     expect(screen.queryByTestId('state-not-synced')).toBeNull();
     // Its upload failed once: it keeps trying, and says so.
     await draw(<SummaryView {...props({ drive: drive({ status: 'pending', result: null, uploadFailed: true }) })} />);
-    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('97');
+    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('94');
     expect(screen.getByTestId('state-not-synced')).toHaveTextContent("Not synced yet. RoadWise will keep trying.");
     // Turned down for good: nothing will try again, and the line says what is true.
     await draw(<SummaryView {...props({ drive: drive({ status: 'failed', result: null }) })} />);
-    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('97');
+    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('94');
     expect(screen.queryByTestId('state-not-synced')).toBeNull();
     expect(screen.getByTestId('state-sync-refused')).toHaveTextContent("Couldn't sync this drive. It stays on this phone.");
   });
@@ -248,8 +248,8 @@ describe('the hero mirrors the share card', () => {
     await draw(<SummaryView {...props()} />);
     await press(screen.getByTestId('share'));
     const card = screen.getByTestId('share-card');
-    expect(within(card).getByTestId('share-facts-score')).toHaveTextContent('97');
-    expect(within(card).getByTestId('share-facts')).toHaveProp('accessibilityLabel', 'Score 97 out of 100, 12.0 miles, 24 minutes, merit 4 of 5.');
+    expect(within(card).getByTestId('share-facts-score')).toHaveTextContent('94');
+    expect(within(card).getByTestId('share-facts')).toHaveProp('accessibilityLabel', 'Score 94 out of 100, 12.0 miles, 24 minutes, merit 4 of 5.');
     expect(within(card).queryByText(/mph/)).toBeNull();
   });
 });
@@ -775,8 +775,8 @@ describe('the merit reveal as the recap opens', () => {
   });
 
   test('an event removed later re-scores to a higher tier: no replay, but the new tier\'s shine is there', async () => {
-    // A hard brake at twice the line (weight 4): Braking 72, the drive 93, under tier 5's 95.
-    const brake = event({ id: 'b1', tier: 'severe', measured: { peakG: 0.72 } });
+    // A minor hard brake: Braking 77.3, the drive 94, under tier 5's 95.
+    const brake = event({ id: 'b1', tier: 'minor' });
     const base = props({ drive: drive({ miles: 26 }), events: [brake] });
     const view = await render(moving(<SummaryView {...base} fresh />));
     await laidOut();

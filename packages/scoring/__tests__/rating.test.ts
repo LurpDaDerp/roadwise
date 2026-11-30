@@ -46,6 +46,7 @@ import {
   watchedMiles,
   watchedSeconds,
   weightedScore,
+  driveTotal,
   type Exposure,
   type RatingDrive,
 } from '../src/rating';
@@ -97,7 +98,7 @@ describe('categories', () => {
       braking: { rate: 0.03, prior: 60, floor: 60 },
       acceleration: { rate: 0.03, prior: 60, floor: 60 },
       turning: { rate: 0.04, prior: 60, floor: 60 },
-      speed: { rate: 0.08, prior: 3600, floor: 3600 },
+      speed: { rate: 0.08, prior: 3600, floor: 1200 },
       phone: { rate: 0.04, prior: 3600 },
       attention: { rate: 0.024, prior: 3600, floor: 3600 },
     });
@@ -686,13 +687,13 @@ describe('ratingAt: every event at its own severity', () => {
   });
 
   test('the same event marks a drive longer than the floors down less than a short one', () => {
-    // two hours: 120 slowdowns and 7200 s with a limit, past the 60 and 3600 s floors
+    // two hours: 120 slowdowns and 7200 s with a limit, past the 60 and 1200 s floors
     const sp = ev({ type: 'speeding', tier: 'severe', durationS: 60, measured: { overMphS: 600 } });
     const short = driveScore([sp], 10, 0, exp(10, 10, 6, 1000, 1150))!;
     const long = driveScore([sp], 60, 0, exp(120, 120, 72, 7200, 8100))!;
-    expect([short, long]).toEqual([94, 97]);
+    expect([short, long]).toEqual([72, 94]);
     const brake = ev({ type: 'hard_brake', tier: 'minor', measured: { peakG: 0.31 } });
-    expect([driveScore([brake], 10, 0, exp(10, 10, 6, 1000, 1150)), driveScore([brake], 60, 0, exp(120, 120, 72, 7200, 8100))]).toEqual([97, 99]);
+    expect([driveScore([brake], 10, 0, exp(10, 10, 6, 1000, 1150)), driveScore([brake], 60, 0, exp(120, 120, 72, 7200, 8100))]).toEqual([94, 97]);
   });
 });
 
@@ -806,27 +807,27 @@ describe('driveScore: the same curves over one drive, no prior, opportunities fl
     expect(driveScore([], 6, 0, EXP6)).toBe(100);
     expect(driveScore([], 6, 0, EXP6P)).toBe(100);
   });
-  test('one minor hard brake (0.36 g) on the 6-mile drive is 98; 97 with no phone seconds', () => {
+  test('one minor hard brake (0.36 g) on the 6-mile drive is 94; 94 with no phone seconds', () => {
     const brake = ev({ type: 'hard_brake', tier: 'minor', measured: { peakG: 0.36 } });
-    expect(driveScore([brake], 6, 0, EXP6P)).toBe(98);
-    expect(driveScore([brake], 6, 0, EXP6)).toBe(97);
+    expect(driveScore([brake], 6, 0, EXP6P)).toBe(94);
+    expect(driveScore([brake], 6, 0, EXP6)).toBe(94);
   });
-  test('one minor hard brake on 6 mi with no phone seconds is 97', () =>
-    expect(driveScore([ev({ type: 'hard_brake', tier: 'minor' })], 6, 0, EXP6)).toBe(97));
-  test('a 0.55 g hard brake on the 2-mile errand is 96', () =>
-    expect(driveScore([ev({ type: 'hard_brake', tier: 'severe', measured: { peakG: 0.55 } })], 2, 0, EXP2P)).toBe(96));
-  test('a severe hard brake on 2 mi with no phone seconds is 95', () =>
-    expect(driveScore([ev({ type: 'hard_brake', tier: 'severe' })], 2, 0, exp(4, 4, 3, 240, 300))).toBe(95));
-  test('a minute over the line at a 35 mph limit on the 6-mile drive: 5 over is 99, 15 over is 91', () => {
-    expect(driveScore([ev({ type: 'speeding', tier: 'moderate', durationS: 60, measured: { overMphS: 300, limitMph: 35 } })], 6, 0, EXP6P)).toBe(99);
-    expect(driveScore([ev({ type: 'speeding', tier: 'severe', durationS: 60, measured: { overMphS: 900, limitMph: 35 } })], 6, 0, EXP6P)).toBe(91);
+  test('one minor hard brake on 6 mi with no phone seconds is 94', () =>
+    expect(driveScore([ev({ type: 'hard_brake', tier: 'minor' })], 6, 0, EXP6)).toBe(94));
+  test('a 0.55 g hard brake on the 2-mile errand is 88', () =>
+    expect(driveScore([ev({ type: 'hard_brake', tier: 'severe', measured: { peakG: 0.55 } })], 2, 0, EXP2P)).toBe(88));
+  test('a severe hard brake on 2 mi with no phone seconds is 89', () =>
+    expect(driveScore([ev({ type: 'hard_brake', tier: 'severe' })], 2, 0, exp(4, 4, 3, 240, 300))).toBe(89));
+  test('a minute over the line at a 35 mph limit on the 6-mile drive: 5 over is 91, 15 over is 53', () => {
+    expect(driveScore([ev({ type: 'speeding', tier: 'moderate', durationS: 60, measured: { overMphS: 300, limitMph: 35 } })], 6, 0, EXP6P)).toBe(91);
+    expect(driveScore([ev({ type: 'speeding', tier: 'severe', durationS: 60, measured: { overMphS: 900, limitMph: 35 } })], 6, 0, EXP6P)).toBe(53);
   });
-  test('a minute at 15 over on 6 mi with no phone seconds is 88', () =>
-    expect(driveScore([ev({ type: 'speeding', tier: 'severe', durationS: 60, measured: { overMphS: 900 } })], 6, 0, EXP6)).toBe(88));
-  test('a drowsy on 1136 watched seconds reads over the 3600 s floor, 95', () => expect(driveScore([ev({ type: 'drowsy', tier: 'severe' })], 5, 1136, EXP6)).toBe(95));
+  test('a minute at 15 over on 6 mi with no phone seconds is 53', () =>
+    expect(driveScore([ev({ type: 'speeding', tier: 'severe', durationS: 60, measured: { overMphS: 900 } })], 6, 0, EXP6)).toBe(53));
+  test('a drowsy on 1136 watched seconds reads over the 3600 s floor, 87', () => expect(driveScore([ev({ type: 'drowsy', tier: 'severe' })], 5, 1136, EXP6)).toBe(87));
   test('no miles, no score', () => expect(driveScore([], 0, 0, EXP6)).toBeNull());
-  test('the floors: a minor hard brake on 0.3 mi reads over 60 slowdowns, 97 as on 6 mi', () =>
-    expect(driveScore([ev({ type: 'hard_brake', tier: 'minor' })], 0.3, 0, exp(1, 1, 1, 108, 132))).toBe(97));
+  test('the floors: a minor hard brake on 0.3 mi reads over 60 slowdowns, 94 as on 6 mi', () =>
+    expect(driveScore([ev({ type: 'hard_brake', tier: 'minor' })], 0.3, 0, exp(1, 1, 1, 108, 132))).toBe(94));
   test('a removed event changes nothing', () =>
     expect(driveScore([ev({ type: 'hard_brake', tier: 'severe', status: 'removed' })], 6, 0, EXP6)).toBe(100));
   test('Attention only on a watched drive', () => {
@@ -856,8 +857,8 @@ describe('driveScore: the same curves over one drive, no prior, opportunities fl
       at([p(3, 30)]), at([p(5, 30)]), at([p(10, 30)]), at([p(20, 30)]), at([p(20, 15)]), at([p(20, 60)]), at([p(60, 30)]),
       at([p(5, 30), p(5, 30), p(5, 30)]), at([p(20, 30), p(20, 30), p(20, 30)]), at([p(300, 30)]), at([p(20, 30)], x2h),
     ]).toEqual([95, 94, 92, 88, 94, 79, 76, 83, 72, 42, 88]);
-    // with DashPal watching, Phone use is 3 of 13: 91
-    expect(at([p(20, 30)], x20, 1100)).toBe(91);
+    // with DashPal watching, Phone use is 3 of 13: 88
+    expect(at([p(20, 30)], x20, 1100)).toBe(88);
     // slower pickups weigh less (the speed factor): 3 s at 10 mph is 98; 3 s reaches 95 up to 30 mph, and faster is under 95
     expect([at([p(3, 10)]), at([p(3, 30)]), at([p(3, 31)])]).toEqual([98, 95, 94]);
   });
@@ -869,8 +870,24 @@ describe('driveScore: the same curves over one drive, no prior, opportunities fl
     expect([driveScore([p(300, 30)], 10, 0, x20), driveScore([p(300, 30), p(600, 10)], 10, 0, x20)]).toEqual([42, 31]);
   });
   test('no phone seconds and no pickup: Phone use left out', () => {
-    expect(driveScore([ev({ type: 'hard_brake', tier: 'minor' })], 6, 0, EXP6)).toBe(97);
+    expect(driveScore([ev({ type: 'hard_brake', tier: 'minor' })], 6, 0, EXP6)).toBe(94);
     expect(driveScore([ev({ type: 'phone_pickup', tier: 'severe', durationS: 30, status: 'removed' })], 6, 0, EXP6)).toBe(100);
+  });
+});
+
+describe("driveTotal: a drive adds up its categories' shortfalls", () => {
+  test('the 0051 pgTAP pins', () => {
+    expect(driveTotal({ acceleration: 95, braking: 90, turning: null, attention: 80, phone: 50, speed: 85 })).toBe(68.7083793733049);
+    expect(driveTotal({ acceleration: 100, braking: 100, turning: 100, attention: null, phone: 100, speed: 85 })).toBe(94.97206703910614);
+    expect(driveTotal({})).toBe(100);
+    expect(driveTotal({ acceleration: 0, braking: -5, turning: NaN, attention: Infinity, phone: null, speed: 100 })).toBe(100);
+  });
+  test('on the five everyday categories it is the weighted harmonic mean; a sixth never dilutes a slip', () => {
+    const five = { acceleration: 95, braking: 95, turning: 95, attention: null, phone: 50, speed: 95 };
+    expect(driveTotal(five)).toBe(weightedScore(five));
+    // a clean Attention leaves the total as it was (the harmonic mean would rise)
+    expect(driveTotal({ ...five, attention: 100 })).toBe(driveTotal(five));
+    expect(weightedScore({ ...five, attention: 100 })!).toBeGreaterThan(weightedScore(five)!);
   });
 });
 
@@ -1010,7 +1027,7 @@ describe('scoring v13: parity pins the 0048 pgTAP stores too', () => {
   });
 
   test("pin W: each drive's score (the server's Wrapped drive score is the same)", () => {
-    expect([pinW1, pinW2, pinW3, pinW4].map(scoreOf)).toEqual([89, 85, 80, 95]);
+    expect([pinW1, pinW2, pinW3, pinW4].map(scoreOf)).toEqual([74, 59, 79, 89]);
   });
 
   test('pin W: the speeding weights against each limit', () => {
@@ -1042,23 +1059,23 @@ describe('scoring v13: parity pins the 0048 pgTAP stores too', () => {
   });
 
   test('pin R: the drive scores', () => {
-    expect([pinR('r1', 'eyes_off', 1200), pinR('r2', 'drowsy', 1200), pinR('r3', 'drowsy', 0)].map(scoreOf)).toEqual([98, 95, 100]);
+    expect([pinR('r1', 'eyes_off', 1200), pinR('r2', 'drowsy', 1200), pinR('r3', 'drowsy', 0)].map(scoreOf)).toEqual([93, 87, 100]);
   });
 
   test("pin F: one drive's Attention reads at least 3600 watched seconds", () => {
     const f = { events: [dash('eyes_off')], miles: 3, exposure: exp(6, 6, 4, 400, 500, 450) };
     // 1800 and 3600 watched seconds both read over the 3600 s floor; 7200 reads over its own seconds
-    expect(driveScore(f.events, f.miles, 1800, f.exposure)).toBe(98);
-    expect(driveScore(f.events, f.miles, 3600, f.exposure)).toBe(98);
-    expect(driveScore(f.events, f.miles, 7200, f.exposure)).toBe(99);
+    expect(driveScore(f.events, f.miles, 1800, f.exposure)).toBe(93);
+    expect(driveScore(f.events, f.miles, 3600, f.exposure)).toBe(93);
+    expect(driveScore(f.events, f.miles, 7200, f.exposure)).toBe(96);
     // no watched seconds: Attention left out
     expect(driveScore(f.events, f.miles, 0, f.exposure)).toBe(100);
   });
 });
 
 // The 0038 pgTAP stores these two drives and pins the same Wrapped drive scores.
-test('the 0038 Wrapped drives: one minor hard brake in 20 slowdowns is 97; a drive with every kind of event is 85', () => {
-  expect(driveScore([ev({ type: 'hard_brake', tier: 'minor', durationS: 1 })], 12, 0, exp(20, 10, 5, 600, 1000))).toBe(97);
+test('the 0038 Wrapped drives: one minor hard brake in 20 slowdowns is 94; a drive with every kind of event is 70', () => {
+  expect(driveScore([ev({ type: 'hard_brake', tier: 'minor', durationS: 1 })], 12, 0, exp(20, 10, 5, 600, 1000))).toBe(94);
   const every = [
     ev({ type: 'speeding', tier: 'moderate', durationS: 30, measured: { overMphS: 240 } }),
     ev({ type: 'phone_pickup', tier: 'severe', durationS: 20, measured: { maxSpeedMph: 40 } }),
@@ -1066,7 +1083,7 @@ test('the 0038 Wrapped drives: one minor hard brake in 20 slowdowns is 97; a dri
     ev({ type: 'eyes_off', tier: 'severe', durationS: 6, measured: { speedMph: 30 } }),
   ];
   // DashPal watched 500 s, under the 3600 s floor
-  expect(driveScore(every, 10, 500, exp(15, 12, 6, 800, 1000, 900))).toBe(85);
+  expect(driveScore(every, 10, 500, exp(15, 12, 6, 800, 1000, 900))).toBe(70);
 });
 
 test('the barrel exports the rating API and none of the old one', () => {

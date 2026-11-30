@@ -6,9 +6,11 @@
 // driving speed, and DashPal's eyes-off and drowsy episodes (each weighted by its speed and its
 // length) per second the dashcam watched. Every event that qualifies weighs something, and more for
 // a more severe one; dividing by the drive's own opportunities means one event marks a long drive
-// down less than a short one. A category with no events scores 100. The categories combine as a weighted harmonic mean, so a weak category
-// pulls the total down harder than a strong one lifts it. The window is the last 90 days, recent
-// weeks counting more.
+// down less than a short one. A category with no events scores 100. The rating's categories combine
+// as a weighted harmonic mean, so a weak category pulls the total down harder than a strong one lifts
+// it. The window is the last 90 days, recent weeks counting more. A drive is judged more strictly
+// than the rating (`DRIVE_STRICTNESS`) and its categories' shortfalls add up (`driveTotal`), so
+// clean categories never hide a slip.
 //
 // Pure and deterministic. The SQL copy (`private.rating_at` and its helpers) matches it to the digit.
 import { isDashcamType, speedingChargedS, type DriveEvent, type Tier } from './drive';
@@ -87,9 +89,9 @@ export interface Baseline {
   prior: number;
 }
 /**
- * A category a drive judges per chance to slip: its Baseline plus one drive's opportunity floor.
- * The floor is the prior's size: a drive is judged against at least as much driving as the rating's
- * prior stands for, so one event on a short drive weighs no more than it would in the rating.
+ * A category a drive judges per chance to slip: its Baseline plus one drive's opportunity floor, the
+ * least driving a drive is judged against, so one event on a short drive weighs no more than on a
+ * drive of the floor's size.
  */
 export interface FlooredBaseline extends Baseline {
   floor: number;
@@ -103,8 +105,8 @@ export const BASELINE: Readonly<Record<FlooredAxis, FlooredBaseline> & Record<'p
   acceleration: { rate: 0.03, prior: 60, floor: 60 },
   /** 4 sharp turns per 100 turns. */
   turning: { rate: 0.04, prior: 60, floor: 60 },
-  /** 8 weighted seconds over the line per 100 s with a limit. */
-  speed: { rate: 0.08, prior: 3600, floor: 3600 },
+  /** 8 weighted seconds over the line per 100 s with a limit. A drive's floor is 20 minutes with a limit. */
+  speed: { rate: 0.08, prior: 3600, floor: 1200 },
   /** 4 weighted phone seconds (`PHONE_PICKUP_WEIGHT_S` + in hand, per pickup) per 100 s at driving speed. */
   phone: { rate: 0.04, prior: 3600 },
   /**
@@ -113,6 +115,17 @@ export const BASELINE: Readonly<Record<FlooredAxis, FlooredBaseline> & Record<'p
    */
   attention: { rate: 0.024, prior: 3600, floor: 3600 },
 };
+/**
+ * A drive judges every category but Phone use against its `BASELINE` rate divided by this: one drive
+ * is scored three times as strictly as the 90-day rating, so a slip shows on the drive it happened
+ * on. (Phone use on a drive has its own fixed reference, `PHONE_DRIVE_REF_S`.)
+ */
+export const DRIVE_STRICTNESS = 3;
+/**
+ * The weight a drive's category shortfalls are shared over (`driveTotal`): Speed, Phone use,
+ * Braking, Acceleration and Turning, the categories every drive has.
+ */
+export const DRIVE_WEIGHT_TOTAL = 10;
 /** What a phone pickup weighs on top of its seconds in hand: the reach and the look away. */
 export const PHONE_PICKUP_WEIGHT_S = 10;
 /**
@@ -502,10 +515,11 @@ export function ratingAt(drives: readonly RatingDrive[], at: number): RatingResu
 
 /**
  * One drive's score out of 100: per category r = weight / max(opportunities, floor, count) (no
- * prior), except Phone use, r = weight / `PHONE_DRIVE_REF_S` (a fixed reference, on purpose: see
- * there); Attention only when DashPal watched (`watchedS` > 0), Phone use only when the drive has
- * phone seconds or a pickup; the weighted harmonic mean (`weightedScore`), a whole number. Null with
- * no miles. Shown on the recap and the share card.
+ * prior) against BASELINE rate / `DRIVE_STRICTNESS`, except Phone use, r = weight /
+ * `PHONE_DRIVE_REF_S` against its BASELINE rate (a fixed reference, on purpose: see there); Attention
+ * only when DashPal watched (`watchedS` > 0), Phone use only when the drive has phone seconds or a
+ * pickup; combined by `driveTotal`, a whole number. Null with no miles. Shown on the recap and the
+ * share card.
  */
 export function driveScore(events: readonly DriveEvent[], miles: number, watchedS: number, exposure: Exposure): number | null {
   if (!(miles > 0)) return null;
@@ -515,10 +529,10 @@ export function driveScore(events: readonly DriveEvent[], miles: number, watched
     // Phone use: a fixed reference, not per chance to slip (PHONE_DRIVE_REF_S says why). Don't floor it.
     if (axis === 'phone') return rateScore(l.weight / PHONE_DRIVE_REF_S, BASELINE.phone.rate);
     const b = BASELINE[axis];
-    return rateScore(l.weight / Math.max(l.opportunities, b.floor, l.count), b.rate);
+    return rateScore(l.weight / Math.max(l.opportunities, b.floor, l.count), b.rate / DRIVE_STRICTNESS);
   };
   const phone = loads.rates.phone;
-  const mean = weightedScore({
+  const total = driveTotal({
     acceleration: rateOf('acceleration'),
     braking: rateOf('braking'),
     turning: rateOf('turning'),
@@ -526,7 +540,26 @@ export function driveScore(events: readonly DriveEvent[], miles: number, watched
     phone: phone.opportunities > 0 || phone.count > 0 ? rateOf('phone') : null,
     speed: rateOf('speed'),
   });
-  return mean === null ? null : roundTo(clamp(mean, 0, 100));
+  return roundTo(clamp(total, 0, 100));
+}
+
+/**
+ * A drive's categories combined: 100 / (1 + Σ w × (100 / s − 1) / `DRIVE_WEIGHT_TOTAL`), each term
+ * added in radar order; a null, non-finite or non-positive category adds nothing. Each score is
+ * 100 / (1 + x), so this adds up every category's excess risk x (by its `AXIS_WEIGHT`) instead of
+ * averaging it: a clean category adds 0 and never dilutes a slip, whichever categories the drive has.
+ * For a drive scored on exactly the five everyday categories it equals `weightedScore`. 100 when
+ * every category is 100 or none is scored. Unrounded. The SQL `private.drive_total` adds the same
+ * terms in the same order.
+ */
+export function driveTotal(scores: Readonly<Partial<Record<AxisKey, number | null>>>): number {
+  let excess = 0;
+  for (const axis of AXES) {
+    const s = scores[axis];
+    if (typeof s !== 'number' || !Number.isFinite(s) || !(s > 0)) continue;
+    excess += AXIS_WEIGHT[axis] * (100 / s - 1);
+  }
+  return 100 / (1 + excess / DRIVE_WEIGHT_TOTAL);
 }
 
 /**

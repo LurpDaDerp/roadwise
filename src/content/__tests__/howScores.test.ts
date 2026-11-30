@@ -51,8 +51,8 @@ test('every number comes from the rules: the trigger, the wait, the budget and t
   expect(section(false, 'drives')[0]).toBe('Swipe Start drive on Home before you pull out. RoadWise waits up to 5 min for you to get moving.');
   expect(section(false, 'drives')[2]).toBe('Riding along? Select “Not driving?” on the drive screen. It’s there for your first 2 minutes on that screen.');
   // Too short: an automatic drive gets no score, a Start-card one is not saved at all.
-  expect(section(true, 'drive-score')[4]).toBe(`A drive under ${MIN_SCORED_MILES} mi with under ${MIN_SCORED_S / 60} min of driving doesn’t get a score.`);
-  expect(section(false, 'drive-score')[4]).toBe(`RoadWise doesn’t save a drive under ${MIN_SCORED_MILES} mi with under ${MIN_SCORED_S / 60} min of driving.`);
+  expect(section(true, 'drive-score')[5]).toBe(`A drive under ${MIN_SCORED_MILES} mi with under ${MIN_SCORED_S / 60} min of driving doesn’t get a score.`);
+  expect(section(false, 'drive-score')[5]).toBe(`RoadWise doesn’t save a drive under ${MIN_SCORED_MILES} mi with under ${MIN_SCORED_S / 60} min of driving.`);
   // How far over the limit the speeding line sits (`speedTolerance`), to the nearest mph; no zones.
   expect(section(true, 'speeding')[0]).toBe(
     'Speeding starts a little over the limit, and a bit further over on faster roads: about 3 mph over at 25 mph and 11 mph over at 65 mph.'
@@ -64,6 +64,7 @@ test('every number comes from the rules: the trigger, the wait, the budget and t
   expect(section(true, 'drive-score')[2]).toBe('Speed counts how long you spend over the limit and how far over you go.');
   // Every event counts, weighed by how serious it was and against the whole drive.
   expect(section(true, 'drive-score')[3]).toBe('A more serious event counts more. One event lowers a long drive’s score less than a short one’s.');
+  expect(section(true, 'drive-score')[4]).toBe('Drive scores are stricter than your Safety Rating, so every slip shows on the drive where it happened.');
   expect(all(true).join(' ')).not.toMatch(/Ease off within/);
   // Attention is judged per second DashPal watched, not per mile.
   expect(section(true, 'dashpal')[0]).toBe('With a DashPal, eyes off the road and drowsiness count toward Attention.');

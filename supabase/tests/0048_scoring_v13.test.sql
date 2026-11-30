@@ -148,7 +148,7 @@ select is(pg_temp.scores(1),
   array[89.4, 90.99524011862842, 92.76448667220674, 97.18239574843152, 73.99513709786716, 97.38755758921346, 96.21447488637703]::float8[],
   'pin W: 89.4 and every category to the digit, with speeding against its limit, DashPal events over watched seconds and pickups (scoring ratingAt)');
 select is(private.rating_at('00000000-0000-0000-0000-000000000001', now()) - 'scores', '{"miles": 71.00, "rating": 89.4, "ranked": true}'::jsonb, 'pin W: ranked over 71 mi');
-select is(pg_temp.wrapped(1), array[95, 80, 85, 89]::float8[], 'pin W: each drive''s Wrapped score is scoring driveScore''s (W4, W3, W2, W1)');
+select is(pg_temp.wrapped(1), array[89, 79, 59, 74]::float8[], 'pin W: each drive''s Wrapped score is scoring driveScore''s (W4, W3, W2, W1)');
 select private.refresh_rating('00000000-0000-0000-0000-000000000001');
 select is((select row(safety_rating, ranked, miles_90d)::text from public.progress where user_id = '00000000-0000-0000-0000-000000000001'), row(89.4, true, 71.00)::text,
   'refresh_rating stores the v13 rating');
@@ -172,8 +172,8 @@ select is(pg_temp.scores(3),
 select is(pg_temp.scores(4),
   array[100, 100, 100, 100, null, null, 100]::float8[],
   'pin R: no watched seconds, no Attention score, even with a DashPal event; the rating leaves it out');
-select is(array[pg_temp.wrapped(2), pg_temp.wrapped(3), pg_temp.wrapped(4)], array[array[98], array[95], array[100]]::float8[],
-  'pin R: the drive scores 98, 95, 100 (scoring driveScore)');
+select is(array[pg_temp.wrapped(2), pg_temp.wrapped(3), pg_temp.wrapped(4)], array[array[93], array[87], array[100]]::float8[],
+  'pin R: the drive scores 93, 87, 100 (scoring driveScore)');
 
 -- pin F (eve): one 3-mi drive with a 5 s eyes-off at 30 mph, watched 1800, 3600, 7200 and 0 seconds
 select pg_temp.trip(5, 21, now() - interval '4 hours', 3, 6, 6, 4, 400, 500, 450, 1800, 1800);
@@ -184,8 +184,8 @@ select pg_temp.trip(5, 23, now() - interval '2 hours', 3, 6, 6, 4, 400, 500, 450
 select pg_temp.ev(23, 63, 'eyes_off', 'severe', 60, 5, '{"source": "dashcam", "speedMph": 30}');
 select pg_temp.trip(5, 24, now() - interval '1 hour', 3, 6, 6, 4, 400, 500, 450);
 select pg_temp.ev(24, 64, 'eyes_off', 'severe', 60, 5, '{"source": "dashcam", "speedMph": 30}');
-select is(pg_temp.wrapped(5), array[98, 98, 99, 100]::float8[],
-  'pin F: a drive''s Attention reads at least 3600 watched seconds (1800 and 3600 both 98, 7200 is 99); none watched leaves it out (scoring driveScore)');
+select is(pg_temp.wrapped(5), array[93, 93, 96, 100]::float8[],
+  'pin F: a drive''s Attention reads at least 3600 watched seconds (1800 and 3600 both 93, 7200 is 96); none watched leaves it out (scoring driveScore)');
 
 -- pin P3 (fay): Phone use on a drive reads a fixed 300 s (scoring PHONE_DRIVE_REF_S), whatever the
 -- drive's phone seconds or seconds in hand. 20-minute drives (1200 s at driving speed) unless noted:

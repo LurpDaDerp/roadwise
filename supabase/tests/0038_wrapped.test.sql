@@ -137,7 +137,7 @@ select is(array[private.wrapped_eligible('00000000-0000-0000-0000-000000000001',
     private.wrapped_eligible('00000000-0000-0000-0000-000000000001', '2026-08')], array[true, true, false],
   '3 or more scored drives make a month; "Wasn''t driving" and unscored drives never count');
 select is((select array_agg(score order by started_at) from private.wrapped_trips('2026-09', '00000000-0000-0000-0000-000000000001')),
-  array[100, 97, 100, 100]::float8[], 'drive scores as scoring driveScore: clean 100, one hard brake in 20 slowdowns (read over the 60-slowdown floor) 97');
+  array[100, 94, 100, 100]::float8[], 'drive scores as scoring driveScore: clean 100, one hard brake in 20 slowdowns (read over the 60-slowdown floor) 94');
 -- bo, June: one drive with every kind of event, DashPal watching half of it (500 s, under the 3600 s
 -- floor); scoring driveScore gives 82
 with t as (
@@ -153,7 +153,7 @@ insert into public.trip_events (trip_id, client_event_id, user_id, type, tier, s
                   ('00000000-0000-4000-8000-000000000003', 'hard_accel', 'severe', 180, 1, '{"peakG": 0.5}'),
                   ('00000000-0000-4000-8000-000000000004', 'eyes_off', 'severe', 240, 6, '{"speedMph": 30}')) x(cid, type, tier, s, d, m);
 select is((select array_agg(array[score, n_hard, n_speeding, n_pickup]) from private.wrapped_trips('2026-06', '00000000-0000-0000-0000-000000000002')),
-  array[array[85, 1, 1, 1]]::float8[], 'the drive score matches the TypeScript on speeding, a pickup, a measured hard start and DashPal; each kind counted');
+  array[array[70, 1, 1, 1]]::float8[], 'the drive score matches the TypeScript on speeding, a pickup, a measured hard start and DashPal; each kind counted');
 select throws_ok($$ select private.wrapped_stats('00000000-0000-0000-0000-000000000001', '2026-9') $$, '22023', 'month must be YYYY-MM', 'a month is YYYY-MM');
 select is(private.wrapped_stats('00000000-0000-0000-0000-000000000001', '2026-08'), null, 'no stats for a month under 3 drives');
 
@@ -255,7 +255,7 @@ select is(array[pg_temp.arch(null, null, null, 0.5, 3, 20, 30, 0.9, 0.9, 0.9), p
 select is(private.refresh_monthly_stats('2026-09'), 30, 'September''s cohort: the 30 eligible drivers');
 select is((select array[drives::text, miles::text, avg_score::text, clean_share::text, hard_per100::text] from private.monthly_stats
     where month = '2026-09' and user_id = '00000000-0000-0000-0000-000000000003'),
-  array['3', '9.0', '99.0', '0.6667', '11.11'], 'a row: drives, miles, average drive score (97, 100 and 100), clean share, hard events per 100 mi');
+  array['3', '9.0', '98.0', '0.6667', '11.11'], 'a row: drives, miles, average drive score (94, 100 and 100), clean share, hard events per 100 mi');
 select is(private.wrapped_percentiles('00000000-0000-0000-0000-000000000001', '2026-09'),
   '{"miles": 62, "avgScore": 34, "cleanShare": 34, "hardPer100": 34, "speedingPer100": null, "pickupsPer100": null}'::jsonb,
   'others strictly worse over N - 1: 18 of 29 drove fewer miles (the 60-mile driver ties), 10 of 29 did worse on the rest; none worse on speeding or pickups');

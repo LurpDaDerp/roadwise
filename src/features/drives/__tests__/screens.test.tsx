@@ -139,7 +139,7 @@ describe('the merit reveal plays on every open', () => {
     await draw(<DriveSummaryScreen />);
     await settle();
     expect(mockFeel).toHaveBeenCalledWith('success');
-    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('97');
+    expect(screen.getByTestId('summary-facts-score')).toHaveTextContent('94');
   });
 
   test('opened from history: marked, and the reveal plays', async () => {

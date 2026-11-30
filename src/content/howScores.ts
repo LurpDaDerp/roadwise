@@ -133,6 +133,7 @@ export const rules = (autoDrives: boolean, n: DriveNumbers): RuleSection[] => [
       'Hard brakes, starts, and turns count against how often you slow down, speed up, and turn, so a busy city drive doesn’t score lower just for having more stops.',
       'Speed counts how long you spend over the limit and how far over you go.',
       'A more serious event counts more. One event lowers a long drive’s score less than a short one’s.',
+      'Drive scores are stricter than your Safety Rating, so every slip shows on the drive where it happened.',
       autoDrives
         ? `A drive under ${MIN_SCORED_MILES} mi with under ${MIN_SCORED_S / 60} min of driving doesn’t get a score.`
         : `RoadWise doesn’t save a drive under ${MIN_SCORED_MILES} mi with under ${MIN_SCORED_S / 60} min of driving.`,
