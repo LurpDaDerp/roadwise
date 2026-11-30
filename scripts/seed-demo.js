@@ -339,14 +339,15 @@ function recordDrive(trip, rnd) {
 
 /**
  * Events per drive: the earlier months had harder driving than the last 30 days. Hard brakes, starts
- * and turns stay near the scoring package's typical rates (`BASELINE`: about 1 per 100 slowdowns and
- * 1 per 125 speed-ups or turns), most of them just past their threshold, so with the Fremont spot the
- * demo reads as a decent driver: a Safety Rating around 80 and no category under 60.
+ * and turns stay near the scoring package's typical rates (`BASELINE`: about 3 per 100 slowdowns or
+ * speed-ups and 4 per 100 turns), most of them just past their threshold, and most speeding is a
+ * few mph past the line, so with the Fremont spot the demo reads as a decent driver with some slips: a
+ * Safety Rating in the high 80s, every category under 100 and none under 60.
  */
 function eventRates(back) {
-  if (back >= 30) return { speeding: 0.17, hard_brake: 0.018, hard_accel: 0.015, hard_corner: 0.014 };
-  if (back >= 13) return { speeding: 0.15, hard_brake: 0.012, hard_accel: 0.01, hard_corner: 0.01 };
-  return { speeding: 0.13, hard_brake: 0.008, hard_accel: 0.008, hard_corner: 0.008 };
+  if (back >= 30) return { speeding: 0.145, hard_brake: 0.036, hard_accel: 0.03, hard_corner: 0.042 };
+  if (back >= 13) return { speeding: 0.13, hard_brake: 0.024, hard_accel: 0.02, hard_corner: 0.03 };
+  return { speeding: 0.11, hard_brake: 0.016, hard_accel: 0.016, hard_corner: 0.024 };
 }
 
 /** mph-seconds over the speeding line, every over row, at a steady `over` mph past the line for `durationS` rows. */
@@ -387,7 +388,7 @@ function makeEvents(trip, rec, rnd, opts) {
     if (i === null) break;
     const p = at(i);
     const roll = rnd();
-    const tier = roll < 0.72 ? 'minor' : roll < 0.95 ? 'moderate' : 'severe';
+    const tier = roll < 0.45 ? 'minor' : roll < 0.85 ? 'moderate' : 'severe';
     const over = tier === 'minor' ? between(rnd, 0.6, 3.6) : tier === 'moderate' ? between(rnd, 4.6, 8.6) : between(rnd, 9.6, 15);
     const speedMph = round(p.limit + scoring.speedTolerance(p.limit) + over, 1);
     if (scoring.speedTier(speedMph, p.limit) !== tier) throw new Error('speeding tier drifted from the scoring package');
@@ -441,8 +442,8 @@ function makeEvents(trip, rec, rnd, opts) {
 /**
  * Phone pickups per mile^0.85 (as the other events scale) on a drive that already had an event: the
  * demo driver reaches for the phone on the drives where the attention slips anyway (so a clean drive
- * stays clean), less in the last month. At these rates Phone use reads around 80, near the rest of
- * the categories, so it shows on Analytics without moving the Safety Rating far.
+ * stays clean), less in the last month. At these rates Phone use reads in the low to mid 80s, near
+ * the rest of the categories, so it shows on Analytics without moving the Safety Rating far.
  */
 function phoneRate(back) {
   if (back >= 30) return PHONE_RATE[0];

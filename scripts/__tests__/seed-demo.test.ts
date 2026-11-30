@@ -120,12 +120,15 @@ describe.each(NOWS)('the demo history as of %i', (now) => {
     expect(drives.some((d) => d.payload.dashcam !== undefined)).toBe(true);
   });
 
-  it('reads like a decent driver: a Safety Rating of 79 to 85, Phone use among the rest, no category under 60', () => {
-    expect(summary.rating).toBeGreaterThanOrEqual(79);
-    expect(summary.rating).toBeLessThanOrEqual(85);
+  it('reads like a decent driver with some slips: a Safety Rating of 85 to 90, Phone use among the rest, every category under 100 and none under 60', () => {
+    expect(summary.rating).toBeGreaterThanOrEqual(85);
+    expect(summary.rating).toBeLessThanOrEqual(90);
     expect(summary.axes.phone).toBeGreaterThanOrEqual(75);
     expect(summary.axes.phone).toBeLessThanOrEqual(90);
-    for (const v of Object.values(summary.axes)) expect(v).toBeGreaterThanOrEqual(60);
+    for (const v of Object.values(summary.axes)) {
+      expect(v).toBeGreaterThanOrEqual(60);
+      expect(v).toBeLessThan(100);
+    }
   });
 
   it('measures what the phone does: speeding past the grace with its mph-seconds over the line; pickups at driving speed, whole seconds in hand; counters for every drive', () => {

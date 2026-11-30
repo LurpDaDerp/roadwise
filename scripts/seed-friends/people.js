@@ -242,8 +242,8 @@ const ALEX = {
   tempo: [0.9, 0.99],
   skill: {
     // speeding is the one habit that never improves: a steady, heavy rate (a score near 30); the rest get better
-    start: K(34, 2.2, 1.2, 1.0, 3.2),
-    end: K(32, 0.16, 0.05, 0.04, 0.45),
+    start: K(40, 2.2, 1.2, 1.0, 3.2),
+    end: K(38, 0.16, 0.05, 0.04, 0.45),
     curve: 2.0,
     curves: { speed: 1 },
     calm: [0.03, 0.2],
@@ -310,7 +310,7 @@ const FRIENDS = [
       outingP: [0.4, 0.75],
       stay: [90, 40],
     }),
-    skill: { start: K(1.5, 1.3, 1.2, 1.0, 1.7), end: K(0.75, 0.8, 0.55, 0.5, 0.95), curve: 1.4, calm: [0.25, 0.55], wobble: 0.25 },
+    skill: { start: K(4.0, 3.6, 3.2, 2.8, 4.2), end: K(2.4, 2.6, 2.0, 1.7, 2.8), curve: 1.4, calm: [0.15, 0.4], wobble: 0.25 },
   }),
   friend({
     key: 'ethan',
@@ -356,7 +356,7 @@ const FRIENDS = [
       outingP: [0.12, 0.5],
       stay: [100, 40],
     }),
-    skill: { start: K(5.5, 4.6, 4.0, 3.2, 5.0), end: K(4.6, 4.0, 3.2, 2.6, 4.2), curve: 1.0, calm: [0.06, 0.18], wobble: 0.3 },
+    skill: { start: K(11, 9.2, 8.0, 6.4, 10), end: K(9.2, 8.0, 6.4, 5.2, 8.4), curve: 1.0, calm: [0.06, 0.18], wobble: 0.3 },
     // shares only the Safety Rating: the profile a friend sees when the driver keeps the rest private
     share: { rating: true, categories: false, achievements: false, stats: false, heatmap: 'only_me' },
   }),

@@ -12,6 +12,8 @@ require('./tshook.js');
 const scoring = require('../../packages/scoring/src/index.ts');
 const { distanceM, MPH, between, round } = require('./sim.js');
 
+const { BASELINE } = scoring;
+
 const intBetween = (rnd, lo, hi) => Math.floor(between(rnd, lo, hi + 1));
 const pick = (rnd, list) => list[Math.floor(rnd() * list.length)];
 
@@ -223,7 +225,7 @@ function phoneAt(rec, i, rnd) {
 // The drive
 
 /**
- * ctx: { k: { speed, braking, acceleration, turning, phone } (multiples of the typical rate),
+ * ctx: { k: { speed, braking, acceleration, turning, phone } (multiples of the typical rate, `BASELINE`),
  *   calm (no random events), u (this drive's intensity, mean 1), pCalm (the share of calm drives,
  *   so eventful ones carry the rest), spots: [{ lat, lng, kind }] (random events stay 250 m clear),
  *   forced: [event], dashcam: { watched (0..1 share of moving seconds covered), eyes (per watched mile), drowsy (bool) },
@@ -296,11 +298,11 @@ function makeEvents(rec, ctx, rnd) {
     const ex = rec.exposure;
     const scale = ctx.u * share;
     const n = {
-      braking: poisson(rnd, (ctx.k.braking * 0.01 * ex.slowdowns * scale) / MEAN_WEIGHT.hard.hard_brake),
-      acceleration: poisson(rnd, (ctx.k.acceleration * 0.008 * ex.speedups * scale) / MEAN_WEIGHT.hard.hard_accel),
-      turning: poisson(rnd, (ctx.k.turning * 0.008 * ex.turns * scale) / MEAN_WEIGHT.hard.hard_corner),
-      speed: poisson(rnd, (ctx.k.speed * 0.04 * ex.limitS * scale) / meanSpeedWeight(rec, prep, ctx.heavySpeed)),
-      phone: poisson(rnd, (ctx.k.phone * 0.04 * ex.phoneS * scale) / (MEAN_WEIGHT.phone * paceFactor(v, prep.fast))),
+      braking: poisson(rnd, (ctx.k.braking * BASELINE.braking.rate * ex.slowdowns * scale) / MEAN_WEIGHT.hard.hard_brake),
+      acceleration: poisson(rnd, (ctx.k.acceleration * BASELINE.acceleration.rate * ex.speedups * scale) / MEAN_WEIGHT.hard.hard_accel),
+      turning: poisson(rnd, (ctx.k.turning * BASELINE.turning.rate * ex.turns * scale) / MEAN_WEIGHT.hard.hard_corner),
+      speed: poisson(rnd, (ctx.k.speed * BASELINE.speed.rate * ex.limitS * scale) / meanSpeedWeight(rec, prep, ctx.heavySpeed)),
+      phone: poisson(rnd, (ctx.k.phone * BASELINE.phone.rate * ex.phoneS * scale) / (MEAN_WEIGHT.phone * paceFactor(v, prep.fast))),
     };
     for (let c = 0; c < n.speed; c += 1) {
       place(prep.cruise, (i) => {
