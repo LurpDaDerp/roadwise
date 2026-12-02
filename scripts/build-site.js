@@ -8,7 +8,8 @@
  *   npm run site:deploy
  *
  * The site: the landing page, Support, Delete your account, the Privacy Policy and the Terms of
- * Service, and the share-link files (`/w/<id>`, the apple-app-site-association and assetlinks.json).
+ * Service, and the share-link files (`/w/<id>`, `/f/<code>`, the apple-app-site-association and
+ * assetlinks.json).
  *
  * - `web/link-site/` is copied as it is, except `_pages/` and `site.json`, and except the two
  *   association files, which are written only once `site.json` holds what they need (an association
@@ -17,6 +18,12 @@
  *   and `hero: true` or a heading and intro); each becomes `<name>/index.html` in the site layout.
  * - `/privacy` and `/terms` are built from the local drafts in `legal/` (git-ignored), with the same
  *   parser the app uses, so the hosted text always equals the in-app text after `npm run legal:sync`.
+ * - Every page carries Open Graph and Twitter card tags (`metaTags`), so a link to it shows as a
+ *   preview card in Messages, WhatsApp, Slack and the like: the site's pages with `og/home.png`, a
+ *   shared Wrapped (`/w/<id>`) and a friend invite (`/f/<code>`) with their own (`SHARE_PAGES`; the
+ *   tags go in at the share page's `<!-- meta -->`). The images are drawn by
+ *   `python scripts/make-og-images.py`. They are the same for every link of a kind: a crawler runs no
+ *   script, and the shared data is for signed-in drivers only, so no name or number goes in them.
  *
  * `web/link-site/site.json` (committed; nothing in it is secret):
  *   appleTeamId        the 10-character Apple Developer team ID: writes the apple-app-site-association
@@ -47,6 +54,55 @@ const VERCEL_PROJECT = 'getroadwise';
 const BUNDLE_ID = 'com.lurp.safedrive';
 const PLAY_URL = `https://play.google.com/store/apps/details?id=${BUNDLE_ID}`;
 const appStoreUrl = (id) => `https://apps.apple.com/us/app/roadwise-safe-driving/id${id}`;
+const SITE_NAME = 'RoadWise';
+const OG_IMAGE = { width: 1200, height: 630 };
+const HOME_IMAGE = { image: '/og/home.png', alt: 'RoadWise: a free driving coach for new drivers' };
+
+/** The share pages: each answers every `/<dir>/<id>` and opens it in the app (`<dir>/open.js`). */
+const SHARE_PAGES = {
+  w: {
+    title: 'A month on the road in RoadWise',
+    description: 'Drives, miles, and safety numbers for the month. Open the link in RoadWise to see them.',
+    image: '/og/wrapped.png',
+    alt: 'A month on the road in RoadWise',
+  },
+  f: {
+    title: "You're invited to RoadWise",
+    description: 'Open the link to add a friend and compare Safety Ratings. RoadWise is a free driving coach for new drivers.',
+    image: '/og/friend.png',
+    alt: "You're invited to RoadWise",
+  },
+};
+
+/**
+ * The link-preview tags: Open Graph (Messages, WhatsApp, Slack, Discord, Facebook and most apps) and
+ * the Twitter card (X), with the image's absolute https URL and size. `url` is left out for a share
+ * page: one static page answers every id there, and an `og:url` without the id would send some apps
+ * to the bare `/w` or `/f` instead of the link that was shared.
+ */
+function metaTags({ title, description, image, alt, url }) {
+  const img = `${ORIGIN}${image}`;
+  const tags = [
+    `<meta name="description" content="${escape(description)}">`,
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:site_name" content="${SITE_NAME}">`,
+    `<meta property="og:title" content="${escape(title)}">`,
+    `<meta property="og:description" content="${escape(description)}">`,
+    ...(url ? [`<meta property="og:url" content="${url}">`] : []),
+    `<meta property="og:image" content="${img}">`,
+    `<meta property="og:image:secure_url" content="${img}">`,
+    `<meta property="og:image:type" content="image/png">`,
+    `<meta property="og:image:width" content="${OG_IMAGE.width}">`,
+    `<meta property="og:image:height" content="${OG_IMAGE.height}">`,
+    `<meta property="og:image:alt" content="${escape(alt)}">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+    `<meta name="twitter:title" content="${escape(title)}">`,
+    `<meta name="twitter:description" content="${escape(description)}">`,
+    `<meta name="twitter:image" content="${img}">`,
+    `<meta name="twitter:image:alt" content="${escape(alt)}">`,
+  ];
+  return tags.join('\n  ');
+}
 
 const TEAM_RE = /^[A-Z0-9]{10}$/;
 const SHA256_RE = /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/;
@@ -129,13 +185,8 @@ function layout({ title, description, pathname, header, body }) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escape(title)}</title>
-  <meta name="description" content="${escape(description)}">
   <link rel="canonical" href="${ORIGIN}${pathname}">
-  <meta property="og:title" content="${escape(title)}">
-  <meta property="og:description" content="${escape(description)}">
-  <meta property="og:url" content="${ORIGIN}${pathname}">
-  <meta property="og:image" content="${ORIGIN}/icon.png">
-  <meta property="og:type" content="website">
+  ${metaTags({ title, description, ...HOME_IMAGE, url: `${ORIGIN}${pathname}` })}
   <meta name="theme-color" content="#0b3f73">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -259,15 +310,22 @@ function buildLegal() {
   }
 }
 
-function buildShareLinks(config) {
-  // The share page: "Get RoadWise" goes to the App Store listing once there is one, else home.
-  const page = path.join(OUT, 'w', 'index.html');
+/** A share page's HTML with its preview tags, and "Get RoadWise" to the App Store listing once there is one, else home. */
+function sharePageHtml(html, dir, config) {
+  if (!html.includes('<!-- meta -->')) throw new Error(`web/link-site/${dir}/index.html needs a <!-- meta --> line for its preview tags`);
   const appStore = config.appStoreId ? appStoreUrl(config.appStoreId) : `${ORIGIN}/`;
-  fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('https://apps.apple.com/app/idAPP_STORE_ID', appStore), 'utf8');
-  // Android: Google Play once the listing is public, home until then (open.js reads it from here).
-  const openJs = path.join(OUT, 'w', 'open.js');
+  return html.replace('<!-- meta -->', metaTags(SHARE_PAGES[dir])).replace('https://apps.apple.com/app/idAPP_STORE_ID', appStore);
+}
+
+function buildShareLinks(config) {
   const play = config.playStoreLive ? PLAY_URL : `${ORIGIN}/`;
-  fs.writeFileSync(openJs, fs.readFileSync(openJs, 'utf8').replace(`'${PLAY_URL}'`, `'${play}'`), 'utf8');
+  for (const dir of Object.keys(SHARE_PAGES)) {
+    const page = path.join(OUT, dir, 'index.html');
+    fs.writeFileSync(page, sharePageHtml(fs.readFileSync(page, 'utf8'), dir, config), 'utf8');
+    // Android: Google Play once the listing is public, home until then (open.js reads it from here).
+    const openJs = path.join(OUT, dir, 'open.js');
+    fs.writeFileSync(openJs, fs.readFileSync(openJs, 'utf8').replace(`'${PLAY_URL}'`, `'${play}'`), 'utf8');
+  }
 
   const wellKnown = path.join(OUT, '.well-known');
   fs.mkdirSync(wellKnown, { recursive: true });
@@ -286,7 +344,8 @@ function buildShareLinks(config) {
   return notes;
 }
 
-function writeVercelConfig() {
+/** vercel.json: clean URLs, the share pages' rewrites, the www redirect and the headers. */
+function vercelConfig() {
   const security = [
     { key: 'X-Content-Type-Options', value: 'nosniff' },
     { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
@@ -301,23 +360,28 @@ function writeVercelConfig() {
   const config = {
     cleanUrls: true,
     trailingSlash: false,
-    // cleanUrls serves w/index.html at /w: every /w/<id> answers with that page.
-    rewrites: [{ source: '/w/:id', destination: '/w' }],
+    // cleanUrls serves w/index.html at /w: every /w/<id> answers with that page, and /f/<code> with f/index.html.
+    rewrites: [
+      { source: '/w/:id', destination: '/w' },
+      { source: '/f/:code', destination: '/f' },
+    ],
     redirects: [{ source: '/:path*', has: [{ type: 'host', value: 'www.getroadwise.app' }], destination: `${ORIGIN}/:path*`, permanent: true }],
     headers: [
       { source: '/(.*)', headers: security },
       { source: '/.well-known/apple-app-site-association', headers: [json] },
       { source: '/.well-known/assetlinks.json', headers: [json] },
       { source: '/fonts/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
+      // Link previews: crawlers fetch the image once per link; a day keeps a redrawn image from lagging long.
+      { source: '/og/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400' }] },
     ],
   };
-  fs.writeFileSync(path.join(OUT, 'vercel.json'), JSON.stringify(config, null, 2) + '\n', 'utf8');
+  return config;
 }
 
 /**
- * Every page may be crawled. The share page (`/w/<id>`) keeps itself out of search with its own
+ * Every page may be crawled. The share pages (`/w/<id>`, `/f/<code>`) keep themselves out of search with their own
  * `<meta name="robots" content="noindex">`, which a crawler reads only if it may fetch the page: a
- * `Disallow: /w/` would hide that tag, and a blocked URL can still be indexed from links to it.
+ * `Disallow: /w/` or `/f/` would hide that tag, and a blocked URL can still be indexed from links to it.
  */
 function robotsTxt() {
   return `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`;
@@ -348,7 +412,7 @@ function main() {
   buildPages(config);
   buildLegal();
   const notes = buildShareLinks(config);
-  writeVercelConfig();
+  fs.writeFileSync(path.join(OUT, 'vercel.json'), JSON.stringify(vercelConfig(), null, 2) + '\n', 'utf8');
   fs.writeFileSync(path.join(OUT, 'robots.txt'), robotsTxt(), 'utf8');
   const urls = ['/', '/support', '/privacy', '/terms', '/delete-account'].map((p) => `  <url><loc>${ORIGIN}${p === '/' ? '/' : p}</loc></url>`).join('\n');
   fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`, 'utf8');
@@ -362,6 +426,6 @@ function main() {
   }
 }
 
-module.exports = { robotsTxt, assertVercelLink, VERCEL_PROJECT };
+module.exports = { robotsTxt, assertVercelLink, VERCEL_PROJECT, metaTags, sharePageHtml, layout, vercelConfig, SHARE_PAGES, OG_IMAGE, ORIGIN };
 
 if (require.main === module) main();

@@ -3,7 +3,10 @@
     "details": [
       {
         "appIDs": ["TEAMID.com.lurp.safedrive"],
-        "components": [{ "/": "/w/*", "comment": "A shared monthly Wrapped opens in RoadWise." }]
+        "components": [
+          { "/": "/w/*", "comment": "A shared monthly Wrapped opens in RoadWise." },
+          { "/": "/f/*", "comment": "A friend invite opens in RoadWise." }
+        ]
       }
     ]
   }

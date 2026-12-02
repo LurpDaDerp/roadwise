@@ -20,7 +20,7 @@ import { wrappedCopy as copy } from './copy';
 import { storySlides, type SlideId } from './format';
 import { isMonth, monthName, monthYear } from './month';
 import { wrappedPlaces, type WrappedPlaces } from './places';
-import { shareWrapped } from './share';
+import { shareWrapped, shareWrappedImage } from './share';
 import { slideNode, type StoryView } from './Slides';
 import { SummaryCard } from './SummaryCard';
 import { StoryButton, WrappedStory, type StorySlide } from './WrappedStory';
@@ -87,8 +87,18 @@ function SummarySlide({
   const share = async () => {
     setShare((s) => ({ ...s, state: 'busy' }));
     try {
-      await shareWrapped(card, core);
+      await shareWrapped(core);
       setShare({ linked: true, state: 'shared' });
+    } catch {
+      setShare((s) => ({ ...s, state: 'error' }));
+    }
+  };
+  // The image alone: no link goes out, so Stop sharing stays as it was.
+  const shareImage = async () => {
+    setShare((s) => ({ ...s, state: 'busy' }));
+    try {
+      await shareWrappedImage(card);
+      setShare((s) => ({ ...s, state: 'idle' }));
     } catch {
       setShare((s) => ({ ...s, state: 'error' }));
     }
@@ -110,8 +120,9 @@ function SummarySlide({
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: t.space.lg }}>
       <SummaryCard ref={card} core={core} units={units} width={width} />
       {own ? (
-        <View style={{ alignSelf: 'stretch', flexDirection: 'row' }}>
-          <StoryButton label={copy.summary.share} icon="share-outline" filled onPress={() => void share()} disabled={state === 'busy'} testID="wrapped-share" />
+        <View style={{ alignSelf: 'stretch', flexDirection: 'row', gap: t.space.sm }}>
+          <StoryButton label={copy.summary.share} icon="link" filled onPress={() => void share()} disabled={state === 'busy'} testID="wrapped-share" />
+          <StoryButton label={copy.summary.shareImage} icon="image-outline" onPress={() => void shareImage()} disabled={state === 'busy'} testID="wrapped-share-image" />
         </View>
       ) : mine ? null : (
         <Text variant="subhead" style={{ color: SOFT, textAlign: 'center' }} testID="wrapped-footer">

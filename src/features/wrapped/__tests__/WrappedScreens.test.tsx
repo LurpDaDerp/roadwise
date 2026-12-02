@@ -1,7 +1,7 @@
 /**
  * The Wrapped screens: the own story from `get_my_wrapped` plus this phone's Places, a shared copy
- * from `get_shared_wrapped`, sharing the summary card (`create_wrapped_share` at share time), and
- * the archive.
+ * from `get_shared_wrapped`, sharing the month as a link (`create_wrapped_share` at share time) or
+ * the summary card as an image, and the archive.
  */
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
 import { Dimensions, PixelRatio, Share } from 'react-native';
@@ -147,21 +147,18 @@ describe('the own story', () => {
     expect(showing()).toBe('archetype');
   });
 
-  it('shares the card with a line and the link, made only at share time; a failure says so', async () => {
+  it('Share link shares a line and the link, made only at share time; a failure says so', async () => {
     answerRpc(mockRpc, { get_my_wrapped: myWrapped(), create_wrapped_share: 'Ab3dEf7hJk9m' });
     const w = await appWorld();
     await w.render(<WrappedMonthScreen month="2026-10" />);
     await screen.findByTestId('wrapped-story');
     await next(9);
     expect(mockRpc.mock.calls.map((c) => c[0])).not.toContain('create_wrapped_share');
+    expect(screen.queryByTestId('wrapped-stop-sharing')).toBeNull();
     await tap('wrapped-share');
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { captureRef } = require('react-native-view-shot') as { captureRef: jest.Mock };
-    // iOS reads the size in points: 1080 × 1920 pixels over the screen's scale.
-    const r = PixelRatio.get();
-    expect(captureRef).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ format: 'png', width: 1080 / r, height: 1920 / r }));
     expect(mockRpc).toHaveBeenCalledWith('create_wrapped_share', { p_month: '2026-10' });
-    expect(shareSpy).toHaveBeenCalledWith({ url: 'file:///wrapped.png', message: 'My October on RoadWise: Spotless commuter. roadwise://w/Ab3dEf7hJk9m' });
+    // No link domain in this test build: the app link goes in the text (`shareLink`).
+    expect(shareSpy).toHaveBeenCalledWith({ message: 'My October on RoadWise: Spotless commuter. roadwise://w/Ab3dEf7hJk9m' });
     // Once shared, it can be stopped.
     answerRpc(mockRpc, { get_my_wrapped: myWrapped(), delete_wrapped_share: true });
     await tap('wrapped-stop-sharing');
@@ -171,6 +168,24 @@ describe('the own story', () => {
     answerRpc(mockRpc, { get_my_wrapped: myWrapped(), create_wrapped_share: new RpcError('too many requests', '42501') });
     await tap('wrapped-share');
     expect(screen.getByTestId('wrapped-share-line')).toHaveTextContent("Couldn't share. Try again.");
+  });
+
+  it('Share image shares the captured card alone: no link is made and Stop sharing stays away', async () => {
+    answerRpc(mockRpc, { get_my_wrapped: myWrapped() });
+    const w = await appWorld();
+    await w.render(<WrappedMonthScreen month="2026-10" />);
+    await screen.findByTestId('wrapped-story');
+    await next(9);
+    await tap('wrapped-share-image');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { captureRef } = require('react-native-view-shot') as { captureRef: jest.Mock };
+    // iOS reads the size in points: 1080 × 1920 pixels over the screen's scale.
+    const r = PixelRatio.get();
+    expect(captureRef).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ format: 'png', width: 1080 / r, height: 1920 / r }));
+    expect(shareSpy).toHaveBeenCalledWith({ url: 'file:///wrapped.png' });
+    expect(mockRpc).not.toHaveBeenCalledWith('create_wrapped_share', expect.anything());
+    expect(screen.queryByTestId('wrapped-stop-sharing')).toBeNull();
+    expect(screen.queryByTestId('wrapped-share-line')).toBeNull();
   });
 
   it('after a share, a step back and forward keeps Stop sharing (the link is still out)', async () => {

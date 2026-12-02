@@ -70,14 +70,15 @@ export const wrappedCopy = {
     sharedKicker: 'Their driving style this month',
   },
   summary: {
-    share: 'Share',
+    share: 'Share link',
+    shareImage: 'Share image',
     shareError: "Couldn't share. Try again.",
     stopSharing: 'Stop sharing',
     stopped: "Sharing stopped. The link doesn't work anymore.",
     stopError: "Couldn't stop sharing. Try again.",
     footer: 'Get your own Wrapped at the start of each month',
-    /** The text that goes with the shared image. */
-    shareMessage: (month: string, archetype: string, link: string) => `My ${month} on RoadWise: ${archetype}. ${link}`,
+    /** The line that goes with the shared link (`shareLink` adds the link). */
+    shareLine: (month: string, archetype: string) => `My ${month} on RoadWise: ${archetype}.`,
     /** The card's four numbers. */
     distance: 'Distance',
     avgScore: 'Avg drive score',

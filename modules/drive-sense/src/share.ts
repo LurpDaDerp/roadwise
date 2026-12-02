@@ -1,6 +1,6 @@
 // The Android share sheet with an image (WP09): `shareImage` of the Kotlin DriveSense module
 // (ShareIntent.kt). React Native's `Share` carries text only on Android and expo-sharing carries no
-// text, so a Wrapped (image plus line and link) and a drive's card (with Save image) go through this.
+// text, so a Wrapped's card and a drive's card (with Save image) go through this.
 // iPhone keeps its own sheet: `shareImage` is not in DRIVE_SENSE_METHODS and the iOS module has none.
 import { requireOptionalNativeModule } from 'expo-modules-core';
 
@@ -9,7 +9,7 @@ export const ANDROID_SHARE_METHODS = ['shareImage'] as const;
 
 /** What the sheet shows with the image. */
 export interface ShareImageOptions {
-  /** Text beside the image (a Wrapped's line and link); none for a drive's card. */
+  /** Text beside the image; none for a Wrapped's or a drive's card. */
   text?: string | null;
   /** The sheet's title ("Share your drive"); the system's own when absent. */
   title?: string | null;
@@ -29,7 +29,7 @@ export function setShareModuleForTests(m: ShareModule | null | undefined): void 
 
 const lookup = (): ShareModule | null => (moduleForTests !== undefined ? moduleForTests : (requireOptionalNativeModule<ShareModule>('DriveSense') ?? null));
 
-/** The longest text handed to the sheet (a Wrapped's line and link is far shorter). */
+/** The longest text handed to the sheet. */
 const MAX_TEXT = 1000;
 
 /**
