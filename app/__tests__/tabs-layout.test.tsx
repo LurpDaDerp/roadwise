@@ -10,12 +10,18 @@ import { ThemeProvider } from '@/ui';
 
 import TabsLayout from '../(tabs)/_layout';
 
-type TabOptions = { title: string; tabBarIcon: (p: { color: string; size: number; focused: boolean }) => { props: { name: string } } };
+type TabOptions = {
+  title: string;
+  tabBarIcon: (p: { color: string; size: number; focused: boolean }) => { props: { name: string } };
+  tabBarBadge?: string;
+  tabBarAccessibilityLabel?: string;
+};
 
 const mockTabs: { screens: { name: string; options: TabOptions }[] } = { screens: [] };
 const mockNav = { focused: true };
 const mockSky: { props: { active: boolean; front?: boolean }[] } = { props: [] };
 const mockDrive = { status: 'idle' };
+const mockRequests = { count: 0 };
 
 jest.mock('expo-router', () => {
   const Tabs = ({ children }: { children?: ReactNode }) => children;
@@ -28,6 +34,7 @@ jest.mock('expo-router', () => {
 jest.mock('@/drive/useDrive', () => ({
   useDrive: (pick: (d: { status: string }) => unknown) => pick(mockDrive),
 }));
+jest.mock('@/features/friends/incomingRequests', () => ({ useIncomingRequestCount: () => mockRequests.count }));
 jest.mock('@/ui', () => ({
   ...jest.requireActual('@/ui'),
   SkyBackdrop: (p: { active: boolean; front?: boolean }) => {
@@ -48,6 +55,7 @@ beforeEach(() => {
   mockSky.props = [];
   mockNav.focused = true;
   mockDrive.status = 'idle';
+  mockRequests.count = 0;
 });
 
 test('the tabs are Home, Analytics, Friends and Profile, in that order', async () => {
@@ -76,4 +84,18 @@ test('behind another screen, the sky neither moves nor sets the status bar', asy
   mockNav.focused = false;
   await draw();
   expect(mockSky.props.at(-1)).toEqual({ active: false, front: false });
+});
+
+test('friend requests waiting: a count on the Friends tab (9+ past nine), and the tab says it', async () => {
+  const friends = () => mockTabs.screens.filter((s) => s.name === 'leagues').at(-1)!.options;
+  await draw();
+  expect([friends().tabBarBadge, friends().tabBarAccessibilityLabel]).toEqual([undefined, 'Friends']);
+  mockTabs.screens = [];
+  mockRequests.count = 1;
+  await draw();
+  expect([friends().tabBarBadge, friends().tabBarAccessibilityLabel]).toEqual(['1', 'Friends, 1 friend request']);
+  mockTabs.screens = [];
+  mockRequests.count = 12;
+  await draw();
+  expect([friends().tabBarBadge, friends().tabBarAccessibilityLabel]).toEqual(['9+', 'Friends, 12 friend requests']);
 });

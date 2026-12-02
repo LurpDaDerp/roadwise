@@ -25,6 +25,10 @@ test.each([
   ['roadwise://w/Ab3dEf7hJk9m?x=1', '/w/Ab3dEf7hJk9m'],
   ['roadwise://wrapped', '/wrapped'],
   ['roadwise://wrapped/2026-10', '/wrapped/2026-10'],
+  // A friend invite, the same way: the route is the code alone.
+  ['roadwise://f/Ab3dEf7hJk', '/f/Ab3dEf7hJk'],
+  ['roadwise:///f/Ab3dEf7hJk/', '/f/Ab3dEf7hJk'],
+  ['roadwise://f/Ab3dEf7hJk?x=1', '/f/Ab3dEf7hJk'],
 ])('%s passes as %s', async (path, expected) => expect(await go(path)).toBe(expected));
 
 test.each([
@@ -64,6 +68,13 @@ test.each([
   'roadwise://wrapped/2026-13',
   'roadwise://wrapped/2026-1',
   'roadwise://wrapped/2026-10?start=1',
+  // Friend invite links of any other shape.
+  'roadwise://f/short',
+  'roadwise://f/Ab3dEf7hJk9m',
+  'roadwise://f/Ab3dEf7hJk/extra',
+  'roadwise://f/Ab3dEf7hJ-',
+  'roadwise://f/..\settings',
+  'https://roadwise.app/f/Ab3dEf7hJk',
   // No link domain is set: no web link opens anything, a Wrapped one included.
   'https://roadwise.app/w/Ab3dEf7hJk9m',
   // A backslash: the router's URL parser reads it as a slash and resolves '..', so these would
@@ -134,6 +145,9 @@ describe('with a link domain set', () => {
     ['https://roadwise.app/w/Ab3dEf7hJk9m?utm_source=instagram&igshid=x', '/w/Ab3dEf7hJk9m'],
     ['https://roadwise.app/w/Ab3dEf7hJk9m/?fbclid=IwAR0abc', '/w/Ab3dEf7hJk9m'],
     ['https://roadwise.app/w/Ab3dEf7hJk9m#x', '/w/Ab3dEf7hJk9m'],
+    // A friend invite on the link domain.
+    ['https://roadwise.app/f/Ab3dEf7hJk', '/f/Ab3dEf7hJk'],
+    ['https://RoadWise.app/f/Ab3dEf7hJk/?utm_source=whatsapp', '/f/Ab3dEf7hJk'],
   ])('%s passes as %s', async (path, expected) => expect(await go(path)).toBe(expected));
 
   test.each([
@@ -148,6 +162,10 @@ describe('with a link domain set', () => {
     'https://roadwise.app.evil.test/w/Ab3dEf7hJk9m?x=roadwise.app',
     'https://roadwise.app/w/short',
     'https://roadwise.app/wrapped/2026-10',
+    'http://roadwise.app/f/Ab3dEf7hJk',
+    'https://evil.test/f/Ab3dEf7hJk',
+    'https://roadwise.app/f/short',
+    'https://roadwise.app/f/Ab3dEf7hJk/extra',
   ])('%s opens Home', async (path) => expect(await go(path)).toBe('/'));
 });
 

@@ -8,8 +8,9 @@ import { FriendsBoard } from './FriendsBoard';
 import { FRIENDS_ADD_HREF } from './routes';
 
 /**
- * The Friends tab (route `/leagues`): you and your friends ranked by Safety Rating, with a button
- * beside the title to add friends.
+ * The Friends tab (route `/leagues`): friend requests waiting to be answered or sent (when there
+ * are any), then you and your friends ranked by Safety Rating, with a button beside the title to
+ * add friends.
  */
 export function LeaguesScreen() {
   const t = useTheme();

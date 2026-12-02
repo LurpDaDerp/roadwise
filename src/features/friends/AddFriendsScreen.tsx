@@ -1,14 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Share, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
 import { useMySummary } from '@/data/server/summary';
 import { useSession } from '@/data/supabase/session';
 import { Section, TopBar } from '@/features/settings/parts';
-import { searchQuery, useSearchUsers } from '@/features/social/api';
-import { addLink, profileHref } from '@/features/social/links';
+import { searchQuery, useFriendInvite, useSearchUsers } from '@/features/social/api';
+import { friendInviteLink, INVITE_CODE_RE, profileHref } from '@/features/social/links';
+import { shareLink } from '@/features/social/shareLink';
 import { Avatar, Button, Card, ListRow, Screen, Skeleton, Text, useFontScale, useTheme } from '@/ui';
 
 import { friendsCopy as copy } from './copy';
@@ -27,8 +28,9 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 /**
- * `/friends/add`: search by username (3+ letters, debounced; a leading @ is ignored), your own QR code (the
- * `roadwise://add/<username>` link, also shareable), and the way to scan a friend's.
+ * `/friends/add`: search by username (3+ letters, debounced; a leading @ is ignored; adding from a
+ * result is a request), your own QR code (your friend invite link, `friendInviteLink`, also
+ * shareable: whoever scans or opens it is your friend at once), and the way to scan a friend's.
  */
 export function AddFriendsScreen({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounceMs?: number }) {
   const th = useTheme();
@@ -36,9 +38,11 @@ export function AddFriendsScreen({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounce
   const router = useRouter();
   const summary = useMySummary();
   const { profile } = useSession();
-  // The session's profile (cached on the phone) has the name too, so the code shows offline and
-  // before the summary's first answer: it is only a link, and every driver here has a username.
+  // The session's profile (cached on the phone) has the name too, so the name shows before the
+  // summary's first answer; every driver here has a username.
   const me = summary.data?.profile.username ?? profile?.username ?? null;
+  // The invite code is made once on the server and kept, so it is read rarely.
+  const invite = useFriendInvite({ enabled: me !== null });
   const [text, setText] = useState('');
   // Usernames show as "@maya" across the app, so "@maya" searches for "maya".
   const bare = text.trim().replace(/^@/, '');
@@ -46,7 +50,8 @@ export function AddFriendsScreen({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounce
   const results = useSearchUsers(query);
   const typed = bare.length;
 
-  const link = me ? addLink(me) : null;
+  const code = typeof invite.data === 'string' && INVITE_CODE_RE.test(invite.data) ? invite.data : null;
+  const link = code ? friendInviteLink(code) : null;
 
   return (
     <Screen scroll testID="add-friends-screen">
@@ -123,7 +128,11 @@ export function AddFriendsScreen({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounce
 
       <Card testID="my-code" style={{ alignItems: 'center', gap: th.space.md }}>
         <Text variant="title3">{copy.myCode}</Text>
-        {link && me ? (
+        {!me ? (
+          <Text variant="subhead" tone="muted">
+            {copy.noUsername}
+          </Text>
+        ) : link ? (
           <>
             <View
               accessible
@@ -143,15 +152,20 @@ export function AddFriendsScreen({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounce
               variant="ghost"
               size="md"
               onPress={() => {
-                void Share.share({ message: copy.shareMessage(link) }).catch(() => {});
+                void shareLink({ line: copy.shareLine, link }).catch(() => {});
               }}
               testID="share-link"
             />
           </>
+        ) : invite.isError ? (
+          <>
+            <Text variant="subhead" tone="muted" testID="my-code-error">
+              {copy.codeError}
+            </Text>
+            <Button label={copy.retry} variant="secondary" size="md" onPress={() => void invite.refetch()} testID="my-code-retry" />
+          </>
         ) : (
-          <Text variant="subhead" tone="muted">
-            {copy.noUsername}
-          </Text>
+          <Skeleton width={232} height={232} radius={th.radius.lg} testID="my-code-loading" />
         )}
       </Card>
 

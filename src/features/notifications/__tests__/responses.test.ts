@@ -33,6 +33,8 @@ test('the allowlist: the drive summary (with ?fresh=1), history, home, leagues, 
 test('routeForResponse: the url when allowed, Home otherwise; a dismissal opens nothing', () => {
   expect(routeForResponse(response({ url: '/drives/abc?fresh=1' }))).toEqual({ href: '/drives/abc?fresh=1', clientTripId: 'abc' });
   expect(routeForResponse(response({ url: '/leagues' }))).toEqual({ href: '/leagues' });
+  // The friend-request push: the Friends tab.
+  expect(routeForResponse(response({ url: '/friends' }))).toEqual({ href: '/leagues' });
   // The monthly Wrapped push.
   expect(routeForResponse(response({ url: '/wrapped/2026-10' }))).toEqual({ href: '/wrapped/2026-10' });
   expect(routeForResponse(response({ url: '/settings/x' }))).toEqual({ href: '/home' });
@@ -61,5 +63,6 @@ test('handleResponse navigates, or holds the tap while a drive is under way and 
   expect(await replayPendingHref(deps)).toEqual({ kind: 'none' });
   await createSettingsRepo(db).set(PENDING_HREF_KEY, { href: '/leagues', at: 1_000_000 - PENDING_HREF_MAX_AGE_MS - 1 });
   expect(await replayPendingHref(deps)).toEqual({ kind: 'expired' });
-  expect(await handleResponse(response({ url: '/friends' }), deps)).toEqual({ kind: 'navigated', href: '/friends' });
+  // The friend-request push opens the Friends tab, where requests are answered.
+  expect(await handleResponse(response({ url: '/friends' }), deps)).toEqual({ kind: 'navigated', href: '/leagues' });
 });

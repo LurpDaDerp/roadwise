@@ -6,11 +6,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useStatSums } from '@/data/queries';
 import { useMySummary } from '@/data/server/summary';
 import { usePullRefresh } from '@/features/leagues/components';
-import { useFriends } from '@/features/social/api';
 import { LinkRow, Section } from '@/features/settings/parts';
 import { SETTINGS_HREFS } from '@/features/settings/routes';
 import { WRAPPED_ARCHIVE_HREF } from '@/features/social/links';
-import { Banner, Card, Pill, ScreenTitle, SectionHeader, Skeleton, useSkyScrollHandler, useTheme } from '@/ui';
+import { Banner, Card, ScreenTitle, SectionHeader, Skeleton, useSkyScrollHandler, useTheme } from '@/ui';
 
 import { AchievementBadges } from './AchievementBadges';
 import { PROFILE_BADGES } from './achievements';
@@ -35,16 +34,14 @@ export function ProfileScreen() {
   const th = useTheme();
   const router = useRouter();
   const summary = useMySummary();
-  const friends = useFriends();
   // All kept drives on this phone (restore fills them in on sign-in).
   const totals = useStatSums(null);
   const data = summary.data;
-  const requests = friends.data?.incoming.length ?? 0;
   // the sky behind the tabs scrolls with Profile
   const onScroll = useSkyScrollHandler();
   // The spinner shows for the driver's own pull only, until its reads are done: a background
   // refetch (a focus, a profile edit, a settled drive) would show it and move the page with nobody pulling.
-  const pull = usePullRefresh(() => Promise.allSettled([summary.refetch(), friends.refetch(), totals.refetch()]));
+  const pull = usePullRefresh(() => Promise.allSettled([summary.refetch(), totals.refetch()]));
 
   return (
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']} testID="profile-safe-area">
@@ -105,7 +102,6 @@ export function ProfileScreen() {
             icon="people-outline"
             title={copy.rows.friends.title}
             subtitle={copy.rows.friends.subtitle}
-            trailing={requests > 0 ? <Pill label={copy.rows.requests(requests)} tone="gold" icon="person-add" emphasis="solid" /> : undefined}
             onPress={() => router.push(PROFILE_HREFS.friends)}
             testID="profile-friends"
           />

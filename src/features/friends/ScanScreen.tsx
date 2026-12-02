@@ -7,7 +7,7 @@ import type { AppStateLike } from '@/data/foreground';
 import { defaultPermissionsAdapter } from '@/features/permissions/usePermissionHealth';
 
 import { TopBar } from '@/features/settings/parts';
-import { parseAddLink, profileHref } from '@/features/social/links';
+import { friendInviteHref, parseAddLink, parseFriendInviteLink, profileHref } from '@/features/social/links';
 import { Banner, Button, Screen, Text, useTheme } from '@/ui';
 
 import { friendsCopy as copy } from './copy';
@@ -17,8 +17,10 @@ const REJECT_MS = 2_500;
 
 /**
  * `/friends/scan`: the camera is asked for only here, when this screen opens. A code is read only
- * if it is exactly `roadwise://add/<username>`; anything else (a URL, another app's code) is
- * refused with one line and never opened. A camera that won't start says so in place of the
+ * if it is exactly a friend invite link (`parseFriendInviteLink`: `roadwise://f/<code>`, or
+ * `https://<link domain>/f/<code>`), which opens `/f/<code>` and adds that friend at once, or an
+ * older `roadwise://add/<username>` code, which opens that driver's profile; anything else (another
+ * URL, another app's code) is refused with one line and never opened. A camera that won't start says so in place of the
  * viewfinder. The permission is read again on every return to the front (`appState`: a test's
  * stand-in, React Native's by default).
  */
@@ -49,6 +51,12 @@ export function ScanScreen({ appState = AppState }: { appState?: AppStateLike })
 
   const onScan = (result: BarcodeScanningResult) => {
     if (done.current) return;
+    const code = parseFriendInviteLink(result.data);
+    if (code) {
+      done.current = true;
+      router.replace(friendInviteHref(code));
+      return;
+    }
     const username = parseAddLink(result.data);
     if (username) {
       done.current = true;

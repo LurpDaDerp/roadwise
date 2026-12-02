@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { withAlpha } from '../sky/color';
@@ -16,6 +16,8 @@ export type FloatingTabBarProps = {
         title?: string;
         tabBarAccessibilityLabel?: string;
         tabBarButtonTestID?: string;
+        /** A short count drawn on the icon's corner ("3", "9+"); nothing when unset. The label says it. */
+        tabBarBadge?: string | number;
         tabBarIcon?: (p: { focused: boolean; color: string; size: number }) => ReactNode;
       };
     }
@@ -27,16 +29,27 @@ export type FloatingTabBarProps = {
   insets: { bottom: number };
 };
 
+/** A tab badge's text: nothing at 0, the count up to 9, then "9+". */
+export function tabBadgeText(count: number): string | undefined {
+  if (!(count > 0)) return undefined;
+  return count > 9 ? '9+' : String(Math.floor(count));
+}
+
 /** The pill's height and the disc that marks the current tab. */
 export const TAB_BAR_HEIGHT = 64;
 const DISC = 48;
 const SIDE = 24;
+/** The badge: its height (and least width), and its red, the same in light and dark (white reads on it at 4.5:1 and more). */
+const BADGE = 18;
+const BADGE_FILL = '#D92D20';
 
 /**
  * The tab bar: an ink pill floating over the bottom of the page (charcoal in dark), one icon per
  * tab, the current tab on a paper disc that slides between them. Icons only on screen; each tab
- * speaks its name, its role and whether it is selected. It sits in its own band below the
- * screens, with a short fade above it, so no screen needs to pad around it.
+ * speaks its name, its role and whether it is selected. A tab's badge (`tabBarBadge`) is a small
+ * red count on its icon's top-right corner, ringed in the pill's colour; the tab's accessibility
+ * label carries its meaning. It sits in its own band below the screens, with a short fade above
+ * it, so no screen needs to pad around it.
  */
 export function FloatingTabBar({ state, descriptors, navigation, insets }: FloatingTabBarProps) {
   const t = useTheme();
@@ -119,7 +132,35 @@ export function FloatingTabBar({ state, descriptors, navigation, insets }: Float
               onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}
               style={({ pressed }) => ({ flex: 1, height: TAB_BAR_HEIGHT, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}
             >
-              {o.tabBarIcon?.({ focused, color: focused ? onDisc : idle, size: 22 })}
+              <View>
+                {o.tabBarIcon?.({ focused, color: focused ? onDisc : idle, size: 22 })}
+                {o.tabBarBadge !== undefined && o.tabBarBadge !== '' ? (
+                  <View
+                    pointerEvents="none"
+                    accessible={false}
+                    importantForAccessibility="no-hide-descendants"
+                    testID={`tab-badge-${route.name}`}
+                    style={{
+                      position: 'absolute',
+                      top: -7,
+                      left: 13,
+                      minWidth: BADGE,
+                      height: BADGE,
+                      paddingHorizontal: 4,
+                      borderRadius: BADGE / 2,
+                      borderWidth: 2,
+                      borderColor: focused ? disc : pill,
+                      backgroundColor: BADGE_FILL,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 10, lineHeight: 12, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+                      {String(o.tabBarBadge)}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             </Pressable>
           );
         })}

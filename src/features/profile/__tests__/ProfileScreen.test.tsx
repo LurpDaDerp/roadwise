@@ -69,7 +69,7 @@ beforeEach(() => {
 });
 afterEach(() => clearQueryClients());
 
-it('the card: the Safety Rating with its week, your totals; six of the 13 achievements, unlocked first; a badge for friend requests; no points', async () => {
+it('the card: the Safety Rating with its week, your totals; six of the 13 achievements, unlocked first; no friend requests (the Friends tab has them); no points', async () => {
   answerRpc(mockRpc, {
     get_my_summary: summary(),
     list_friends: { friends: [], incoming: [{ user_id: 'x', username: 'newbie' }], outgoing: [] },
@@ -92,7 +92,8 @@ it('the card: the Safety Rating with its week, your totals; six of the 13 achiev
   expect(screen.queryByTestId(/achievement-(streak_10|phone_free_25)/)).toBeNull();
   expect(within(screen.getByTestId('profile-achievements')).getAllByTestId(/^achievement-/)).toHaveLength(6);
   expect(screen.queryByTestId('achievement-spot_cleared-locked')).toBeNull();
-  expect(await screen.findByText(profileCopy.rows.requests(1))).toBeOnTheScreen();
+  expect(screen.queryByText(/request/i)).toBeNull();
+  expect(mockRpc).not.toHaveBeenCalledWith('list_friends', expect.anything());
   expect(screen.queryByText(NO_POINTS)).toBeNull();
 
   expect(screen.getByLabelText('Wrapped, Your monthly recaps')).toBeOnTheScreen();

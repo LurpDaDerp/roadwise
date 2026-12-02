@@ -155,18 +155,20 @@ export function resolveGate(
 /** A friend link's landing (`roadwise://add/<name>` → `/u/<name>`). */
 const PROFILE_HREF = /^\/u\/([a-z0-9_]{3,20})$/;
 const ADD_LINK = /^\/add\/([A-Za-z0-9_]{3,20})$/;
+/** A friend invite's landing (`/f/<code>`), which makes the two drivers friends once setup is done. */
+const INVITE_HREF = /^\/f\/[A-Za-z0-9]{10}$/;
 
 /**
  * The deep links the onboarding gate holds for later (`onboarding.pendingHref`): the shapes the
- * notification router allows (Task 5), plus a friend's profile, which a new driver is the most
- * likely to open before setup.
+ * notification router allows (Task 5), plus a friend's profile and a friend invite, which a new
+ * driver is the most likely to open before setup.
  * Anchored, and normalised to one form each, so a held value can only ever be one of these screens.
  */
-export const PENDING_HREF_ALLOWLIST: readonly RegExp[] = [...ALLOWED_HREFS, PROFILE_HREF];
+export const PENDING_HREF_ALLOWLIST: readonly RegExp[] = [...ALLOWED_HREFS, PROFILE_HREF, INVITE_HREF];
 
 export function pendingHrefFor(pathname: unknown): string | null {
   if (typeof pathname !== 'string') return null;
-  if (isAllowedHref(pathname) || PROFILE_HREF.test(pathname)) return pathname;
+  if (isAllowedHref(pathname) || PROFILE_HREF.test(pathname) || INVITE_HREF.test(pathname)) return pathname;
   const add = ADD_LINK.exec(pathname);
   if (add) return `/u/${add[1]!.toLowerCase()}`;
   return null;

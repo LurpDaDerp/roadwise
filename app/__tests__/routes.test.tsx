@@ -58,6 +58,7 @@ const V3_ROUTES = [
   '(app)/wrapped/index.tsx',
   '(app)/wrapped/[month].tsx',
   '(app)/w/[id].tsx',
+  '(app)/f/[code].tsx',
   'legal/[doc].tsx',
 ];
 

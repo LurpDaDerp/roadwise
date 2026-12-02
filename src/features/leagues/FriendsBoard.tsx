@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { FlatList, RefreshControl, View } from 'react-native';
 
 import { useUnits } from '@/data/queries/units';
+import { useFriends } from '@/features/social/api';
 import { distanceIn, formatDistance, formatDistanceProgress, type Units } from '@/lib/units';
 import { Card, EmptyState, useTheme } from '@/ui';
 
@@ -11,6 +12,7 @@ import { useFriendsBoard } from './api';
 import { BoardNote, BoardRow, ListSkeleton, LoadFailed, RefreshFailedNote, RowSeparator, usePullRefresh } from './components';
 import { leaguesCopy } from './copy';
 import { rankFriendsBoard, ratingText, type RankedFriendRow } from './model';
+import { namedRequests, PendingRequests } from './PendingRequests';
 import { FRIENDS_ADD_HREF, profileHref } from './routes';
 
 const copy = leaguesCopy.friends;
@@ -23,19 +25,27 @@ export function boardSubtitle(r: Pick<RankedFriendRow, 'rank' | 'miles_90d'>, un
   return copy.toRating(`${p.done} of ${p.target} ${units}`);
 }
 
-/** The Friends tab's board: you and your friends, ranked by Safety Rating over the last 90 days. */
+/**
+ * The Friends tab's board: the friend requests waiting on someone (`PendingRequests`, only when
+ * there are any), then you and your friends, ranked by Safety Rating over the last 90 days. A pull
+ * reads both again.
+ */
 export function FriendsBoard() {
   const t = useTheme();
   const router = useRouter();
   const units = useUnits();
   const q = useFriendsBoard();
-  const pull = usePullRefresh(q.refetch);
+  const friends = useFriends();
+  const pull = usePullRefresh(() => Promise.allSettled([q.refetch(), friends.refetch()]));
   const rows = useMemo(() => (q.data ? rankFriendsBoard(q.data) : []), [q.data]);
   const anyUnrated = rows.some((r) => r.rank === null);
+  const waiting = namedRequests(friends.data);
+  const pending = waiting.incoming.length + waiting.outgoing.length > 0;
 
   if (q.data === undefined) {
     return (
       <View style={{ padding: t.space.lg, gap: t.space.md }}>
+        <PendingRequests />
         {q.isError ? <LoadFailed onRetry={() => void q.refetch()} /> : <ListSkeleton />}
       </View>
     );
@@ -48,7 +58,14 @@ export function FriendsBoard() {
       keyExtractor={(r) => r.user_id}
       contentContainerStyle={{ padding: t.space.lg }}
       ItemSeparatorComponent={RowSeparator}
-      ListHeaderComponent={q.isError ? <View style={{ paddingBottom: t.space.md }}><RefreshFailedNote /></View> : null}
+      ListHeaderComponent={
+        pending || q.isError ? (
+          <View style={{ gap: t.space.md, paddingBottom: t.space.md }}>
+            <PendingRequests />
+            {q.isError ? <RefreshFailedNote /> : null}
+          </View>
+        ) : null
+      }
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={t.onSky.text} />}
       renderItem={({ item }) => {
         const rated = item.rank !== null;

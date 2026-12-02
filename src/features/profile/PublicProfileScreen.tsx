@@ -8,9 +8,11 @@ import { useUnits } from '@/data/queries/units';
 import { passengerRidesShown, usePassengerRides } from '@/data/server/passengerRides';
 import { recapCopy } from '@/features/drives/copy';
 import { formatStat, STAT_LABEL } from '@/features/drives/stats';
+import { friendsCopy } from '@/features/friends/copy';
 import { backOrHome, TopBar } from '@/features/settings/parts';
 import { useHeatmap, useMemberStats, useProfile, useServerAction, type PublicProfile, type Relationship } from '@/features/social/api';
 import { isNotFound } from '@/features/social/errors';
+import { FRIENDS_TAB_HREF } from '@/features/social/links';
 import { ReportSheet } from '@/features/social/ReportSheet';
 import { Banner, Button, Card, EmptyState, IconButton, Screen, Sheet, Skeleton, StatTile, Text, useTheme, type IconName } from '@/ui';
 
@@ -21,7 +23,8 @@ import { RouteHeatMap } from './RouteHeatMap';
 
 const copy = profileCopy.public;
 
-export type RelationAction = 'send' | 'cancel' | 'accept' | 'decline' | 'remove';
+/** `respond` opens the Friends tab, where an incoming request is answered. */
+export type RelationAction = 'send' | 'cancel' | 'respond' | 'remove';
 
 /** The buttons a relationship shows, primary first. Self shows none. */
 export function relationshipButtons(rel: Relationship): { label: string; action: RelationAction; variant: 'primary' | 'secondary' | 'ghost'; icon: IconName }[] {
@@ -31,10 +34,7 @@ export function relationshipButtons(rel: Relationship): { label: string; action:
     case 'outgoing':
       return [{ label: copy.requested, action: 'cancel', variant: 'secondary', icon: 'time-outline' }];
     case 'incoming':
-      return [
-        { label: copy.accept, action: 'accept', variant: 'primary', icon: 'checkmark' },
-        { label: copy.decline, action: 'decline', variant: 'ghost', icon: 'close' },
-      ];
+      return [{ label: copy.respond, action: 'respond', variant: 'primary', icon: 'people' }];
     case 'friend':
       return [{ label: copy.friends, action: 'remove', variant: 'secondary', icon: 'people' }];
     case 'self':
@@ -42,11 +42,9 @@ export function relationshipButtons(rel: Relationship): { label: string; action:
   }
 }
 
-const RPC: Record<RelationAction, { fn: string; args: (id: string) => Record<string, unknown> }> = {
+const RPC: Record<Exclude<RelationAction, 'respond'>, { fn: string; args: (id: string) => Record<string, unknown> }> = {
   send: { fn: 'send_friend_request', args: (id) => ({ p_user_id: id }) },
   cancel: { fn: 'cancel_friend_request', args: (id) => ({ p_user_id: id }) },
-  accept: { fn: 'respond_friend_request', args: (id) => ({ p_user_id: id, p_accept: true }) },
-  decline: { fn: 'respond_friend_request', args: (id) => ({ p_user_id: id, p_accept: false }) },
   remove: { fn: 'remove_friend', args: (id) => ({ p_user_id: id }) },
 };
 
@@ -60,12 +58,14 @@ function confirm(title: string, body: string | undefined, yes: string, no: strin
 }
 
 /**
- * `/u/<username>`: another driver's card, the friend button for where the two of you are, then
+ * `/u/<username>`: another driver's card, the friend button for where the two of you are (Add
+ * friend, Requested, Friends, or for a request to you "Respond in Friends", which opens the
+ * Friends tab where requests are answered), then
  * what they share with you as a friend: their category scores, badges, 30-day stats and heat map,
  * each only when they turned it on. A friend's passenger rides this month show under the buttons
  * whatever they share, when there are any. Report / Block. Not found and blocked look the same.
  */
-export function PublicProfileScreen({ username }: { username: string }) {
+export function PublicProfileScreen({ username, added = false }: { username: string; added?: boolean }) {
   const th = useTheme();
   const router = useRouter();
   const profile = useProfile(username);
@@ -80,6 +80,10 @@ export function PublicProfileScreen({ username }: { username: string }) {
 
   const relate = async (a: RelationAction) => {
     if (!p) return;
+    if (a === 'respond') {
+      router.navigate(FRIENDS_TAB_HREF);
+      return;
+    }
     if (a === 'cancel' && !(await confirm(copy.cancelTitle(p.username), undefined, copy.cancelRequest, copy.keep))) return;
     if (a === 'remove' && !(await confirm(copy.removeTitle(p.username), copy.removeBody, copy.remove, copy.keep))) return;
     await action.run(RPC[a].fn, RPC[a].args(p.user_id));
@@ -116,6 +120,8 @@ export function PublicProfileScreen({ username }: { username: string }) {
         trailing={others ? <IconButton icon="ellipsis-horizontal" accessibilityLabel={copy.more} onPress={() => setMenu(true)} testID="profile-more" /> : undefined}
       />
       <ProfileHeader username={p.username} safetyRating={p.safety_rating} ranked={p.ranked} />
+      {/* Arrived from their invite link (`/f/<code>`): say it worked. */}
+      {added && p.relationship === 'friend' ? <Banner tone="success" message={friendsCopy.invite.added(p.username)} testID="invite-added" /> : null}
       {action.error ? <Banner tone="danger" message={action.error} testID="relationship-error" /> : null}
       <RelationshipButtons rel={p.relationship} pending={action.pending !== null} onPress={(a) => void relate(a)} />
       {sees && passengerRides !== null ? (

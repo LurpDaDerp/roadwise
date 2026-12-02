@@ -26,6 +26,8 @@ export const en = {
   'tabs.home': 'Home',
   'tabs.analytics': 'Analytics',
   'tabs.friends': 'Friends',
+  'tabs.friendRequestsOne': '1 friend request',
+  'tabs.friendRequestsMany': '{count} friend requests',
   'tabs.profile': 'Profile',
   'home.signOut': 'Sign out',
   'format.distanceMi': '{value} mi',

@@ -18,7 +18,8 @@ export type ServerRoot =
   | 'memberStats'
   | 'heatmap'
   | 'notificationPrefs'
-  | 'passengerRides';
+  | 'passengerRides'
+  | 'friendInvite';
 
 const FRIENDSHIP: readonly ServerRoot[] = ['friends', 'profile', 'search', 'friends-board', 'memberStats', 'heatmap'];
 
@@ -28,6 +29,7 @@ const WRITE_ROOTS: Readonly<Record<string, readonly ServerRoot[] | 'all'>> = {
   respond_friend_request: FRIENDSHIP,
   cancel_friend_request: FRIENDSHIP,
   remove_friend: FRIENDSHIP,
+  accept_friend_invite: FRIENDSHIP,
   block_user: 'all',
   unblock_user: 'all',
   report_target: [],
@@ -49,6 +51,11 @@ export function invalidateAfterWrite(qc: QueryClient, fn: string): Promise<void>
   const roots = WRITE_ROOTS[fn] ?? 'all';
   if (roots === 'all') return qc.invalidateQueries({ queryKey: ['server'] });
   if (roots.length === 0) return Promise.resolve();
+  return qc.invalidateQueries({ predicate: inRoots(roots) });
+}
+
+/** Refetches the named roots now (those on screen) and marks the rest stale: a server change this phone learned of (a push). */
+export function invalidateRoots(qc: QueryClient, roots: readonly ServerRoot[]): Promise<void> {
   return qc.invalidateQueries({ predicate: inRoots(roots) });
 }
 

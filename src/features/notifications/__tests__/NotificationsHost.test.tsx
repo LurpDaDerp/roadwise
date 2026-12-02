@@ -169,7 +169,8 @@ test('a friend request or the weekly recap tapped while a drive records keeps th
     actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
     notification: { date, request: { identifier: `push-${date}`, content: { data: { url } } } },
   });
-  for (const [url, date] of [['/friends', 33], ['/home', 34], ['/drives', 35]] as const) {
+  // The friend-request push opens the Friends tab.
+  for (const [url, date, opens] of [['/friends', 33, '/leagues'], ['/home', 34, '/home'], ['/drives', 35, '/drives']] as const) {
     const h = await mount({ drive: 'recording' });
     await act(async () => mockNotifications.listener!(push(url, date)));
     await h.settle();
@@ -177,7 +178,7 @@ test('a friend request or the weekly recap tapped while a drive records keeps th
     await h.setDrive('closing');
     expect(h.navigate).not.toHaveBeenCalled();
     await h.setDrive('idle');
-    expect(h.navigate.mock.calls).toEqual([[url]]);
+    expect(h.navigate.mock.calls).toEqual([[opens]]);
   }
 });
 
@@ -232,14 +233,14 @@ test('any note tapped while the driving screen is the top route keeps it, and op
     notification: { date, request: { identifier: `push-${date}`, content: { data: { url } } } },
   });
   try {
-    for (const [url, date] of [['/friends', 36], ['/drives', 37]] as const) {
+    for (const [url, date, opens] of [['/friends', 36, '/leagues'], ['/drives', 37, '/drives']] as const) {
       mockPathname = '/drive';
       const h = await mount();
       await act(async () => mockNotifications.listener!(push(url, date)));
       await h.settle();
       expect(h.navigate).not.toHaveBeenCalled();
       await h.setPathname('/drives/trip-9');
-      expect(h.navigate.mock.calls).toEqual([[url]]);
+      expect(h.navigate.mock.calls).toEqual([[opens]]);
     }
   } finally {
     mockPathname = '/home';

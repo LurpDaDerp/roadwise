@@ -3,15 +3,7 @@ import { formatRating, UNRANKED } from '@/lib/rating';
 export const friendsCopy = {
   title: 'Friends',
   add: 'Add friends',
-  incoming: 'Friend requests',
   friends: 'Your friends',
-  outgoing: 'Sent requests',
-  accept: 'Accept',
-  decline: 'Decline',
-  declineLabel: (u: string) => `Decline ${u}`,
-  cancel: 'Cancel',
-  cancelHint: (u: string) => `Cancels your request to ${u}`,
-  acceptHint: (u: string) => `Adds ${u} as a friend`,
   rating: (r: number | null) => (r === null ? UNRANKED : `Safety Rating ${formatRating(r, true)}`),
   empty: 'No friends yet',
   emptyBody: 'Add friends by username or QR code to compare Safety Ratings.',
@@ -25,9 +17,11 @@ export const friendsCopy = {
   noResults: (q: string) => `No usernames start with "${q}".`,
   searchError: "Couldn't search. Try again.",
   myCode: 'Your code',
-  myCodeBody: 'Friends scan this with RoadWise to add you.',
+  myCodeBody: 'Friends who scan this code or open your link can add you without a request.',
+  codeError: "Couldn't load your code.",
   share: 'Share your link',
-  shareMessage: (link: string) => `Add me on RoadWise: ${link}`,
+  /** The line that goes with the shared link (`shareLink` adds the link). */
+  shareLine: 'Add me as a friend on RoadWise.',
   scan: 'Scan a code',
   noUsername: 'Pick a username first to get your code.',
 
@@ -39,4 +33,23 @@ export const friendsCopy = {
   cameraDenied: 'Turn on camera access for RoadWise in Settings to scan codes.',
   notOurs: "That's not a RoadWise friend code.",
   noCamera: "This phone's camera isn't available.",
+
+  /** `/f/<code>`: a friend's invite link. Nothing changes until the driver confirms. */
+  invite: {
+    loading: 'Loading the invite…',
+    invited: (u: string) => `${u} invited you to be friends on RoadWise.`,
+    addBody: "You'll be friends right away and can compare Safety Ratings.",
+    add: (u: string) => `Add ${u} as a friend`,
+    notNow: 'Not now',
+    alreadyTitle: (u: string) => `You're already friends with ${u}`,
+    alreadyBody: 'Open their profile to see what they share with you.',
+    seeProfile: 'See profile',
+    failedTitle: "Couldn't open this invite",
+    selfTitle: 'This is your invite link',
+    selfBody: 'Share it with friends so they can add you without a request.',
+    goToFriends: 'Go to Friends',
+    retry: 'Try again',
+    /** The banner on the new friend's profile. */
+    added: (u: string) => `You're now friends with ${u}.`,
+  },
 } as const;

@@ -1,4 +1,18 @@
-import { addLink, parseAddLink, parseWrappedLink, profileHref, USERNAME_RE, WRAPPED_ARCHIVE_HREF, wrappedHref, wrappedLink, wrappedMonthHref } from '../links';
+import {
+  addLink,
+  friendInviteHref,
+  friendInviteLink,
+  INVITE_CODE_RE,
+  parseAddLink,
+  parseFriendInviteLink,
+  parseWrappedLink,
+  profileHref,
+  USERNAME_RE,
+  WRAPPED_ARCHIVE_HREF,
+  wrappedHref,
+  wrappedLink,
+  wrappedMonthHref,
+} from '../links';
 
 jest.mock('@/lib/linkDomain', () => ({ linkDomain: () => null }));
 
@@ -82,5 +96,44 @@ describe('a shared Wrapped link', () => {
     expect(wrappedHref(ID)).toBe('/w/Ab3dEf7hJk9m');
     expect(WRAPPED_ARCHIVE_HREF).toBe('/wrapped');
     expect(wrappedMonthHref('2026-10')).toBe('/wrapped/2026-10');
+  });
+});
+
+describe('a friend invite link', () => {
+  const CODE = 'Ab3dEf7hJk';
+
+  it('is roadwise://f/<code> until a link domain is set, then https://<domain>/f/<code>', () => {
+    expect(friendInviteLink(CODE, null)).toBe('roadwise://f/Ab3dEf7hJk');
+    expect(friendInviteLink(CODE, 'roadwise.app')).toBe('https://roadwise.app/f/Ab3dEf7hJk');
+    expect(INVITE_CODE_RE.test(CODE)).toBe(true);
+  });
+
+  it.each([
+    ['roadwise://f/Ab3dEf7hJk', null],
+    ['roadwise:///f/Ab3dEf7hJk/', null],
+    ['https://roadwise.app/f/Ab3dEf7hJk', 'roadwise.app'],
+    ['https://RoadWise.app/f/Ab3dEf7hJk', 'roadwise.app'],
+    ['  https://roadwise.app/f/Ab3dEf7hJk/?utm_source=ig  ', 'roadwise.app'],
+    ['roadwise://f/Ab3dEf7hJk#x', null],
+  ])('reads %p (domain %p) as the code', (raw, domain) => {
+    expect(parseFriendInviteLink(raw, domain)).toBe(CODE);
+  });
+
+  it.each([
+    ['https://roadwise.app/f/Ab3dEf7hJk', null],
+    ['https://evil.test/f/Ab3dEf7hJk', 'roadwise.app'],
+    ['http://roadwise.app/f/Ab3dEf7hJk', 'roadwise.app'],
+    ['roadwise://f/short', null],
+    ['roadwise://f/Ab3dEf7hJk9m', null],
+    ['roadwise://f/Ab3dEf7hJk/extra', null],
+    ['roadwise://w/Ab3dEf7hJk9m', null],
+    ['roadwise://add/swift_fox', null],
+    [null, null],
+  ])('rejects %p (domain %p)', (raw, domain) => {
+    expect(parseFriendInviteLink(raw, domain)).toBeNull();
+  });
+
+  it('opens /f/<code>, the code as it came (it is case-sensitive)', () => {
+    expect(friendInviteHref(CODE)).toBe('/f/Ab3dEf7hJk');
   });
 });

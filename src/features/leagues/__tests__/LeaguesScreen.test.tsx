@@ -26,7 +26,9 @@ const board = [
   friendRow('rookie', { rank: 4, value: null, ranked: false, miles_90d: 4.6 }),
 ];
 
-const wire = (over: Record<string, unknown> = {}) => respond({ get_friends_board: board, ...over });
+const NO_REQUESTS = { friends: [], incoming: [], outgoing: [] };
+const wire = (over: Record<string, unknown> = {}) => respond({ get_friends_board: board, list_friends: NO_REQUESTS, ...over });
+const card = (username: string) => ({ user_id: `id-${username}`, username, safety_rating: null, ranked: false });
 
 const NO_POINTS = /\bpoints?\b|\bpts\b|level|weekly|global|leaderboard/i;
 
@@ -129,4 +131,26 @@ test('a failed first load offers a retry, on paper', async () => {
   wire();
   await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByTestId('friend-row-amy')).toBeOnTheScreen();
+});
+
+test('no friend request waiting: no Pending card', async () => {
+  wire();
+  await renderScreen(<LeaguesScreen />);
+  await screen.findByTestId('friend-row-amy');
+  expect(screen.queryByTestId('pending-requests')).toBeNull();
+});
+
+test('friend requests sit in a Pending card above the board, on paper: Accept and Decline, then Cancel for a sent one', async () => {
+  wire({ list_friends: { friends: [], incoming: [card('newbie')], outgoing: [card('crush')] }, respond_friend_request: null, cancel_friend_request: null });
+  await renderScreen(<LeaguesScreen />);
+  const pending = await screen.findByTestId('pending-requests');
+  expect(within(pending).getByRole('header', { name: 'Pending' })).toBeOnTheScreen();
+  expect(ground(screen.getByLabelText('newbie, Wants to be friends'))).toBe('#FFFFFF');
+  expect(screen.getByLabelText('crush, Request sent')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByTestId('accept-newbie'));
+  expect(callsTo('respond_friend_request')).toEqual([{ p_user_id: 'id-newbie', p_accept: true }]);
+  await fireEvent.press(await screen.findByTestId('cancel-crush'));
+  expect(callsTo('cancel_friend_request')).toEqual([{ p_user_id: 'id-crush' }]);
+  await fireEvent.press(screen.getByLabelText('newbie, Wants to be friends'));
+  expect(router.push).toHaveBeenCalledWith('/u/newbie');
 });

@@ -13,6 +13,7 @@ const KNOWN: readonly (readonly [string, string])[] = [
   ['you have reached the friend limit', "You've hit the 200-friend limit. Remove someone to add someone new."],
   ['that user has reached the friend limit', "They've reached their friend limit."],
   ['no such request', "That request isn't there anymore."],
+  ['invite not found', "That invite link doesn't work. Ask your friend to send it again."],
   ['not friends', "You're not friends anymore."],
   ['you have reached the block limit', "You've blocked as many people as you can."],
   ['not blocked', "They're already unblocked."],

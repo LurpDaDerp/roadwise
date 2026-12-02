@@ -82,6 +82,20 @@ export function useFriends(opts: { enabled?: boolean; staleMs?: number } = {}): 
   return useServerQuery<FriendsList>(['friends'], 'list_friends', undefined, opts);
 }
 
+/**
+ * The caller's friend invite code (`my_friend_invite`, made on the first call and kept). It never
+ * changes, so it is read once in a long while.
+ */
+export function useFriendInvite(opts: { enabled?: boolean } = {}): UseQueryResult<string> {
+  return useServerQuery<string>(['friendInvite'], 'my_friend_invite', undefined, { staleMs: SERVER_SLOW_STALE_MS, ...opts });
+}
+
+/** `accept_friend_invite`: friends at once, or the caller's own link. A refusal throws. */
+export interface InviteResult {
+  status: 'friends' | 'self';
+  username: string;
+}
+
 export function useBlocked(): UseQueryResult<BlockedUser[]> {
   return useServerQuery<BlockedUser[]>(['blocked'], 'list_blocked', undefined, { staleMs: SERVER_SLOW_STALE_MS });
 }

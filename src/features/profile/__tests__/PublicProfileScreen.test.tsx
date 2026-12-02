@@ -19,7 +19,7 @@ jest.mock('@/data/server/rpc', () => {
 });
 jest.mock('@/data/supabase/client', () => ({ supabase: {} }));
 jest.mock('@/data/supabase/session', () => ({ useSession: () => ({ session: { user: { id: 'me' } } }) }));
-const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
+const mockRouter = { push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual<typeof import('react')>('react');
   return {
@@ -110,7 +110,7 @@ describe('relationship buttons', () => {
   it.each<[Relationship, string[]]>([
     ['none', ['Add friend']],
     ['outgoing', ['Requested']],
-    ['incoming', ['Accept', 'Decline']],
+    ['incoming', ['Respond in Friends']],
     ['friend', ['Friends']],
     ['self', []],
   ])('%s shows %p', (rel, labels) => {
@@ -129,16 +129,18 @@ describe('relationship buttons', () => {
     await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('send_friend_request', { p_user_id: 'u-fox' }));
   });
 
-  it('Accept and Decline answer an incoming request', async () => {
+  it('a request to you is answered on the Friends tab: the button opens it and answers nothing here', async () => {
     await show(profile({ relationship: 'incoming' }));
-    await tap('relationship-accept');
-    await waitFor(() =>
-      expect(mockRpc).toHaveBeenCalledWith('respond_friend_request', { p_user_id: 'u-fox', p_accept: true })
-    );
-    await tap('relationship-decline');
-    await waitFor(() =>
-      expect(mockRpc).toHaveBeenCalledWith('respond_friend_request', { p_user_id: 'u-fox', p_accept: false })
-    );
+    await tap('relationship-respond');
+    expect(mockRouter.navigate).toHaveBeenCalledWith('/leagues');
+    expect(mockRpc).not.toHaveBeenCalledWith('respond_friend_request', expect.anything());
+  });
+
+  it('arrived from their invite link: says you are friends now', async () => {
+    serve(profile({ relationship: 'friend' }));
+    const w = await appWorld();
+    await w.render(<PublicProfileScreen username="swift_fox" added />);
+    expect(await screen.findByTestId('invite-added', {}, { timeout: 3000 })).toHaveTextContent(/You're now friends with swift_fox./);
   });
 
   it('Friends asks before removing', async () => {
@@ -169,24 +171,27 @@ describe('relationship buttons', () => {
     expect(await screen.findByText("You've hit the 200-friend limit. Remove someone to add someone new.")).toBeOnTheScreen();
   });
 
-  it('an answer refused because the request is gone re-reads the profile: Accept and Decline give way to Add friend, the line stays', async () => {
-    let rel: Relationship = 'incoming';
+  it('a cancel refused because the request is gone re-reads the profile: Requested gives way to Add friend, the line stays', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _b, buttons) => {
+      buttons?.find((b) => b.style === 'destructive')?.onPress?.();
+    });
+    let rel: Relationship = 'outgoing';
     mockRpc.mockImplementation(async (fn: string) => {
       if (fn === 'get_profile') return profile({ relationship: rel });
-      if (fn === 'respond_friend_request') throw new RpcError('no such request', 'P0002');
+      if (fn === 'cancel_friend_request') throw new RpcError('no such request', 'P0002');
       return null;
     });
     const w = await appWorld();
     await w.render(<PublicProfileScreen username="Swift_Fox" />);
-    await screen.findByTestId('relationship-accept', {}, { timeout: 3000 });
-    // They cancelled the request while this profile sat in the cache.
+    await screen.findByTestId('relationship-cancel', {}, { timeout: 3000 });
+    // They answered the request while this profile sat in the cache.
     rel = 'none';
-    await tap('relationship-accept');
+    await tap('relationship-cancel');
     expect(await screen.findByText("That request isn't there anymore.")).toBeOnTheScreen();
     expect(await screen.findByTestId('relationship-send')).toBeOnTheScreen();
-    expect(screen.queryByTestId('relationship-accept')).toBeNull();
-    expect(screen.queryByTestId('relationship-decline')).toBeNull();
+    expect(screen.queryByTestId('relationship-cancel')).toBeNull();
     expect(screen.getByTestId('relationship-error')).toBeOnTheScreen();
+    alert.mockRestore();
     expect(mockRpc.mock.calls.filter(([fn]) => fn === 'get_profile')).toHaveLength(2);
   });
 });

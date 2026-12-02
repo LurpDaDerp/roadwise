@@ -4,9 +4,10 @@ import type { ComponentProps } from 'react';
 import { View, type ColorValue } from 'react-native';
 
 import { useDrive } from '@/drive/useDrive';
+import { useIncomingRequestCount } from '@/features/friends/incomingRequests';
 import { t } from '@/i18n';
 import { SkyBackdrop, SkyScrollProvider, useSkyFocus, useTheme } from '@/ui';
-import { FloatingTabBar, type FloatingTabBarProps } from '@/ui/nav/FloatingTabBar';
+import { FloatingTabBar, tabBadgeText, type FloatingTabBarProps } from '@/ui/nav/FloatingTabBar';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -18,8 +19,10 @@ function tabIcon(outline: IconName, filled: IconName) {
 
 /**
  * The signed-in shell: Home · Analytics · Friends · Profile over the page's sky, with the floating
- * pill tab bar. Driving is a full-screen flow outside it (and draws none of the sky). The sky's
- * weather layer runs only while this shell is in front and no drive is recording.
+ * pill tab bar. The Friends tab carries a badge with the number of friend requests waiting for an
+ * answer (`useIncomingRequestCount`), and says it. Driving is a full-screen flow outside it (and
+ * draws none of the sky). The sky's weather layer runs only while this shell is in front and no
+ * drive is recording.
  */
 export default function TabsLayout() {
   return (
@@ -37,6 +40,12 @@ function Shell() {
   // Nothing moves behind Home while a drive records, even with the driver back on the tabs; the
   // status bar still follows the sky whenever the tabs are in front.
   const recording = useDrive((d) => d.status === 'recording');
+  const requests = useIncomingRequestCount();
+  const friendsTitle = t('tabs.friends');
+  const friendsLabel =
+    requests > 0
+      ? `${friendsTitle}, ${requests === 1 ? t('tabs.friendRequestsOne') : t('tabs.friendRequestsMany', { count: requests })}`
+      : friendsTitle;
 
   return (
     <View style={{ flex: 1, backgroundColor: th.colors.bg }}>
@@ -56,7 +65,12 @@ function Shell() {
         />
         <Tabs.Screen
           name="leagues"
-          options={{ title: t('tabs.friends'), tabBarIcon: tabIcon('people-outline', 'people') }}
+          options={{
+            title: friendsTitle,
+            tabBarIcon: tabIcon('people-outline', 'people'),
+            tabBarBadge: tabBadgeText(requests),
+            tabBarAccessibilityLabel: friendsLabel,
+          }}
         />
         <Tabs.Screen
           name="profile"

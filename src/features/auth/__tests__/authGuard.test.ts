@@ -183,6 +183,11 @@ describe('pendingHrefFor (the deep links a gate may hold)', () => {
     // A friend's profile, normalised to one form.
     ['/u/maya_16', '/u/maya_16'],
     ['/add/Maya_16', '/u/maya_16'],
+    // A friend invite, held as it came: its code is case-sensitive.
+    ['/f/Ab3dEf7hJk', '/f/Ab3dEf7hJk'],
+    ['/f/short', null],
+    ['/f/Ab3dEf7hJk?x=1', null],
+    ['/f/Ab3dEf7hJk/x', null],
     ['/u/a', null],
     ['/u/maya?x=1', null],
     // Clans are gone: an old invite link is not held.

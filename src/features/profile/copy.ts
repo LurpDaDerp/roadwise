@@ -27,8 +27,7 @@ export const profileCopy = {
   },
 
   rows: {
-    friends: { title: 'Friends', subtitle: 'Add by username or QR code' },
-    requests: (n: number) => (n === 1 ? '1 request' : `${n} requests`),
+    friends: { title: 'Friends', subtitle: 'All your friends' },
     wrapped: { title: 'Wrapped', subtitle: 'Your monthly recaps' },
     heatmap: { title: 'Heat map', subtitle: 'Who can see your routes' },
     how: { title: 'How scores work', subtitle: 'Drive scores and your Safety Rating' },
@@ -70,8 +69,8 @@ export const profileCopy = {
     notFoundBody: 'Check the username and try again.',
     addFriend: 'Add friend',
     requested: 'Requested',
-    accept: 'Accept',
-    decline: 'Decline',
+    /** An incoming request: answered on the Friends tab. */
+    respond: 'Respond in Friends',
     friends: 'Friends',
     cancelTitle: (u: string) => `Cancel your request to ${u}?`,
     cancelRequest: 'Cancel request',

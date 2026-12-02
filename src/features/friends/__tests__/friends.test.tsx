@@ -1,6 +1,7 @@
 /**
- * Friends: requests answered and cancelled from the list, search only from 3 letters, the QR code
- * holds the add link, and the scanner opens only a RoadWise add link.
+ * Friends: requests answered and cancelled from the Friends tab's Pending card, the full friends
+ * list, search only from 3 letters, the QR code holds the invite link, the invite link adds the
+ * friend at once, and the scanner opens only a RoadWise invite or add link.
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
@@ -8,9 +9,12 @@ import { RpcError } from '@/data/server/rpc';
 import { answerRpc, appWorld, clearQueryClients, fakeAppState, tap } from '@/features/permissions/__fixtures__/harness';
 import type { PublicCard } from '@/features/social/api';
 
+import { PendingRequests } from '@/features/leagues/PendingRequests';
+
 import { AddFriendsScreen } from '../AddFriendsScreen';
 import { friendsCopy as copy } from '../copy';
 import { FriendsScreen } from '../FriendsScreen';
+import { InviteScreen } from '../InviteScreen';
 import { ScanScreen } from '../ScanScreen';
 
 const mockRpc = jest.fn();
@@ -75,14 +79,15 @@ beforeEach(() => {
 });
 afterEach(() => clearQueryClients());
 
-describe('Friends list', () => {
+describe('Pending requests (the Friends tab)', () => {
   it('answers an incoming request and cancels a sent one', async () => {
     answerRpc(mockRpc, {
       list_friends: { friends: [card('pal')], incoming: [card('newbie')], outgoing: [card('crush')] },
     });
     const w = await appWorld();
-    await w.render(<FriendsScreen />);
-    expect(await screen.findByTestId('friend-pal')).toBeOnTheScreen();
+    await w.render(<PendingRequests />);
+    expect(await screen.findByTestId('incoming-newbie')).toBeOnTheScreen();
+    expect(screen.queryByTestId('friend-pal')).toBeNull();
 
     await tap('accept-newbie');
     await waitFor(() =>
@@ -92,21 +97,21 @@ describe('Friends list', () => {
     await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('cancel_friend_request', { p_user_id: 'id-crush' }));
   });
 
-  it('Decline never spins Accept (both answer with the same call); Accept spins for its own answer only', async () => {
+  it('Decline never spins Accept (both answer with the same call); each spins for its own answer only', async () => {
     let release = () => {};
     answerRpc(mockRpc, {
       list_friends: { friends: [], incoming: [card('newbie')], outgoing: [] },
       respond_friend_request: () => new Promise((resolve) => (release = () => resolve(null))),
     });
     const w = await appWorld();
-    await w.render(<FriendsScreen />);
+    await w.render(<PendingRequests />);
     await screen.findByTestId('incoming-newbie');
 
     await tap('decline-newbie');
     expect(mockRpc).toHaveBeenCalledWith('respond_friend_request', { p_user_id: 'id-newbie', p_accept: false });
     expect(screen.getByTestId('accept-newbie')).toHaveProp('accessibilityState', { disabled: true, busy: false });
-    expect(within(screen.getByTestId('accept-newbie')).getByText(copy.accept)).toBeOnTheScreen();
-    expect(screen.getByTestId('decline-newbie')).toHaveProp('accessibilityState', { disabled: true, busy: false });
+    expect(within(screen.getByTestId('accept-newbie')).getByText('Accept')).toBeOnTheScreen();
+    expect(screen.getByTestId('decline-newbie')).toHaveProp('accessibilityState', { disabled: true, busy: true });
     await act(async () => release());
     await waitFor(() => expect(screen.getByTestId('accept-newbie')).toHaveProp('accessibilityState', { disabled: false, busy: false }));
 
@@ -117,22 +122,20 @@ describe('Friends list', () => {
     await waitFor(() => expect(screen.getByTestId('accept-newbie')).toHaveProp('accessibilityState', { disabled: false, busy: false }));
   });
 
-  it('an answer refused because the request is gone re-reads the list: the stale row leaves and the line stays', async () => {
+  it('an answer refused because the request is gone re-reads the list: the stale row leaves, and the card with it', async () => {
     let incoming = [card('newbie')];
     answerRpc(mockRpc, {
       list_friends: () => ({ friends: [card('pal')], incoming, outgoing: [] }),
       respond_friend_request: new RpcError('no such request', 'P0002'),
     });
     const w = await appWorld();
-    await w.render(<FriendsScreen />);
+    await w.render(<PendingRequests />);
     await screen.findByTestId('incoming-newbie');
     // newbie cancelled the request meanwhile
     incoming = [];
     await tap('accept-newbie');
-    expect(await screen.findByText("That request isn't there anymore.")).toBeOnTheScreen();
     await waitFor(() => expect(screen.queryByTestId('incoming-newbie')).toBeNull());
-    expect(screen.getByTestId('friend-pal')).toBeOnTheScreen();
-    expect(screen.getByTestId('friends-action-error')).toBeOnTheScreen();
+    expect(screen.queryByTestId('pending-requests')).toBeNull();
   });
 
   it('any other refusal (a rate limit, no connection) keeps the list as it was and reads nothing again', async () => {
@@ -143,7 +146,7 @@ describe('Friends list', () => {
       cancel_friend_request: new RpcError('TypeError: Network request failed', ''),
     });
     const w = await appWorld();
-    await w.render(<FriendsScreen />);
+    await w.render(<PendingRequests />);
     await screen.findByTestId('incoming-newbie');
     const before = reads();
     await tap('accept-newbie');
@@ -154,6 +157,38 @@ describe('Friends list', () => {
     expect(screen.getByTestId('incoming-newbie')).toBeOnTheScreen();
   });
 
+  it('a sent request: its row opens the profile and Cancel is its own button beside it (VoiceOver reaches both)', async () => {
+    answerRpc(mockRpc, { list_friends: { friends: [], incoming: [], outgoing: [card('crush')] } });
+    const w = await appWorld();
+    await w.render(<PendingRequests />);
+    const row = await screen.findByTestId('outgoing-crush');
+    // Not inside the row's button, which would hide it from the screen reader.
+    expect(within(row).queryByTestId('cancel-crush')).toBeNull();
+    expect(screen.getByRole('button', { name: 'crush, Request sent' })).toBeOnTheScreen();
+    expect(screen.getByTestId('cancel-crush')).toHaveProp('accessibilityRole', 'button');
+    await tap('outgoing-crush');
+    expect(mockRouter.push).toHaveBeenCalledWith('/u/crush');
+  });
+
+  it('nothing waiting: no card at all', async () => {
+    answerRpc(mockRpc, { list_friends: { friends: [card('pal')], incoming: [], outgoing: [] } });
+    const w = await appWorld();
+    await w.render(<PendingRequests />);
+    await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('list_friends', undefined));
+    expect(screen.queryByTestId('pending-requests')).toBeNull();
+  });
+
+  it('a card with no username is left out instead of crashing the card', async () => {
+    const nameless = { ...card('ghost'), user_id: 'id-ghost', username: null as unknown as string };
+    answerRpc(mockRpc, { list_friends: { friends: [], incoming: [nameless, card('newbie')], outgoing: [] } });
+    const w = await appWorld();
+    await w.render(<PendingRequests />);
+    expect(await screen.findByTestId('incoming-newbie')).toBeOnTheScreen();
+    expect(screen.queryByTestId('incoming-ghost')).toBeNull();
+  });
+});
+
+describe('Friends list', () => {
   it('the pull spinner shows for a pull only, until the list is back, never for a background refetch', async () => {
     const lists = { friends: [card('pal')], incoming: [], outgoing: [] };
     let hold = false;
@@ -183,19 +218,6 @@ describe('Friends list', () => {
     expect(control().refreshing).toBe(false);
   });
 
-  it('a sent request: its row opens the profile and Cancel is its own button beside it (VoiceOver reaches both)', async () => {
-    answerRpc(mockRpc, { list_friends: { friends: [], incoming: [], outgoing: [card('crush')] } });
-    const w = await appWorld();
-    await w.render(<FriendsScreen />);
-    const row = await screen.findByTestId('outgoing-crush');
-    // Not inside the row's button, which would hide it from the screen reader.
-    expect(within(row).queryByTestId('cancel-crush')).toBeNull();
-    expect(screen.getByRole('button', { name: 'crush' })).toBeOnTheScreen();
-    expect(screen.getByTestId('cancel-crush')).toHaveProp('accessibilityRole', 'button');
-    await tap('outgoing-crush');
-    expect(mockRouter.push).toHaveBeenCalledWith('/u/crush');
-  });
-
   it('each friend reads their Safety Rating, or "No rating yet"; no level', async () => {
     answerRpc(mockRpc, { list_friends: { friends: [card('pal'), card('quiet', { safety_rating: null, ranked: false })], incoming: [], outgoing: [] } });
     const w = await appWorld();
@@ -215,11 +237,21 @@ describe('Friends list', () => {
 
   it('a card with no username is left out instead of crashing the list', async () => {
     const nameless = { ...card('ghost'), user_id: 'id-ghost', username: null as unknown as string };
-    answerRpc(mockRpc, { list_friends: { friends: [card('pal')], incoming: [nameless], outgoing: [] } });
+    answerRpc(mockRpc, { list_friends: { friends: [card('pal'), nameless], incoming: [], outgoing: [] } });
     const w = await appWorld();
     await w.render(<FriendsScreen />);
     expect(await screen.findByTestId('friend-pal')).toBeOnTheScreen();
-    expect(screen.queryByTestId('friends-incoming')).toBeNull();
+    expect(screen.getByText('Your friends · 1')).toBeOnTheScreen();
+  });
+
+  it('lists friends only: requests are answered on the Friends tab', async () => {
+    answerRpc(mockRpc, { list_friends: { friends: [card('pal')], incoming: [card('newbie')], outgoing: [card('crush')] } });
+    const w = await appWorld();
+    await w.render(<FriendsScreen />);
+    expect(await screen.findByTestId('friend-pal')).toBeOnTheScreen();
+    expect(screen.queryByTestId('incoming-newbie')).toBeNull();
+    expect(screen.queryByTestId('outgoing-crush')).toBeNull();
+    expect(screen.queryByTestId('accept-newbie')).toBeNull();
   });
 
   it('nobody yet: says how to add someone, and where ratings compare', async () => {
@@ -232,14 +264,15 @@ describe('Friends list', () => {
 });
 
 describe('Add friends', () => {
-  it('searches only from 3 letters, and the QR code is my add link', async () => {
+  it('searches only from 3 letters, and the QR code is my invite link', async () => {
     answerRpc(mockRpc, {
       get_my_summary: { profile: { username: 'swift_fox' } },
+      my_friend_invite: 'Ab3dEf7hJk',
       search_users: [{ user_id: 'id-maya', username: 'maya_16', safety_rating: null }],
     });
     const w = await appWorld();
     await w.render(<AddFriendsScreen debounceMs={0} />);
-    expect(await screen.findByTestId('qr-value')).toHaveTextContent('roadwise://add/swift_fox');
+    expect(await screen.findByTestId('qr-value')).toHaveTextContent('roadwise://f/Ab3dEf7hJk');
 
     const input = screen.getByTestId('friends-search');
     await act(async () => {
@@ -256,16 +289,39 @@ describe('Add friends', () => {
     expect(mockRouter.push).toHaveBeenCalledWith('/u/maya_16');
   });
 
-  it('offline, or before the summary answers, my code still shows: the session holds my username', async () => {
+  it('before the summary answers, my code still shows: the session holds my username', async () => {
     mockSession.profile = { username: 'swift_fox' };
-    // The summary never answers (no connection, or a cold start that has not heard back yet).
-    answerRpc(mockRpc, { get_my_summary: () => new Promise(() => {}) });
+    // The summary never answers (a cold start that has not heard back yet).
+    answerRpc(mockRpc, { get_my_summary: () => new Promise(() => {}), my_friend_invite: 'Ab3dEf7hJk' });
     const w = await appWorld();
     await w.render(<AddFriendsScreen debounceMs={0} />);
-    expect(await screen.findByTestId('qr-value')).toHaveTextContent('roadwise://add/swift_fox');
+    expect(await screen.findByTestId('qr-value')).toHaveTextContent('roadwise://f/Ab3dEf7hJk');
     expect(mockRpc).toHaveBeenCalledWith('get_my_summary', undefined);
     expect(screen.getByTestId('share-link')).toBeOnTheScreen();
     expect(screen.queryByText(copy.noUsername)).toBeNull();
+  });
+
+  it('while the invite code loads, a placeholder; a code that fails to load says so, with Try again', async () => {
+    mockSession.profile = { username: 'swift_fox' };
+    let fail = true;
+    let answer = (_: unknown) => {};
+    answerRpc(mockRpc, {
+      get_my_summary: { profile: { username: 'swift_fox' } },
+      my_friend_invite: () =>
+        fail
+          ? new Promise((_resolve, reject) => (answer = () => reject(new RpcError('boom', 'P0001'))))
+          : 'Ab3dEf7hJk',
+    });
+    const w = await appWorld();
+    await w.render(<AddFriendsScreen debounceMs={0} />);
+    expect(await screen.findByTestId('my-code-loading', { includeHiddenElements: true })).toBeTruthy();
+    await act(async () => answer(null));
+    expect(await screen.findByTestId('my-code-error')).toHaveTextContent(copy.codeError);
+    expect(screen.queryByTestId('qr-value')).toBeNull();
+    expect(screen.queryByTestId('share-link')).toBeNull();
+    fail = false;
+    await tap('my-code-retry');
+    expect(await screen.findByTestId('qr-value')).toHaveTextContent('roadwise://f/Ab3dEf7hJk');
   });
 
   it('with no username anywhere, it asks for one first and shows no code', async () => {
@@ -275,6 +331,7 @@ describe('Add friends', () => {
     await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('get_my_summary', undefined));
     expect(await screen.findByText(copy.noUsername)).toBeOnTheScreen();
     expect(screen.queryByTestId('qr-value')).toBeNull();
+    expect(mockRpc).not.toHaveBeenCalledWith('my_friend_invite', expect.anything());
   });
 
   it('ignores a leading @', async () => {
@@ -303,6 +360,20 @@ describe('Add friends', () => {
 });
 
 describe('Scan', () => {
+  it('opens a friend invite link, once', async () => {
+    const w = await appWorld();
+    await w.render(<ScanScreen />);
+    const camera = await screen.findByTestId('scan-camera');
+    await act(async () => {
+      camera.props.onBarcodeScanned({ data: 'roadwise://f/Ab3dEf7hJk', type: 'qr' });
+    });
+    expect(mockRouter.replace).toHaveBeenCalledWith('/f/Ab3dEf7hJk');
+    await act(async () => {
+      camera.props.onBarcodeScanned({ data: 'roadwise://f/Zz9yXx8wVv', type: 'qr' });
+    });
+    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+  });
+
   it('opens the profile in a RoadWise add link', async () => {
     const w = await appWorld();
     await w.render(<ScanScreen />);
@@ -379,5 +450,86 @@ describe('Scan', () => {
     expect(appState.listeners()).toBe(1);
     await unmount();
     expect(appState.listeners()).toBe(0);
+  });
+});
+
+describe('A friend invite link (/f/<code>)', () => {
+  const maya = { user_id: 'id-maya', username: 'Maya_16', safety_rating: null, ranked: false, self: false, friend: false };
+
+  it('opening it changes nothing: it shows who the invite is from and asks', async () => {
+    answerRpc(mockRpc, { peek_friend_invite: maya });
+    const w = await appWorld();
+    await w.render(<InviteScreen code="Ab3dEf7hJk" />);
+    expect(await screen.findByTestId('invite-confirm')).toHaveTextContent(/maya_16 invited you to be friends on RoadWise\./);
+    expect(screen.getByRole('button', { name: 'Add maya_16 as a friend' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: copy.invite.notNow })).toBeOnTheScreen();
+    expect(mockRpc).toHaveBeenCalledWith('peek_friend_invite', { p_code: 'Ab3dEf7hJk' });
+    expect(mockRpc).not.toHaveBeenCalledWith('accept_friend_invite', expect.anything());
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
+  it('Add makes them friends at once and opens their profile, which says so', async () => {
+    answerRpc(mockRpc, { peek_friend_invite: maya, accept_friend_invite: { status: 'friends', username: 'Maya_16' } });
+    const w = await appWorld();
+    await w.render(<InviteScreen code="Ab3dEf7hJk" />);
+    await tap('invite-add');
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/u/maya_16?added=1'));
+    expect(mockRpc.mock.calls.filter(([fn]) => fn === 'accept_friend_invite')).toEqual([['accept_friend_invite', { p_code: 'Ab3dEf7hJk' }]]);
+  });
+
+  it('Not now leaves and adds nobody', async () => {
+    answerRpc(mockRpc, { peek_friend_invite: maya });
+    const w = await appWorld();
+    await w.render(<InviteScreen code="Ab3dEf7hJk" />);
+    await tap('invite-not-now');
+    expect(mockRouter.back).toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalledWith('accept_friend_invite', expect.anything());
+  });
+
+  it('a refused add says why and stays, so it can be tried again', async () => {
+    answerRpc(mockRpc, { peek_friend_invite: maya, accept_friend_invite: new RpcError('that user has reached the friend limit', '42501') });
+    const w = await appWorld();
+    await w.render(<InviteScreen code="Ab3dEf7hJk" />);
+    await tap('invite-add');
+    expect(await screen.findByTestId('invite-error')).toHaveTextContent(/They've reached their friend limit/);
+    expect(screen.getByTestId('invite-add')).toBeOnTheScreen();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
+  it('my own link: says it is mine, and offers the Friends tab', async () => {
+    answerRpc(mockRpc, { peek_friend_invite: { ...maya, username: 'swift_fox', self: true } });
+    const w = await appWorld();
+    await w.render(<InviteScreen code="Ab3dEf7hJk" />);
+    expect(await screen.findByTestId('invite-self')).toHaveTextContent(new RegExp(copy.invite.selfTitle));
+    await fireEvent.press(screen.getByRole('button', { name: copy.invite.goToFriends }));
+    expect(mockRouter.replace).toHaveBeenCalledWith('/leagues');
+    expect(screen.queryByTestId('invite-add')).toBeNull();
+  });
+
+  it('a friend already: says so, and opens their profile', async () => {
+    answerRpc(mockRpc, { peek_friend_invite: { ...maya, friend: true } });
+    const w = await appWorld();
+    await w.render(<InviteScreen code="Ab3dEf7hJk" />);
+    expect(await screen.findByTestId('invite-already')).toHaveTextContent(/You're already friends with maya_16/);
+    await fireEvent.press(screen.getByRole('button', { name: copy.invite.seeProfile }));
+    expect(mockRouter.replace).toHaveBeenCalledWith('/u/maya_16');
+  });
+
+  it('a link that does not work says so, without Try again', async () => {
+    answerRpc(mockRpc, { peek_friend_invite: new RpcError('invite not found', 'P0002') });
+    const w = await appWorld();
+    await w.render(<InviteScreen code="Ab3dEf7hJk" />);
+    expect(await screen.findByText("That invite link doesn't work. Ask your friend to send it again.")).toBeOnTheScreen();
+    expect(screen.queryByTestId('invite-retry')).toBeNull();
+    await tap('invite-friends');
+    expect(mockRouter.replace).toHaveBeenCalledWith('/leagues');
+  });
+
+  it('a malformed code sends nothing', async () => {
+    answerRpc(mockRpc, {});
+    const w = await appWorld();
+    await w.render(<InviteScreen code="../settings" />);
+    expect(await screen.findByTestId('invite-failed')).toBeOnTheScreen();
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet, Text } from 'react-native';
 
-import { FloatingTabBar, type FloatingTabBarProps } from '@/ui/nav/FloatingTabBar';
+import { contrastRatio } from '@/ui/contrast';
+import { FloatingTabBar, tabBadgeText, type FloatingTabBarProps } from '@/ui/nav/FloatingTabBar';
 import { ThemeProvider } from '@/ui/theme';
 
 function props(index: number, emit = jest.fn(() => ({ defaultPrevented: false }))) {
@@ -110,4 +111,27 @@ test('light has no hairline: the disc is 8 pt down; a switch of look moves it wi
     </ThemeProvider>
   );
   expect(StyleSheet.flatten(screen.getByTestId('tab-disc').props.style)).toMatchObject({ left: 8 + 3 * 79.5 + (79.5 - 48) / 2, top: 7 });
+});
+
+test('a badge: a small count on the tab icon, white on red at 4.5:1 or more, spoken through the tab label', async () => {
+  const { p } = props(0);
+  const friends = p.descriptors['leagues-k']!.options;
+  friends.tabBarBadge = '9+';
+  friends.tabBarAccessibilityLabel = 'Friends, 12 friend requests';
+  await render(
+    <ThemeProvider scheme="light" reduceMotion>
+      <FloatingTabBar {...p} />
+    </ThemeProvider>
+  );
+  // Hidden from the screen reader: the tab's label says it.
+  const badge = screen.getByTestId('tab-badge-leagues', { includeHiddenElements: true });
+  expect(badge).toHaveTextContent('9+');
+  expect(screen.getByRole('tab', { name: 'Friends, 12 friend requests' })).toBeOnTheScreen();
+  expect(screen.queryByTestId('tab-badge-home', { includeHiddenElements: true })).toBeNull();
+  const fill = (StyleSheet.flatten(badge.props.style) as { backgroundColor: string }).backgroundColor;
+  expect(contrastRatio('#FFFFFF', fill)).toBeGreaterThanOrEqual(4.5);
+});
+
+test('the badge text: nothing at 0, the count to 9, then 9+', () => {
+  expect([0, 1, 9, 10, 250].map(tabBadgeText)).toEqual([undefined, '1', '9', '9+', '9+']);
 });

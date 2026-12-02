@@ -30,9 +30,17 @@ export interface NotificationRoute {
   clientTripId?: string;
 }
 
-/** The url if allowlisted, else Home. */
+/**
+ * The friend-request push's url (`supabase/functions/_shared/push_copy.ts`). Requests are answered
+ * on the Friends tab, so a tap on it (or a held one) opens the tab.
+ */
+const FRIEND_REQUEST_URL = '/friends';
+export const FRIENDS_TAB_HREF = '/leagues';
+
+/** The url if allowlisted (the friend-request push's as the Friends tab), else Home. */
 export function allowHref(url: unknown): string {
-  return isAllowedHref(url) ? url : FALLBACK_HREF;
+  if (!isAllowedHref(url)) return FALLBACK_HREF;
+  return url === FRIEND_REQUEST_URL ? FRIENDS_TAB_HREF : url;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
