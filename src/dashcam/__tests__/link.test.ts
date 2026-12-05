@@ -2113,3 +2113,11 @@ describe('a connection that is up but dead is handed back to the transport (neve
     expect(r.link.snapshot().lifecycle).toBe('connected');
   });
 });
+
+test('firmware 4.0 (INFO 4.0, link v3): accepted and shown as dms-core 4.0', () => {
+  const r = rig();
+  const v4 = info({ fwMajor: 4, fwMinor: 0 });
+  expect(r.link.infoRead(v4)).toBe(true);
+  r.link.linkUp(v4);
+  expect(r.link.snapshot()).toMatchObject({ lifecycle: 'connected', firmware: 'dms-core 4.0' });
+});
