@@ -11,12 +11,15 @@ import {
   AUDIBLE_VOLUME_MIN,
   audible,
   createDashcamLink,
+  HELLO_GIVE_UP_MS,
+  HELLO_RETRY_MS,
   HOLD_AWAKE_EVERY_MS,
   HOLD_AWAKE_MS,
   LATE_ALERT_MS,
   LATE_CRITICAL_ALERT_MS,
   LIVE_OFFSET_MAX_AGE_MS,
   LIVE_OFFSET_WINDOW_MAX,
+  LINK_SILENT_MS,
   nextLiveOffset,
   PLAYER_RETRY_MS,
   ROW_STATE_FLOOR_MS,
@@ -116,6 +119,8 @@ interface Rig {
   /** every holdAwake call, with how many frames had been written before it */
   holds: { ms: number; at: number; writesBefore: number }[];
   holdThrows: boolean;
+  /** every `onDead` the link asked for */
+  dead: string[];
 }
 
 let db: Db;
@@ -154,6 +159,7 @@ function rig(over: { store?: Partial<DashcamStore>; delay?: (ms: number) => Prom
     probes: [],
     holds: [],
     holdThrows: false,
+    dead: [],
     sent: (type) => writes.filter((w) => w.frame.type === type).map((w) => w.frame) as never,
     clear: () => {
       writes.length = 0;
@@ -200,6 +206,7 @@ function rig(over: { store?: Partial<DashcamStore>; delay?: (ms: number) => Prom
     wake: (at) => wakes.push(at),
     onPaired: (c) => paired.push(c),
     onError: (e, c) => errors.push(`${c}: ${e instanceof Error ? e.message : String(e)}`),
+    onDead: (why) => r.dead.push(why),
   });
   r.link.setPaired(PAIRED);
   r.link.setBluetooth('on');
@@ -2027,5 +2034,82 @@ describe('the aiming frames on the paired link', () => {
       [{ type: 'COMMAND', op: 11, arg: 7 }, false],
       [{ type: 'COMMAND', op: 10, arg: 1 }, true],
     ]);
+  });
+});
+
+describe('a connection that is up but dead is handed back to the transport (never "connected" for ever)', () => {
+  const statusFrame = (r: Rig): TxFrame => ({ type: 'STATUS', uptimeMs: uptime(r), state: 3, flags: 0, fpsX10: 150, tempC: 40, bondCount: 1 });
+
+  test('no HELLO: COMMAND 7 is asked again every 2 s, and after HELLO_GIVE_UP_MS the link asks for a reconnect, once', () => {
+    const r = rig();
+    r.link.linkUp(info());
+    expect(r.link.snapshot().lifecycle).toBe('connected');
+    for (let t = HELLO_RETRY_MS; t < HELLO_GIVE_UP_MS; t += HELLO_RETRY_MS) {
+      r.advance(HELLO_RETRY_MS);
+      expect(r.dead).toEqual([]);
+    }
+    expect(r.sent('COMMAND').filter((c) => c.op === 7).length).toBeGreaterThanOrEqual(4);
+    r.advance(HELLO_RETRY_MS);
+    expect(r.dead).toEqual(['no HELLO']);
+    r.advance(60_000);
+    expect(r.dead).toEqual(['no HELLO']);
+  });
+
+  test('the give-up is a wake of its own: noticed with no row or frame to tick the link', () => {
+    const r = rig();
+    r.link.linkUp(info());
+    // follow the link's own wakes only
+    for (let i = 0; i < 10 && r.dead.length === 0; i++) {
+      const at = r.wakes.at(-1);
+      if (typeof at !== 'number') break;
+      r.advance(at - r.clock.t);
+    }
+    expect(r.dead).toEqual(['no HELLO']);
+    expect(r.clock.t).toBe(T0 + HELLO_GIVE_UP_MS);
+  });
+
+  test('a late HELLO (inside the give-up) keeps the connection', async () => {
+    const r = rig();
+    r.link.linkUp(info());
+    r.advance(HELLO_GIVE_UP_MS - 100);
+    r.rx({ type: 'HELLO', bootId: 1, nextSeq: 0, oldestSeq: 0, uptimeMs: uptime(r) });
+    await r.settle();
+    r.advance(HELLO_GIVE_UP_MS);
+    expect(r.dead).toEqual([]);
+  });
+
+  test('in front, STATE every 900 ms answered by a STATUS every 2 s: never dead; the dashcam goes silent: dead LINK_SILENT_MS after the first unanswered STATE, once', async () => {
+    const r = rig();
+    await connect(r);
+    for (let t = 0; t < 60_000; t += 100) {
+      r.advance(100);
+      if (t % 2000 === 0) r.rx(statusFrame(r));
+    }
+    expect(r.dead).toEqual([]);
+    r.rx(statusFrame(r));
+    const silentFrom = r.clock.t;
+    let firstState: number | null = null;
+    while (r.dead.length === 0 && r.clock.t - silentFrom < 30_000) {
+      const before = r.sent('STATE').length;
+      r.advance(100);
+      if (firstState === null && r.sent('STATE').length > before) firstState = r.clock.t;
+    }
+    expect(r.dead).toEqual(['no answer to STATE']);
+    expect(r.clock.t - firstState!).toBeGreaterThanOrEqual(LINK_SILENT_MS);
+    expect(r.clock.t - firstState!).toBeLessThan(LINK_SILENT_MS + 1000);
+    r.advance(60_000);
+    expect(r.dead).toEqual(['no answer to STATE']);
+  });
+
+  test('in the background (quiet cadence: STATE only on a change of flags) minutes with no frame are not silence', async () => {
+    const r = rig();
+    await connect(r);
+    r.rx(statusFrame(r));
+    r.ctx.foreground = false;
+    r.advance(1000);
+    r.rx(statusFrame(r));
+    for (let i = 0; i < 300; i++) r.advance(1000);
+    expect(r.dead).toEqual([]);
+    expect(r.link.snapshot().lifecycle).toBe('connected');
   });
 });

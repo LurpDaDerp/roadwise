@@ -120,6 +120,19 @@ export const HOLD_AWAKE_EVERY_MS = 1000;
 export const HELLO_OFFSET_MAX_MS = 1000;
 /** No HELLO this long after COMMAND 7: ask again. */
 export const HELLO_RETRY_MS = 2000;
+/**
+ * No HELLO this long after the first COMMAND 7 of a session (five asks): the connection is dead
+ * above the radio (the supervision timeout never fires while the radio still answers). The link
+ * asks the transport to connect again (`onDead`).
+ */
+export const HELLO_GIVE_UP_MS = 10_000;
+/**
+ * No frame at all this long after a STATE went out: dead too. The dashcam answers every link whose
+ * STATE is under 10 s old with a STATUS at least every 2 s (BLE_PROTOCOL §3.1), so 8 s is four
+ * missed answers. Counted from the first STATE after the last frame, so the quiet cadence (a STATE
+ * only on a change of flags) never reads as silence.
+ */
+export const LINK_SILENT_MS = 8000;
 /** A store write failed: RESUME again after this long (the dashcam replays only on RESUME). */
 export const RESYNC_AFTER_FAILURE_MS = 5000;
 /** STATUS older than this does not count toward coverage. */
@@ -288,6 +301,8 @@ export interface LinkDeps {
   onChange?(): void;
   onPaired?(bondCount: number): void;
   onError?(e: unknown, ctx: string): void;
+  /** The connection is up but dead (`HELLO_GIVE_UP_MS`, `LINK_SILENT_MS`): drop it and connect again. Once per session. */
+  onDead?(why: string): void;
 }
 
 interface Session {
@@ -297,6 +312,12 @@ interface Session {
   /** when the last COMMAND 7 / RESUME went out (a HELLO answers it) */
   helloRequestAt: number | null;
   helloRetryAt: number | null;
+  /** the first COMMAND 7 of this session no HELLO has answered yet (the give-up counts from it) */
+  helloSince: number | null;
+  /** the first STATE sent after the last frame (no frame since: the silence counts from it) */
+  unansweredSince: number | null;
+  /** `onDead` was asked for this session */
+  deadAsked: boolean;
   phase: 'hello' | 'syncing' | 'resumed';
   wireBoot: number | null;
   bootKey: number | null;
@@ -366,7 +387,8 @@ export interface DashcamLink {
    */
   beforeFinalize(clientTripId: string, opts?: { dryRun?: boolean }): Promise<void>;
   /** `withResponse` false: a write without response (the aiming picture's acknowledgements, COMMAND 11). */
-  command(op: number, arg?: number, opts?: { withResponse?: boolean }): Promise<boolean>;
+  /** `urgent`: ahead of queued writes (the aiming picture's acknowledgements). */
+  command(op: number, arg?: number, opts?: { withResponse?: boolean; urgent?: boolean }): Promise<boolean>;
   /** The aiming stream's AIM and VIEW_STATE frames on this link (a paired phone's re-aim): until the returned function. */
   onViewFrames(fn: (f: AimFrame | ViewStateFrame) => void): () => void;
   /** The phone can play a DashPal alert now; `fresh`: with the audio output read now. */
@@ -646,6 +668,12 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
     wakeNappers();
     if (disposed) return;
     const s = session;
+    if (s && quiet(s, now)) {
+      // The transport dropped the dead connection (the session is gone): nothing more for it.
+      alerts.tick(now);
+      armWake(now);
+      return;
+    }
     if (s) {
       // HELLO retry: COMMAND 7 got no answer.
       if (s.phase === 'hello' && s.helloRetryAt !== null && now >= s.helloRetryAt) requestHello(s, now);
@@ -686,6 +714,7 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
           frame ??= stateFrame(now, s);
           s.lastStateAt = now;
           s.lastStateFlags = frame.flags;
+          s.unansweredSince ??= now;
           if (s.bootReady) {
             s.ackSent = frame.ackSeq;
             if (s.ackSent >= s.cursor) s.ackDueAt = null;
@@ -714,9 +743,36 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
     armWake(now);
   }
 
+  /**
+   * The connection is up but dead (no HELLO for `HELLO_GIVE_UP_MS`, no frame for `LINK_SILENT_MS`
+   * after a STATE): the transport is asked once to drop it and connect again. True when it did.
+   */
+  function quiet(s: Session, now: number): boolean {
+    if (s.deadAsked) return false;
+    const why =
+      s.helloSince !== null && now - s.helloSince >= HELLO_GIVE_UP_MS
+        ? 'no HELLO'
+        : s.unansweredSince !== null && now - s.unansweredSince >= LINK_SILENT_MS
+          ? 'no answer to STATE'
+          : null;
+    if (why === null) return false;
+    s.deadAsked = true;
+    report(new Error(why), 'link quiet');
+    try {
+      deps.onDead?.(why);
+    } catch (e) {
+      report(e, 'onDead');
+    }
+    return session !== s;
+  }
+
   function nextWakeAt(): number | null {
     const s = session;
     const times: number[] = [];
+    if (s && !s.deadAsked) {
+      if (s.helloSince !== null) times.push(s.helloSince + HELLO_GIVE_UP_MS);
+      if (s.unansweredSince !== null) times.push(s.unansweredSince + LINK_SILENT_MS);
+    }
     if (s) {
       if (s.phase === 'hello' && s.helloRetryAt !== null) times.push(s.helloRetryAt);
       if (s.pingAt.length > 0) times.push(s.pingAt[0]!);
@@ -751,6 +807,7 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
   // ——— handshake ———
 
   function requestHello(s: Session, now: number): void {
+    s.helloSince ??= now;
     s.helloRequestAt = now;
     s.helloRetryAt = now + HELLO_RETRY_MS;
     void send({ type: 'COMMAND', op: COMMAND.HELLO, arg: 0 }, { withResponse: true });
@@ -909,6 +966,9 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
       upAt: now,
       helloRequestAt: null,
       helloRetryAt: null,
+      helloSince: null,
+      unansweredSince: null,
+      deadAsked: false,
       phase: 'hello',
       wireBoot: null,
       bootKey: null,
@@ -1111,6 +1171,7 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
         counters.badFrames += 1;
         if (s) {
           s.lastFrameAt = now;
+          s.unansweredSince = null;
           heldStale = false;
         }
         changed();
@@ -1118,6 +1179,7 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
       }
       if (!s) return;
       s.lastFrameAt = now;
+      s.unansweredSince = null;
       heldStale = false;
       const f = decoded.frame;
       // Android: the CPU stays up from a routed ALERT until 5 s after the last frame of a sounding
@@ -1127,6 +1189,7 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
       }
       switch (f.type) {
         case 'HELLO':
+          s.helloSince = null;
           onHello(f, now);
           break;
         case 'STATUS':
@@ -1288,7 +1351,7 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
 
     async command(op, arg = 0, opts = {}) {
       if (!session) return false;
-      return send({ type: 'COMMAND', op, arg }, { withResponse: opts.withResponse !== false });
+      return send({ type: 'COMMAND', op, arg }, { withResponse: opts.withResponse !== false, ...(opts.urgent === true ? { urgent: true } : {}) });
     },
 
     onViewFrames(fn) {

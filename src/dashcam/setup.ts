@@ -442,7 +442,8 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
   function onRecord(rec: number[]): void {
     if (!aimWanted) return;
     const r = assembler.put(rec);
-    for (const f of r.acks) void command(COMMAND.VIEW_ACK, f, { withResponse: false });
+    // Ahead of queued writes: the DashPal sends a new picture only while fewer than 2 wait for this.
+    for (const f of r.acks) void command(COMMAND.VIEW_ACK, f, { withResponse: false, urgent: true });
     if (!r.image) return;
     lastImageAt = deps.now();
     for (const fn of [...frameListeners]) {
@@ -454,7 +455,7 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     }
   }
 
-  async function command(op: number, arg = 0, o: { withResponse?: boolean } = {}): Promise<boolean> {
+  async function command(op: number, arg = 0, o: { withResponse?: boolean; urgent?: boolean } = {}): Promise<boolean> {
     if (!t || !cand || !sessionUp) return false;
     try {
       await t.writeSealed(cand.id, encodeRx({ type: 'COMMAND', op, arg }), o);

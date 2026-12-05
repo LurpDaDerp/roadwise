@@ -356,6 +356,8 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
       if (paired) phonesEvent({ kind: 'count', dashcamId: paired.dashcamId, count, now: now() });
     },
     onError: (e, ctx) => report(e, `link ${ctx}`),
+    // Up but dead (no HELLO, no answer to STATE): the transport drops it and connects again.
+    onDead: (why) => getTransport()?.recycle(why),
   });
 
   function state(): DashcamState {

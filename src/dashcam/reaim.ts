@@ -118,7 +118,7 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
   function onRecord(rec: number[]): void {
     if (!wanted) return;
     const r = assembler.put(rec);
-    for (const f of r.acks) void deps.link.command(COMMAND.VIEW_ACK, f, { withResponse: false }).catch((e: unknown) => report(e, 'view ack'));
+    for (const f of r.acks) void deps.link.command(COMMAND.VIEW_ACK, f, { withResponse: false, urgent: true }).catch((e: unknown) => report(e, 'view ack'));
     if (!r.image) return;
     lastImageAt = deps.now();
     for (const fn of [...frameListeners]) {
