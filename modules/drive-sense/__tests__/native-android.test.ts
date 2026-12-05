@@ -255,6 +255,17 @@ describe('native-android: share images (WP09, ruling 10)', () => {
     expect(saver()).toMatch(/ShareIntent\.shareableImage\(ctx\.cacheDir, path\)/);
   });
 
+  it('the chooser takes PNG, JPEG and GIF, and says so in the shareImageTypes constant the JS gates the GIF on', () => {
+    const src = share();
+    expect(src).toMatch(/"gif" -> "image\/gif"/);
+    expect(src).toMatch(/val SHARE_IMAGE_TYPES: List<String> = listOf\("png", "jpeg", "gif"\)/);
+    expect(MODULE()).toMatch(/Constant\("shareImageTypes"\) \{ ShareIntent\.SHARE_IMAGE_TYPES \}/);
+    // GIFs are named as captures, so both sweeps take them; the sweeps match .gif.
+    const images = read(join(__dirname, '..', '..', '..', 'src', 'lib', 'shareImages.ts'));
+    expect(images).toMatch(/shareGifName = \(now: number\): string => `ReactNative-snapshot-image-card-\$\{now\}\.gif`/);
+    expect(images).toMatch(/const IMAGE = \/\\.\(png\|jpe\?g\|gif\)\$\/i;/);
+  });
+
   it('Save image: a chooser action on 14+ (explicit, immutable broadcast), an initial intent on 10 to 13, nothing below 10', () => {
     const src = share();
     expect(src).toMatch(/SDK_INT >= Build\.VERSION_CODES\.UPSIDE_DOWN_CAKE\)\s*\{\s*chooser\.putExtra\(Intent\.EXTRA_CHOOSER_CUSTOM_ACTIONS/);

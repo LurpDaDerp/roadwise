@@ -171,12 +171,12 @@ async function shareCardImage(uri: string): Promise<boolean> {
 
 /**
  * Hands the card's GIF to the system share sheet. iPhone: expo-sharing's sheet, as the PNG. Android:
- * drive-sense's chooser first (Save image there), in a build whose chooser takes a GIF; a build
- * whose chooser takes only PNG and JPEG answers false at once, and expo-sharing's sheet opens
- * instead. Rejects when no sheet opened.
+ * drive-sense's chooser (Save image there) in a build whose chooser takes a GIF (its
+ * `shareImageTypes`); expo-sharing's sheet in an older build, or when the chooser could not open.
+ * Rejects when no sheet opened.
  */
 async function shareCardGif(uri: string): Promise<void> {
-  const native = Platform.OS === 'android' ? nativeShareImage() : null;
+  const native = Platform.OS === 'android' ? nativeShareImage('gif') : null;
   if (native) {
     try {
       if (await native(uri, { title: SHEET_TITLE })) return;

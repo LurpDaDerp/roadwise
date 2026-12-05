@@ -28,6 +28,9 @@ class ShareIntentTest {
     assertEquals(png.canonicalFile, ShareIntent.shareableImage(dir, png.toURI().toString()))
     val jpg = File(File(dir, "sub").apply { mkdirs() }, "card.JPG").apply { writeText("x") }
     assertEquals(jpg.canonicalFile, ShareIntent.shareableImage(dir, jpg.absolutePath))
+    // A tier 4 or 5 card's looping GIF, named as a capture so the JS sweeps take it.
+    val gif = File(dir, "ReactNative-snapshot-image-card-1.gif").apply { writeText("x") }
+    assertEquals(gif.canonicalFile, ShareIntent.shareableImage(dir, gif.toURI().toString()))
   }
 
   @Test
@@ -102,7 +105,14 @@ class ShareIntentTest {
     assertEquals("image/png", ShareIntent.mimeOf(File("a.PNG")))
     assertEquals("image/jpeg", ShareIntent.mimeOf(File("a.jpeg")))
     assertEquals("image/jpeg", ShareIntent.mimeOf(File("a.jpg")))
+    assertEquals("image/gif", ShareIntent.mimeOf(File("a.GIF")))
     assertNull(ShareIntent.mimeOf(File("a.pdf")))
     assertNull(ShareIntent.mimeOf(File("png")))
+  }
+
+  @Test
+  fun `the chooser's types, as the JS reads them, are exactly the ones it takes`() {
+    assertEquals(listOf("png", "jpeg", "gif"), ShareIntent.SHARE_IMAGE_TYPES)
+    for (t in ShareIntent.SHARE_IMAGE_TYPES) assertNotEquals(null, ShareIntent.mimeOf(File("a.$t")))
   }
 }
