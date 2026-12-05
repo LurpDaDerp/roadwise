@@ -1288,7 +1288,6 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
       setupLinks.delete(peripheralId.toLowerCase());
       setupSealers.get(peripheralId)?.dispose();
       setupSealers.delete(peripheralId);
-      abandon(peripheralId, 'the setup connection was closed');
       await closeLink(peripheralId, wasUp);
     },
   };
