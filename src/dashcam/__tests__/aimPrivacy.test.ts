@@ -13,14 +13,14 @@ const { join } = require('path') as { join(...p: string[]): string };
 const src = (...p: string[]) => readFileSync(join(__dirname, '..', ...p), 'utf8');
 
 /** The files the picture and its AIM frames pass through. */
-const PICTURE = ['view.ts', 'aim.ts', 'reaim.ts', 'ui/wizard/AimView.tsx', 'ui/wizard/AimBorder.tsx', 'ui/wizard/StepAim.tsx', 'ui/ReaimSheet.tsx', 'ui/useAimCaptureGuard.ts'];
+const PICTURE = ['view.ts', 'aim.ts', 'reaim.ts', 'aimEllipse.ts', 'ui/wizard/AimView.tsx', 'ui/wizard/AimOverlay.tsx', 'ui/wizard/StepAim.tsx', 'ui/ReaimSheet.tsx', 'ui/useAimCaptureGuard.ts'];
 
 describe('the aiming picture stays in memory', () => {
   it.each(PICTURE)('%s imports no storage, file, secure store or app store module and logs nothing', (file) => {
     const text = src(...file.split('/'));
     const imports = [...text.matchAll(/from '([^']+)'|require\('([^']+)'\)/g)].map((m) => m[1] ?? m[2]);
-    // view.ts imports nothing at all.
-    if (file !== 'view.ts') expect(imports.length).toBeGreaterThan(0);
+    // view.ts and aimEllipse.ts import nothing at all.
+    if (file !== 'view.ts' && file !== 'aimEllipse.ts') expect(imports.length).toBeGreaterThan(0);
     for (const i of imports) expect(i).not.toMatch(/sqlite|file-system|secure-store|async-storage|\/store$|\/secure$|\/data\/|supabase|telemetry|sentry|media-library|sharing|view-shot/i);
     expect(text).not.toMatch(/console\./);
   });

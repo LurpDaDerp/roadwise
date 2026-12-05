@@ -1,23 +1,27 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, View } from 'react-native';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 
 import { Text, useTheme } from '@/ui';
 import { haptics } from '@/ui/haptics';
 
 import { AIM_STALE_MS, aimLevel, aimLine, createAimAnnouncer, createGoodLatch } from '../../aim';
+import { AIM_DEFAULT_SIZE, jpegSize } from '../../aimEllipse';
 import { dashpalCopy } from '../../copy';
 import type { AimFrame } from '../../protocol';
 import type { AimStatus, SetupFlow } from '../../setup';
 import { jpegDataUri } from '../../view';
-import { AimBorder } from './AimBorder';
+import { AimOverlay } from './AimOverlay';
+import { aimPerf } from './aimPerf';
 import { announce } from './StepTitle';
 
 const copy = dashpalCopy.wizard.aim;
 
 /** How often the screen looks whether its AIM reading went stale. */
 export const AIM_STALE_CHECK_MS = 250;
+/** The picture's box is at most this share of the window's height (a portrait picture on a small phone). */
+export const AIM_MAX_HEIGHT_SHARE = 0.42;
 
 /**
  * The two picture layers: an image loads in the back one, which becomes the front once loaded. While
@@ -59,12 +63,101 @@ function layersSettled(l: Layers, key: 'a' | 'b', uri: string, loaded: boolean):
 /** RoadWise is not in the front (the app switcher, a call, the home screen). */
 const away = (s: string | null | undefined): boolean => s === 'inactive' || s === 'background';
 
+type Size = { width: number; height: number };
+
 /**
- * Screen 3's picture: what DashPal's camera sees, small, grey and a few frames a second, shown as a
- * mirror in a 4:3 box, with no box or mark on the face. Its frame is coloured by DashPal's aim score
- * (`AimBorder`), "Good position" with a check (and a success haptic) once the aim has held good for
- * a second, and the hint line under it says what to change; a screen reader hears the line once it
- * has held. Images come from `flow.onViewFrame` and stay in this component's memory only (the
+ * The picture's two layers, on their own: a new image renders this component only (not the frame,
+ * the oval, the hint or the screen), and an image that arrives while the back layer still decodes
+ * waits in `next`, replacing an older one waiting there (a stale picture is dropped, never queued).
+ * The first image of a new shape (192 x 144 or 144 x 192, from its JPEG header) is reported once.
+ */
+const AimPicture = memo(function AimPicture({
+  flow,
+  status,
+  covered,
+  onSize,
+}: {
+  flow: Pick<SetupFlow, 'onViewFrame'>;
+  status: AimStatus;
+  covered: boolean;
+  onSize(size: Size): void;
+}) {
+  const [layers, setLayers] = useState<Layers>(EMPTY);
+  const shape = useRef<Size | null>(null);
+  /** each image's number for `aimPerf` (the newest few; this component's memory only) */
+  const perfIds = useRef(new Map<string, number>());
+
+  useEffect(
+    () =>
+      flow.onViewFrame((jpeg) => {
+        const size = jpegSize(jpeg);
+        if (size && (shape.current?.width !== size.width || shape.current?.height !== size.height)) {
+          shape.current = size;
+          onSize(size);
+        }
+        const uri = jpegDataUri(jpeg);
+        const ids = perfIds.current;
+        ids.set(uri, aimPerf.arrived());
+        if (ids.size > 4) ids.delete(ids.keys().next().value as string);
+        setLayers((l) => layersWithImage(l, uri));
+      }),
+    [flow, onSize]
+  );
+
+  // RoadWise leaving the front drops the images in the same render as the cover.
+  const [seenCovered, setSeenCovered] = useState(covered);
+  if (seenCovered !== covered) {
+    setSeenCovered(covered);
+    if (covered) setLayers(EMPTY);
+  }
+  // A refused picture, or one starting again, leaves no image behind.
+  const [seenStatus, setSeenStatus] = useState(status);
+  if (seenStatus !== status) {
+    setSeenStatus(status);
+    if (status === 'refused' || status === 'starting') setLayers(EMPTY);
+  }
+
+  if (covered) return null;
+  const layer = (key: 'a' | 'b') => {
+    const uri = layers[key];
+    if (uri === null) return null;
+    const isFront = key === layers.front;
+    return (
+      <Image
+        key={key}
+        source={{ uri }}
+        cachePolicy="none"
+        transition={0}
+        contentFit="cover"
+        onLoad={() => {
+          const id = perfIds.current.get(uri);
+          if (id !== undefined) aimPerf.shown(id);
+          setLayers((l) => layersSettled(l, key, uri, true));
+        }}
+        onError={() => setLayers((l) => layersSettled(l, key, uri, false))}
+        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: isFront ? (status === 'stalled' ? 0.5 : 1) : 0, transform: [{ scaleX: -1 }] }}
+        accessibilityElementsHidden
+        importantForAccessibility="no"
+        testID={`aim-layer-${key}`}
+      />
+    );
+  };
+  return (
+    <>
+      {layer('a')}
+      {layer('b')}
+    </>
+  );
+});
+
+/**
+ * Screen 3's picture: what DashPal's camera sees, small, grey and a few frames a second, shown whole
+ * as a mirror in a box of its own shape (192 x 144, or 144 x 192 with the camera turned), with no box
+ * or mark on the face. An oval shows where the face should be: outside it the picture is shaded,
+ * inside it is untouched, and the aim ring on its edge is coloured by DashPal's aim score
+ * (`AimOverlay`). "Good position" with a check (and a success haptic) once the aim has held good for
+ * a second, a wider ring then, and the hint line under it says what to change; a screen reader hears
+ * the line once it has held. Images come from `flow.onViewFrame` and stay in memory only (the
  * newest one, loaded with no cache); RoadWise leaving the front covers the picture and drops it in
  * the same render, before the system takes its snapshot.
  */
@@ -79,25 +172,18 @@ export function AimView({
   goodHint?: string;
 }) {
   const th = useTheme();
-  const [layers, setLayers] = useState<Layers>(EMPTY);
+  const win = useWindowDimensions();
   const [aim, setAim] = useState<AimFrame | null>(null);
   const [good, setGood] = useState(false);
   const [covered, setCovered] = useState(away(AppState.currentState));
+  const [size, setSize] = useState<Size>(AIM_DEFAULT_SIZE);
+  const [roomW, setRoomW] = useState<number | null>(null);
   const lastAimAt = useRef(0);
   const latch = useRef(createGoodLatch());
   const announcer = useRef(createAimAnnouncer());
+  const onSize = useCallback((s: Size) => setSize(s), []);
 
-  // The images: each goes to the back layer, or waits there while the back one is still loading.
-  useEffect(
-    () =>
-      flow.onViewFrame((jpeg) => {
-        const uri = jpegDataUri(jpeg);
-        setLayers((l) => layersWithImage(l, uri));
-      }),
-    [flow]
-  );
-
-  // The AIM frames: the border, the latch (with its haptic), the line and what a screen reader hears.
+  // The AIM frames: the ring, the latch (with its haptic), the line and what a screen reader hears.
   useEffect(
     () =>
       flow.onAim((a) => {
@@ -116,7 +202,7 @@ export function AimView({
     [flow, goodHint]
   );
 
-  // No AIM for a second: no reading (a neutral frame, "Waiting for the picture…", no verdict).
+  // No AIM for a second: no reading (a neutral ring, "Waiting for the picture…", no verdict).
   useEffect(() => {
     if (!aim) return;
     const timer = setInterval(() => {
@@ -134,7 +220,6 @@ export function AimView({
       const gone = away(s);
       setCovered(gone);
       if (gone) {
-        setLayers(EMPTY);
         setAim(null);
         setGood(false);
       }
@@ -142,55 +227,36 @@ export function AimView({
     return () => sub.remove();
   }, []);
 
-  // A refused picture, or one starting again, leaves no image behind.
-  const [seenStatus, setSeenStatus] = useState(status);
-  if (seenStatus !== status) {
-    setSeenStatus(status);
-    if (status === 'refused' || status === 'starting') setLayers(EMPTY);
-  }
-
   const live = status === 'live' || status === 'stalled';
   const fresh = live ? aim : null;
   const line =
     status === 'starting' ? copy.starting : status === 'stalled' ? copy.stalled : goodHint !== undefined && fresh?.hint === 0 ? goodHint : aimLine(fresh);
-  const layer = (key: 'a' | 'b') => {
-    const uri = layers[key];
-    if (uri === null) return null;
-    const isFront = key === layers.front;
-    return (
-      <Image
-        key={key}
-        source={{ uri }}
-        cachePolicy="none"
-        transition={0}
-        contentFit="cover"
-        onLoad={() => setLayers((l) => layersSettled(l, key, uri, true))}
-        onError={() => setLayers((l) => layersSettled(l, key, uri, false))}
-        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: isFront ? (status === 'stalled' ? 0.5 : 1) : 0, transform: [{ scaleX: -1 }] }}
-        accessibilityElementsHidden
-        importantForAccessibility="no"
-        testID={`aim-layer-${key}`}
-      />
-    );
-  };
+  // The box keeps the picture's shape, as wide as the room allows and at most AIM_MAX_HEIGHT_SHARE of the window high.
+  const aspect = size.width / size.height;
+  const boxW = roomW === null ? null : Math.min(roomW, win.height * AIM_MAX_HEIGHT_SHARE * aspect);
+  const boxH = boxW === null ? null : boxW / aspect;
+  const onRoom = (e: LayoutChangeEvent) => setRoomW(Math.round(e.nativeEvent.layout.width));
 
   return (
     <View style={{ gap: th.space.md }}>
-      <AimBorder level={fresh ? aimLevel(fresh.score) : null} good={good && fresh !== null}>
+      <View onLayout={onRoom} style={{ width: '100%', alignItems: 'center' }} testID="aim-room">
         <View
           accessible
           accessibilityRole="image"
           accessibilityLabel={copy.videoLabel}
           accessibilityValue={{ text: line }}
-          style={{ width: '100%', aspectRatio: 4 / 3, backgroundColor: '#000000' }}
+          style={{
+            width: boxW ?? '100%',
+            aspectRatio: aspect,
+            backgroundColor: '#000000',
+            borderRadius: th.radius.lg,
+            borderCurve: 'continuous',
+            overflow: 'hidden',
+          }}
           testID="aim-video"
         >
-          {covered ? null : (
-            <>
-              {layer('a')}
-              {layer('b')}
-            </>
-          )}
+          <AimPicture flow={flow} status={status} covered={covered} onSize={onSize} />
+          {covered || boxW === null || boxH === null ? null : <AimOverlay width={boxW} height={boxH} level={fresh ? aimLevel(fresh.score) : null} good={good && fresh !== null} />}
           {status === 'starting' && !covered ? (
             <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' }}>
               <ActivityIndicator color="#FFFFFF" testID="aim-spinner" />
@@ -220,7 +286,7 @@ export function AimView({
           ) : null}
           {covered ? <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#000000' }} testID="aim-cover" /> : null}
         </View>
-      </AimBorder>
+      </View>
       {status === 'refused' ? null : (
         // Said through the announcer (once held, rate-limited), not a live region that would say every change.
         <Text variant="callout" testID="aim-hint" style={{ minHeight: 44 }}>
