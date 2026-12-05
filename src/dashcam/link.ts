@@ -128,9 +128,10 @@ export const HELLO_RETRY_MS = 2000;
 export const HELLO_GIVE_UP_MS = 10_000;
 /**
  * No frame at all this long after a STATE went out: dead too. The dashcam answers every link whose
- * STATE is under 10 s old with a STATUS at least every 2 s (BLE_PROTOCOL §3.1), so 8 s is four
- * missed answers. Counted from the first STATE after the last frame, so the quiet cadence (a STATE
- * only on a change of flags) never reads as silence.
+ * STATE is under 10 s old with a STATUS at least every 2 s (BLE_PROTOCOL §3.1; firmware 4.0 confirmed
+ * there is no heartbeat otherwise), so 8 s is four missed answers. Counted only from a STATE written
+ * after the last frame, so a quiet link (a STATE only on a change of flags, no frame for minutes)
+ * never reads as silence.
  */
 export const LINK_SILENT_MS = 8000;
 /** A store write failed: RESUME again after this long (the dashcam replays only on RESUME). */
@@ -714,12 +715,15 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
           frame ??= stateFrame(now, s);
           s.lastStateAt = now;
           s.lastStateFlags = frame.flags;
-          s.unansweredSince ??= now;
           if (s.bootReady) {
             s.ackSent = frame.ackSeq;
             if (s.ackSent >= s.cursor) s.ackDueAt = null;
           }
-          void send(frame, { withResponse: false });
+          // The silence counts from a STATE that went out (a failed write asks the dashcam nothing)
+          // and no frame came after it: the dashcam answers within 2 s of any STATE.
+          void send(frame, { withResponse: false }).then((ok) => {
+            if (ok && session === s && s.lastFrameAt < now) s.unansweredSince ??= now;
+          });
         }
       }
       // Batched ACK.

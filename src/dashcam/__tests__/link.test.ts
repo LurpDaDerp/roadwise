@@ -2092,12 +2092,66 @@ describe('a connection that is up but dead is handed back to the transport (neve
     while (r.dead.length === 0 && r.clock.t - silentFrom < 30_000) {
       const before = r.sent('STATE').length;
       r.advance(100);
+      await r.settle();
       if (firstState === null && r.sent('STATE').length > before) firstState = r.clock.t;
     }
     expect(r.dead).toEqual(['no answer to STATE']);
     expect(r.clock.t - firstState!).toBeGreaterThanOrEqual(LINK_SILENT_MS);
     expect(r.clock.t - firstState!).toBeLessThan(LINK_SILENT_MS + 1000);
     r.advance(60_000);
+    expect(r.dead).toEqual(['no answer to STATE']);
+  });
+
+  test('a STATE whose write failed starts no silence count (it asked the dashcam nothing)', async () => {
+    const r = rig();
+    await connect(r);
+    r.rx(statusFrame(r));
+    r.failWrites = true;
+    for (let i = 0; i < 300; i++) {
+      r.advance(100);
+      await r.settle();
+    }
+    expect(r.dead).toEqual([]);
+  });
+
+  test('quiet cadence: a STATE on a change of flags, its STATUS, then ten minutes with no frame and no STATE: not silence', async () => {
+    const r = rig();
+    await connect(r);
+    r.rx(statusFrame(r));
+    r.ctx.foreground = false;
+    r.ctx.buzzerToo = !r.ctx.buzzerToo;
+    const states = r.sent('STATE').length;
+    r.advance(10);
+    await r.settle();
+    r.advance(1500);
+    r.rx(statusFrame(r));
+    for (let i = 0; i < 600; i++) {
+      r.advance(1000);
+      await r.settle();
+    }
+    expect(r.sent('STATE').length - states).toBeLessThanOrEqual(2);
+    expect(r.dead).toEqual([]);
+  });
+
+  test('quiet cadence: a STATE on a change of flags that nothing answers: dead after LINK_SILENT_MS', async () => {
+    const r = rig();
+    await connect(r);
+    r.rx(statusFrame(r));
+    r.ctx.foreground = false;
+    r.advance(10);
+    await r.settle();
+    r.rx(statusFrame(r));
+    const before = r.sent('STATE').length;
+    r.ctx.playerAvailable = !r.ctx.playerAvailable;
+    for (let i = 0; i < 100 && r.dead.length === 0; i++) {
+      r.advance(100);
+      await r.settle();
+    }
+    expect(r.sent('STATE').length).toBeGreaterThan(before);
+    for (let i = 0; i < 100 && r.dead.length === 0; i++) {
+      r.advance(100);
+      await r.settle();
+    }
     expect(r.dead).toEqual(['no answer to STATE']);
   });
 
@@ -2108,7 +2162,10 @@ describe('a connection that is up but dead is handed back to the transport (neve
     r.ctx.foreground = false;
     r.advance(1000);
     r.rx(statusFrame(r));
-    for (let i = 0; i < 300; i++) r.advance(1000);
+    for (let i = 0; i < 300; i++) {
+      r.advance(1000);
+      await r.settle();
+    }
     expect(r.dead).toEqual([]);
     expect(r.link.snapshot().lifecycle).toBe('connected');
   });
