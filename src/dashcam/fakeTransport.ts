@@ -284,6 +284,7 @@ export function createFakeBle(): FakeBle {
     },
     async writeWithoutResponse(id, _service, characteristic, data, maxByteSize) {
       calls.push(`writeWithoutResponse:${id}:${characteristic.slice(4, 8)}`);
+      if (hang('writeWithoutResponse')) return never();
       fail('writeWithoutResponse');
       const w = { id, characteristic, bytes: [...data], withResponse: false, maxByteSize };
       writes.push(w);

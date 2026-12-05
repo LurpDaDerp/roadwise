@@ -692,6 +692,8 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
     if (!t || conn !== 'down') return;
     conn = 'connecting';
     attempt += 1;
+    // An older attempt's phase means nothing to this one until it asks (retry now reads it).
+    connectPhase = null;
     const mine = attempt;
     const stale = (): boolean => mine !== attempt || tgt !== t;
     const never = (): Promise<void> => new Promise<void>(() => {});
@@ -755,7 +757,9 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
         // A short connection interval for discovery and the handshake (the dashcam drops a link that
         // has not proved itself within 5 s); balanced again once the session is up.
         await priority(id, PRIORITY_HIGH);
+        if (gone()) return;
         await gatt('requestMTU', id, () => api.requestMTU(id, MTU)).catch((e: unknown) => report(e, 'requestMTU'));
+        if (gone()) return;
       }
       let services = await gatt('retrieveServices', id, () => api.retrieveServices(id));
       if (!hasAuthChar(services) && platform === 'android' && api.refreshCache) {
@@ -1127,7 +1131,15 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
           return o.withResponse ? api.write(id, DASHPAL_SERVICE, RX_CHAR, data, RX_MAX_BYTES) : api.writeWithoutResponse(id, DASHPAL_SERVICE, RX_CHAR, data, RX_MAX_BYTES);
         },
         { urgent: o.urgent === true }
-      ).then(() => undefined);
+      ).then(
+        () => undefined,
+        (e: unknown) => {
+          // A write that never returned on a link that is up: the native side lost its callback, and
+          // every later op would wait behind it. The link is dead though the radio still answers.
+          if (e instanceof TimeoutError && tgt === t && conn === 'up') fault(t, 'a write never returned', e);
+          throw e;
+        }
+      );
     },
 
     linked: () => conn === 'up',

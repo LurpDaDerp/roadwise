@@ -721,8 +721,10 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
           }
           // The silence counts from a STATE that went out (a failed write asks the dashcam nothing)
           // and no frame came after it: the dashcam answers within 2 s of any STATE.
+          // Counted from the moment the write finished, not when it was queued: a STATE that waited
+          // behind other ops still gets the dashcam's full 2 s.
           void send(frame, { withResponse: false }).then((ok) => {
-            if (ok && session === s && s.lastFrameAt < now) s.unansweredSince ??= now;
+            if (ok && session === s && s.lastFrameAt < now) s.unansweredSince ??= deps.now();
           });
         }
       }

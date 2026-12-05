@@ -364,6 +364,28 @@ describe('a GATT call that never returns', () => {
     });
   }
 
+  test('a write that hangs after the link is up: the link is dropped within OP_TIMEOUT_MS, the writes queued behind it fail at once, and the next connection links', async () => {
+    const r = rig('android');
+    r.t.attach(r.k.s);
+    r.t.setTarget(TARGET);
+    await r.t.start();
+    await r.clock.advance(1000);
+    expect(r.t.linked()).toBe(true);
+    r.ble.hangNext('writeWithoutResponse');
+    const stuck = r.t.write([1, 2, 3], { withResponse: false });
+    const behind = [0, 1, 2, 3, 4].map(() => r.t.write([4, 5, 6], { withResponse: false }));
+    const settled: string[] = [];
+    for (const p of [stuck, ...behind]) p.then(() => settled.push('ok'), () => settled.push('failed'));
+    await flush();
+    expect(settled).toEqual([]);
+    await r.clock.advance(OP_TIMEOUT_MS);
+    await flush();
+    expect(r.t.linked()).toBe(false);
+    expect(settled).toEqual(['failed', 'failed', 'failed', 'failed', 'failed', 'failed']);
+    await r.clock.advance(BACKOFF_MAX_MS + DIRECT_CONNECT_MS);
+    expect(r.t.linked()).toBe(true);
+  });
+
   test('an op left hanging by a dead connection never delays the next handshake: it runs at once, inside the DashPal’s 5 s', async () => {
     const r = rig('android');
     r.ble.hangNext(`write:${AUTH_CHAR}`);
