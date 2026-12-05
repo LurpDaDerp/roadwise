@@ -45,6 +45,8 @@ export const rowWireSchema: z.ZodType<FeatureRow> = featureRowSchema.refine(
  * - accelerometer-derived (g, and jerk in g/s) 1e-3; gyro-derived (rad/s) 1e-3;
  * - the gravity direction's components (`gx`, `gy`, `gz`, optional: absent stays absent) 1e-3, which
  *   moves the direction by 0.05° at most;
+ * - a phone lift's keys (`lx`, `ly`, `lz`, `lu` in m, `ld` in s, `lv` in m/s, `lq` 0..1; optional,
+ *   on lift seconds only: absent stays absent) 1e-2, a centimetre;
  * - every other float (0..1 scores, orientation change in rad) 1e-3.
  */
 export const ROW_DECIMALS = {
@@ -67,6 +69,13 @@ export const ROW_DECIMALS = {
   gx: 3,
   gy: 3,
   gz: 3,
+  lx: 2,
+  ly: 2,
+  lz: 2,
+  lu: 2,
+  ld: 2,
+  lv: 2,
+  lq: 2,
 } as const satisfies Record<Exclude<NumericRowKey, 'ts' | 'steps'>, number>;
 
 /** The numeric `FeatureRow` keys, optional ones included (`steps` is a whole number and never rounded). */
@@ -85,11 +94,15 @@ export function roundTo(x: number, decimals: number): number {
   return r === 0 ? 0 : r;
 }
 
-/** Every `FeatureRow` key: the 21 of the contract, and the optional gravity direction (`gx`, `gy`, `gz`). */
+/**
+ * Every `FeatureRow` key: the 21 of the contract, the optional gravity direction (`gx`, `gy`, `gz`)
+ * and the optional phone lift (`lx`, `ly`, `lz`, `lu`, `ld`, `lv`, `lq`).
+ */
 const ROW_KEYS: ReadonlySet<string> = new Set<string>([
   'ts', 'lat', 'lng', 'hAcc', 'speed', 'speedAcc', 'course', 'alt', 'gnssValid',
   'aLonMax', 'aLonMin', 'aLatMax', 'aLatMin', 'yawRateMax', 'jerkMax',
-  'gravityStability', 'orientationDelta', 'handlingScore', 'gx', 'gy', 'gz', 'locked', 'screenOn', 'appForeground',
+  'gravityStability', 'orientationDelta', 'handlingScore', 'gx', 'gy', 'gz',
+  'lx', 'ly', 'lz', 'lu', 'ld', 'lv', 'lq', 'locked', 'screenOn', 'appForeground',
 ]);
 
 /**

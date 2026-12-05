@@ -235,7 +235,7 @@ dropped from the buffer is still in its drive's journal, where the host's `seq` 
 
 `row` payloads must pass `parseRow` (`src/rowSchema.ts`): exactly M1's `FeatureRow` keys
 (`src/core/engine/types.ts`), finite numbers, booleans for the three phone flags, and `ts` a
-non-negative integer epoch ms — **plus the gravity direction `gx`, `gy`, `gz` with the IMU present, and the bridge-only `mock`, `call`, `steps` and (iOS) `seq`** (below). Native emits exactly those keys (pinned by
+non-negative integer epoch ms — **plus the gravity direction `gx`, `gy`, `gz` with the IMU present, the phone lift `lx` … `lq` on a lift second, and the bridge-only `mock`, `call`, `steps` and (iOS) `seq`** (below). Native emits exactly those keys (pinned by
 the native text tests and the golden vectors). On the JS side an **unknown key fails soft** (C0
 round 1): it is stripped and counted (`unknownRowKeys()`), and the row is kept, so a future native
 field can never cost an older bundle a drive's rows; a known key with a wrong type still rejects
@@ -251,6 +251,7 @@ the row. The encodings:
 | `gnssValid` | the window has a fix (chosen by fix timestamp, §7 "Windows") ∧ `0 ≤ hAcc ≤ GNSS_MAX_HACC_M` (50 m) ∧ age at `ts` ≤ `GNSS_MAX_AGE_S` (1.5 s) |
 | fewer than `MIN_IMU_SAMPLES` (10) IMU samples in the second, or IMU stopped (`low` rate) | **IMU absent**: `aLonMax`, `aLonMin`, `aLatMax`, `aLatMin`, `yawRateMax`, `jerkMax`, `gravityStability`, `orientationDelta`, `handlingScore` all `0` (M1's `finalize.ts` reads "IMU present" from the six extremes), and no `gx`, `gy`, `gz` |
 | **`gx`, `gy`, `gz`** (IMU present) | the second's mean gravity direction `gMean` (§7 step 3): a unit vector in the device frame pointing toward the earth (face up on a table ≈ `[0, 0, −1]`), one component each. Part of the extraction (the golden vectors and the self-test pin them), emitted on every row with the IMU present and absent on an IMU-absent row. `parseRow` keeps them to 1e-3 and accepts a row without them (rows from builds before them, stored samples and traces), reading absent as no gravity reading. Phone pickups read the phone's tilt from them (`src/core/detectors/phoneUse.ts`). |
+| **`lx`, `ly`, `lz`, `lu`, `ld`, `lv`, `lq`** (a lift second) | a quick, straight move of the phone whose post-bracket completed in the window (§7 step 10), all seven or none: `lx`/`ly`/`lz` the net distance (m) in the device frame at the move's start, after the car's part is projected out; `lu` its up part (m, positive up); `ld` the active time (s); `lv` the peak speed (m/s); `lq` the straightness (0..1). Part of the extraction (the golden vectors and the self-test pin them), absent on every other row and on an IMU-absent row. `parseRow` keeps them to 1e-2 and accepts a row without them. Phone pickups read them as the lift cue (`src/core/detectors/phoneUse.ts`). |
 | IMU present, frame not aligned | `aLonMax`, `aLonMin`, `aLatMax`, `aLatMin`, `jerkMax` are `0`; `yawRateMax`, `gravityStability`, `orientationDelta`, `handlingScore` are computed |
 | `locked` / `screenOn` / `appForeground` | Android: the phone state at the end of the second (§5); JS reads `screenOn` (an Android phone pickup needs the screen on) and ignores the other two. iOS: always `false` / `true` / `true` (nothing is read) |
 | **`mock`** (v3, plan §6; spec "Integrity · GPS spoofing") | a boolean beside the `FeatureRow` keys: the window's fix came from a mock location provider — Android `Location.isMock()` (API 31+) / `isFromMockProvider()` (before); iOS 15+ `sourceInformation?.isSimulatedBySoftware` (false below 15). `false` when the window has no fix. It is **not** a `FeatureRow` field: native adds it at the emit site, never in the row struct's own map, so the self-test rows (§8) keep exactly the contract's keys; `parseRow` splits it off, validates it as a boolean (a wrong type rejects the row), and returns it on `DriveSenseRow.mock`. Optional on the wire: rows from older builds parse without it, and a consumer reads absent as "not known to be mocked". |
@@ -260,7 +261,7 @@ the row. The encodings:
 | `exempt` | **never sent by native.** The drive host stamps `nav` / `restart` on a parsed row (the navigation button's and a restart's exemption, §5); a native `exempt` is stripped and counted as an unknown key. |
 
 Units: g for accelerations, g/s for jerk, rad/s for yaw rate, rad for `orientationDelta`, a unit
-vector for `gx`/`gy`/`gz`, m and m/s for GNSS, degrees clockwise from true north for `course`.
+vector for `gx`/`gy`/`gz`, m, s and m/s for the lift keys, m and m/s for GNSS, degrees clockwise from true north for `course`.
 
 ---
 
@@ -484,14 +485,15 @@ State (`ExtractState`, carried across seconds, initially `initialExtractState()`
 `lastFix` (lat/lng/alt of the last fix of any quality), `prevValidFix` (`{t, speed}` of the
 previous second's fix if it was valid with a known speed), `lastImuT`, `hTail` (last ≤ 4
 horizontal user-acceleration vectors), `prevLon` (last smoothed longitudinal value, for jerk),
-and the alignment: `f`, `agree`, `aligned`, `gravityRing` (≤ 10 unit vectors), `gravityDevS`.
+the alignment: `f`, `agree`, `aligned`, `gravityRing` (≤ 10 unit vectors), `gravityDevS`; and the
+lift stage (`lift`, step 10).
 
 **1. GNSS** (§4's table), then the Δv for alignment: if this second's fix is valid and its speed
 is known (≥ 0) — if `prevValidFix` exists and `fix.t > prev.t`,
 `dvG = (speed − prev.speed) / ((fix.t − prev.t)/1000) / G_MPS2` (signed, in g);
 `prevValidFix ← {fix.t, speed}`. Otherwise `prevValidFix ← null` and `dvG` is none.
 
-**2. IMU absent** (`n < MIN_IMU_SAMPLES`): IMU fields 0 and no `gx`/`gy`/`gz` (§4); `hTail ← []`, `prevLon ← null`,
+**2. IMU absent** (`n < MIN_IMU_SAMPLES`): IMU fields 0, no `gx`/`gy`/`gz` and no lift keys (§4); `hTail ← []`, `prevLon ← null`, the lift stage back to its initial state,
 `lastImuT ←` the last sample's `t` if any, else unchanged; **alignment unchanged**. Done.
 
 **3. Per sample** `i = 0 … n−1`:
@@ -538,6 +540,46 @@ When not aligned: the five fields are 0, `prevLon ← null`, and the window stil
 
 **9. Carry** `hTail ←` the last ≤ 4 of the window, `lastImuT ← tₙ₋₁`, the phone flags onto the row.
 
+**10. Phone lifts** (`lift.ts`, `liftSecond`): every sample, in order, through the lift stage, with
+the car as known before this second (`dvG` of step 1, the speed when the fix is valid, `f` when the
+frame was aligned before this second). The stage keeps a ring of the last
+`ceil(LIFT_RING_S × IMU_RATE_HZ)` = 63 samples (`t`, `dt`, `a = g + ua`, `g`, `w`, `dev`) across
+seconds, so a move may straddle a second; it is reported on the row of the second its post-bracket
+completes in (the largest `|D|` if several do).
+- **Reset** (initial state) on the first sample, a sample not after the last, or a gap
+  `(t − t_prev)/1000 > IMU_MAX_DT_S`; and by an IMU-absent second (step 2).
+- **High-pass.** `base` (the user-acceleration baseline, starts at the first `ua`); `dᵢ = uaᵢ − base`;
+  `devᵢ = |mean of the last LIFT_SMOOTH_N (3) dᵢ|`; outside a run `thr = max(LIFT_ACTIVE_G, LIFT_NOISE_K·σ)`
+  (0.03 g, 3).
+- **Outside a run:** `dev ≤ thr` is quiet: `quietN += 1`, `base += (ua − base)·dt/(LIFT_BASE_TAU_S + dt)`
+  (0.5 s), `σ += (dev − σ)·dt/(LIFT_SIGMA_TAU_S + dt)` (10 s). `dev > thr` after `quietN ≥ LIFT_BRACKET_N`
+  (6) quiet samples **starts a run**, reaching back over the samples before it with `dev ≥ LIFT_END_RATIO·thr`
+  (0.5) while `LIFT_BRACKET_N` quiet ones stay before it (the pre-bracket); `thr` is held for the run.
+  Otherwise `quietN ← 0`, and loud for longer than `LIFT_MAX_S` re-seeds (`base ← ua`, a new pre-bracket needed).
+- **In a run:** `impact = max |dᵢ|`; `dev < LIFT_END_RATIO·thr` counts a quiet sample, anything else
+  restarts the count. `LIFT_BRACKET_N` quiet in a row **closes it** (those are the post-bracket) and
+  it is evaluated. Still active `LIFT_MAX_S` (1.6 s) after its start, or its pre-bracket out of the
+  ring: abandoned and re-seeded.
+- **Evaluate** over `W` = pre-bracket + run + post-bracket: `durS = (t_postStart − t_start)/1000`
+  within [`LIFT_MIN_S`, `LIFT_MAX_S`] (0.2, 1.6); `impact ≤ LIFT_IMPACT_G` (1.5 g).
+  `ĝ0 = normalize(Σ g)` over the pre-bracket; `R₀ = I`, `Rⱼ = Rⱼ₋₁·exp([wⱼ dtⱼ]×)` (Rodrigues;
+  identity when `|w dt|` is exactly 0); `kⱼ = −G_MPS2·(Rⱼ aⱼ − ĝ0)` (m/s², device frame at the
+  start). `pre`, `post` = mean `k` over each bracket; subtract `pre` in the pre-bracket, `post` in the
+  post-bracket and the line from `pre` (at `t_start`) to `post` (at `t_postStart`) in the run.
+  `v` = trapezoids from 0; `peakRaw = max |v|`; `vEnd` = mean `v` over the post-bracket; reject when
+  `|vEnd| > max(LIFT_VEND_MPS, LIFT_VEND_RATIO·peakRaw)` (0.15 m/s, 0.35). Zero `v` in both brackets
+  and subtract the ramp from 0 (at the pre-bracket's last `t`) to `vEnd` (at `t_postStart`) in the run.
+  `D` = trapezoids of `v`, `path` = trapezoids of `|v|`, `peak = max |v|`: `LIFT_MIN_M ≤ |D| ≤ LIFT_MAX_M`
+  (0.06, 1 m), `peak ≥ LIFT_MIN_PEAK_MPS` (0.1 m/s), `q = |D|/path ≥ LIFT_MIN_STRAIGHT` (0.4).
+- **The car's part.** `Δc = reject(post − pre, ĝ0)/G_MPS2`; `|Δc| ≥ LIFT_COMMON_G` (0.08 g) removes
+  `D`'s part along it. Then the inertia rule: `lon` when `|dvG| ≥ LIFT_CAR_G` (0.15 g) or, aligned,
+  `max(|pre·f|, |post·f|)/G_MPS2 ≥ LIFT_CAR_G`; `lat` when `speed·|mean w (pre-bracket)·ĝ0|/G_MPS2 ≥ LIFT_CAR_G`
+  or, aligned, the same with `l = normalize(f × ĝ0)` (`f` is the learned axis re-projected onto `ĝ0`).
+  Either one: not aligned keeps only `D`'s vertical part; aligned drops its horizontal part when it
+  lies within `LIFT_INERTIA_DEG` (45°) of ±`f` (`lon`) or ±`l` (`lat`). `|D| ≥ LIFT_MIN_M` again.
+- **The row** gets `lx, ly, lz = D`, `lu = −D·ĝ0`, `ld = durS`, `lv = peak`, `lq = q` (before the
+  car's part comes out).
+
 ### Constants (`src/extract/constants.ts`)
 
 | Name | Value | Use |
@@ -569,6 +611,23 @@ When not aligned: the five fields are 0, `prevLon ← null`, and the window stil
 | `GRAVITY_GATE_G` | 0.02 | accelerometer correction only while \|mean ‖a‖ − 1\| ≤ this |
 | `GRAVITY_GATE_SAMPLES` | 5 | samples averaged for the gate (200 ms) |
 | `GRAVITY_RESET_GAP_S` | 1 | gravity filter re-seed gap |
+| `LIFT_RING_S` | 2.5 | the lift ring (63 samples) |
+| `LIFT_SMOOTH_N` | 3 | deviation smoothing, samples |
+| `LIFT_BASE_TAU_S` | 0.5 | baseline time constant |
+| `LIFT_SIGMA_TAU_S` | 10 | quiet-noise time constant |
+| `LIFT_ACTIVE_G` | 0.03 | active-threshold floor |
+| `LIFT_NOISE_K` | 3 | active threshold over σ |
+| `LIFT_END_RATIO` | 0.5 | quiet line within a run |
+| `LIFT_BRACKET_N` | 6 | quiet samples before and after |
+| `LIFT_MIN_S` / `LIFT_MAX_S` | 0.2 / 1.6 | active time |
+| `LIFT_MIN_M` / `LIFT_MAX_M` | 0.06 / 1 | net distance |
+| `LIFT_MIN_PEAK_MPS` | 0.1 | peak speed |
+| `LIFT_MIN_STRAIGHT` | 0.4 | straightness |
+| `LIFT_IMPACT_G` | 1.5 | impact cap |
+| `LIFT_VEND_MPS` / `LIFT_VEND_RATIO` | 0.15 / 0.35 | speed left at the end |
+| `LIFT_COMMON_G` | 0.08 | bracket change projected out |
+| `LIFT_CAR_G` | 0.15 | car acceleration for the inertia rule |
+| `LIFT_INERTIA_DEG` | 45 | inertia cone |
 | `EPS` | 1e-9 | `normalize` zero threshold |
 | `SELF_TEST_TOLERANCE` | 1e-6 | self-test per-field tolerance |
 
@@ -618,6 +677,9 @@ When not aligned: the five fields are 0, `prevLon ← null`, and the window stil
 | `unaligned-start` | frame-free fields populated, frame-dependent fields 0 |
 | `gravity-filter` | the Android filter on raw accel + gyro, with a re-seeding gap between batches and a re-seed in the middle of the last batch straight into a 0.25 g acceleration (pins the gate-window reset: a port that keeps stale magnitudes fails) |
 | `android-raw` | Android units and sign in, rows out: the conversion, the filter and the extractor together (a port that skips `/ G_MPS2` or the sign fails it) |
+| `mount-lift-no-tilt` | a 20 cm minimum-jerk lift off the mount with no turn: the lift keys on that second's row only (`|l| ≈ 0.2 m`, `lu > 0`) |
+| `brake-mounted-lift-negative` | a 0.4 g brake with the phone fixed in its mount: no lift keys |
+| `pothole-mounted` | a 1.5 g ringing jolt: no lift keys |
 
 Regenerate after changing the reference or a constant (never by hand):
 
@@ -628,7 +690,8 @@ node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-
 The generator refuses a vector in which any computed value compared with a threshold lies
 within `MARGIN_MIN` (1e-7) of it (`src/extract/probe.ts`): there a different `atan2`/`sqrt`
 rounding in Swift or Kotlin could take the other branch. The `probe(...)` calls in the reference
-are that test instrumentation — **ports do not port them**. The closest approach in the committed
+are that test instrumentation — **ports do not port them**. The lift stage's durations and gap test
+(differences of epoch ms over 1000) are exact on every platform and are not probed. The closest approach in the committed
 vectors is 4.3e-5 (the gravity gate).
 
 `__tests__/vectors.test.ts` fails if a committed file differs from a fresh generation or if any

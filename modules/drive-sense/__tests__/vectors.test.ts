@@ -45,16 +45,19 @@ const onDisk = readdirSync(DIR)
   .sort();
 const text = (name: string): string => readFileSync(join(DIR, `${name}.json`), 'utf8');
 
-test('the nine vectors of the brief plus android-raw (review I1) are on disk, one builder each', () => {
+test('the nine vectors of the brief, android-raw (review I1) and the three lift vectors are on disk, one builder each', () => {
   expect(onDisk).toEqual([
     'android-raw',
+    'brake-mounted-lift-negative',
     'corner-left',
     'cruise',
     'gravity-filter',
     'hard-brake',
+    'mount-lift-no-tilt',
     'mount-shift',
     'no-imu',
     'phone-pickup',
+    'pothole-mounted',
     'turn-lagged-course',
     'unaligned-start',
   ]);
@@ -90,7 +93,7 @@ describe.each(VECTOR_NAMES)('%s', (name) => {
   });
 });
 
-test('the bundle stays small (under 450 KB for all ten)', () => {
+test('the bundle stays small (under 450 KB for all thirteen)', () => {
   const bytes = VECTOR_NAMES.reduce((n, name) => n + text(name).length, 0);
   expect(bytes).toBeLessThan(450_000);
 });

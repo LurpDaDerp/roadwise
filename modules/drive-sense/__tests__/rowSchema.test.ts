@@ -15,6 +15,8 @@ const rounded = (row: FeatureRow): FeatureRow => {
 };
 
 const good = rounded(sampleRows(12)[10]!);
+/** The seven lift keys of a lift second, at the kept precision (2 decimals). */
+const LIFT = { lx: -0.01, ly: 0.19, lz: 0.05, lu: 0.17, ld: 0.84, lv: 0.47, lq: 0.99 } as const;
 
 test('a row already at the kept precision passes unchanged', () => {
   expect(parseRow(good)).toEqual(good);
@@ -23,8 +25,9 @@ test('a row already at the kept precision passes unchanged', () => {
 
 describe('rounding (ruling D2 concern 1)', () => {
   test('the table names every numeric field but ts, with the ruled precisions', () => {
-    const numeric = Object.keys(good)
-      .filter((k) => typeof good[k as keyof FeatureRow] === 'number' && k !== 'ts')
+    const lifted: FeatureRow = { ...good, ...LIFT };
+    const numeric = Object.keys(lifted)
+      .filter((k) => typeof lifted[k as keyof FeatureRow] === 'number' && k !== 'ts')
       .sort();
     expect(Object.keys(ROW_DECIMALS).sort()).toEqual(numeric);
     expect(ROW_DECIMALS).toEqual({
@@ -47,6 +50,13 @@ describe('rounding (ruling D2 concern 1)', () => {
       gx: 3,
       gy: 3,
       gz: 3,
+      lx: 2,
+      ly: 2,
+      lz: 2,
+      lu: 2,
+      ld: 2,
+      lv: 2,
+      lq: 2,
     });
   });
 
@@ -69,6 +79,11 @@ describe('rounding (ruling D2 concern 1)', () => {
     ['orientationDelta', 0.0123456, 0.012],
     ['handlingScore', 0.3333333, 0.333],
     ['gx', 0.0123456, 0.012],
+    ['lx', -0.0123456, -0.01],
+    ['lu', 0.1749999, 0.17],
+    ['ld', 0.8800000000000001, 0.88],
+    ['lv', 0.4726, 0.47],
+    ['lq', 0.99451, 0.99],
     ['gy', -0.93969262, -0.94],
     ['gz', -0.34202014, -0.342],
   ] as const)('%s is kept to its precision', (key, raw, expected) => {
@@ -145,6 +160,17 @@ test('the gravity direction is optional (an IMU-absent row and an older build se
   expect('gx' in out || 'gy' in out || 'gz' in out).toBe(false);
   expect(parseRow({ ...good, gz: '-1' })).toBeNull();
   expect(parseRow({ ...good, gx: Number.NaN })).toBeNull();
+});
+
+test('the lift keys are optional (only a lift second sends them), rounded to 2 decimals when sent, never counted as unknown, and a wrong type rejects the row', () => {
+  resetUnknownRowKeys();
+  expect(parseRow(good)).toEqual(good);
+  for (const k of Object.keys(LIFT)) expect(k in parseRow(good)!).toBe(false);
+  const raw = { ...good, lx: -0.0123, ly: 0.1934, lz: 0.0468, lu: 0.1712, ld: 0.88, lv: 0.4731, lq: 0.9944 };
+  expect(parseRow(raw)).toEqual({ ...good, lx: -0.01, ly: 0.19, lz: 0.05, lu: 0.17, ld: 0.88, lv: 0.47, lq: 0.99 });
+  expect(unknownRowKeys()).toBe(0);
+  expect(parseRow({ ...good, ...LIFT, lu: '0.17' })).toBeNull();
+  expect(parseRow({ ...good, ...LIFT, lq: Number.POSITIVE_INFINITY })).toBeNull();
 });
 
 // C0 round 1 (review-C0 C0-m1): unknown keys fail soft. A future native build that adds a field must

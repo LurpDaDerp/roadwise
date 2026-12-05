@@ -57,12 +57,15 @@ export const VECTOR_NAMES = [
   'unaligned-start',
   'gravity-filter',
   'android-raw',
+  'mount-lift-no-tilt',
+  'brake-mounted-lift-negative',
+  'pothole-mounted',
 ] as const;
 
 /** Read and validate every vector file (throws on a malformed one, naming it). */
 export function loadVectors(): GoldenVector[] {
   // The gate is spelled out here as build-time constants, so a production bundle folds it to
-  // `false` and Metro drops every require inside it: the ~324 KB of vectors never ship (review m3).
+  // `false` and Metro drops every require inside it: the ~400 KB of vectors never ship (review m3).
   if (__DEV__ || process.env.EXPO_PUBLIC_DIAGNOSTICS === '1') {
     const files: Record<(typeof VECTOR_NAMES)[number], () => unknown> = {
       cruise: () => require('../../../modules/drive-sense/assets/vectors/cruise.json'),
@@ -75,6 +78,9 @@ export function loadVectors(): GoldenVector[] {
       'unaligned-start': () => require('../../../modules/drive-sense/assets/vectors/unaligned-start.json'),
       'gravity-filter': () => require('../../../modules/drive-sense/assets/vectors/gravity-filter.json'),
       'android-raw': () => require('../../../modules/drive-sense/assets/vectors/android-raw.json'),
+      'mount-lift-no-tilt': () => require('../../../modules/drive-sense/assets/vectors/mount-lift-no-tilt.json'),
+      'brake-mounted-lift-negative': () => require('../../../modules/drive-sense/assets/vectors/brake-mounted-lift-negative.json'),
+      'pothole-mounted': () => require('../../../modules/drive-sense/assets/vectors/pothole-mounted.json'),
     };
     return parseVectors(JSON.stringify(VECTOR_NAMES.map((name) => files[name]())));
   }

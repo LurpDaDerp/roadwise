@@ -13,6 +13,7 @@ import {
   UNKNOWN,
 } from './constants';
 import { frameFree } from './handling';
+import { initialLiftState, liftSecond } from './lift';
 import { probe } from './probe';
 import type { ExtractState, ExtractedRow, FixSample, ImuSample, PhoneSample } from './types';
 import { add, clamp, cross, dot, normalize, reject, scale, type Vec3 } from './vec';
@@ -24,6 +25,7 @@ export const initialExtractState = (): ExtractState => ({
   hTail: [],
   prevLon: null,
   alignment: initialAlignmentState(),
+  lift: initialLiftState(),
 });
 
 const known = (x: number): number => (x >= 0 ? x : UNKNOWN);
@@ -132,6 +134,7 @@ export function extractSecond(
         hTail: [],
         prevLon: null,
         alignment: state.alignment,
+        lift: initialLiftState(),
       },
     };
   }
@@ -204,6 +207,18 @@ export function extractSecond(
     }
   }
 
+  // ——— phone lifts (README step 10): the car as known before this second ———
+  const lf = liftSecond(
+    imu,
+    {
+      dvG: g.dvG,
+      speed: g.fields.gnssValid ? g.fields.speed : UNKNOWN,
+      f: state.alignment.aligned ? state.alignment.f : null,
+    },
+    state.lift
+  );
+  const lift = lf.lift;
+
   return {
     row: {
       ts,
@@ -220,6 +235,17 @@ export function extractSecond(
       gx: gMean[0],
       gy: gMean[1],
       gz: gMean[2],
+      ...(lift === null
+        ? {}
+        : {
+            lx: lift.d[0],
+            ly: lift.d[1],
+            lz: lift.d[2],
+            lu: lift.up,
+            ld: lift.durS,
+            lv: lift.peak,
+            lq: lift.straight,
+          }),
       ...phoneFields,
     },
     state: {
@@ -229,6 +255,7 @@ export function extractSecond(
       hTail: window.slice(-(SMOOTH_SAMPLES - 1)),
       prevLon,
       alignment,
+      lift: lf.state,
     },
   };
 }

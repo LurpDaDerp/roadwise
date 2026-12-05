@@ -17,7 +17,17 @@ import {
   type ExtractVector,
 } from '../src/extract/vectors';
 import type { Vec3 } from '../src/extract/vec';
-import { FIRST_ALIGNED_ROW, T0, VECTOR_BUILDERS, turnInputs } from '../scripts/scenarios';
+import {
+  FIRST_ALIGNED_ROW,
+  MOUNT_LIFT_D,
+  MOUNT_LIFT_ROW,
+  MOUNT_LIFT_DRIVE,
+  T0,
+  VECTOR_BUILDERS,
+  VECTOR_NAMES,
+  rawDriveSeconds,
+  turnInputs,
+} from '../scripts/scenarios';
 import type { FeatureRow } from '../src/types';
 
 const PHONE = { locked: true, screenOn: false, appForeground: true };
@@ -401,5 +411,54 @@ describe('the simulated drives (brief assertions)', () => {
       expect(r.handlingScore).toBe(0);
     }
     expect(rows[2]!.yawRateMax).toBeGreaterThan(0.05);
+  });
+});
+
+describe('phone lifts (lift.ts)', () => {
+  const LIFT_KEYS = ['lx', 'ly', 'lz', 'lu', 'ld', 'lv', 'lq'] as const;
+  const rowsOf = (name: (typeof VECTOR_NAMES)[number]): FeatureRow[] => {
+    const v = VECTOR_BUILDERS[name]();
+    return v.kind === 'gravityFilter' ? [] : v.expected.rows;
+  };
+
+  test('mount-lift-no-tilt: the lift second alone carries all seven keys, the move measured', () => {
+    const rows = rowsOf('mount-lift-no-tilt');
+    rows.forEach((r, i) => {
+      for (const k of LIFT_KEYS) expect({ i, k, has: k in r }).toEqual({ i, k, has: i === MOUNT_LIFT_ROW });
+    });
+    const r = rows[MOUNT_LIFT_ROW]!;
+    const d = Math.hypot(r.lx!, r.ly!, r.lz!);
+    expect(Math.abs(d - 0.2) / 0.2).toBeLessThan(0.15);
+    const dot = (r.lx! * MOUNT_LIFT_D[0] + r.ly! * MOUNT_LIFT_D[1] + r.lz! * MOUNT_LIFT_D[2]) / (d * 0.2);
+    expect(dot).toBeGreaterThan(0.95);
+    expect(r.lu!).toBeGreaterThan(0.12);
+    expect(r.ld!).toBeGreaterThan(0.7);
+    expect(r.ld!).toBeLessThan(1.4);
+    expect(r.lq!).toBeGreaterThan(0.9);
+    // the tilt never moved: the gravity direction is the same before and after
+    const before = rows[MOUNT_LIFT_ROW - 3]!;
+    const after = rows[MOUNT_LIFT_ROW + 1]!;
+    expect(Math.abs(before.gx! - after.gx!) + Math.abs(before.gy! - after.gy!) + Math.abs(before.gz! - after.gz!)).toBeLessThan(0.01);
+  });
+
+  test('every other vector, the brake and the pothole among them, carries no lift keys', () => {
+    for (const name of VECTOR_NAMES.filter((n) => n !== 'mount-lift-no-tilt')) {
+      for (const r of rowsOf(name)) for (const k of LIFT_KEYS) expect({ name, k, has: k in r }).toEqual({ name, k, has: false });
+    }
+  });
+
+  test('the Android path (raw accelerometer, the gravity filter) reads the same lift within 2 cm', () => {
+    const rows = runAndroidRawInputs({
+      seconds: rawDriveSeconds(MOUNT_LIFT_DRIVE).map((s) => ({
+        tsMs: s.tsMs,
+        raw: s.raw.map((x) => ({ t: x.t, values: [-x.a[0] * G_MPS2, -x.a[1] * G_MPS2, -x.a[2] * G_MPS2] as Vec3, w: x.w })),
+        fix: s.fix,
+        phone: PHONE,
+      })),
+    });
+    const lifted = rows.flatMap((r, i) => (r.lx === undefined ? [] : [i]));
+    expect(lifted).toEqual([MOUNT_LIFT_ROW]);
+    const r = rows[MOUNT_LIFT_ROW]!;
+    expect(Math.abs(Math.hypot(r.lx!, r.ly!, r.lz!) - 0.2)).toBeLessThan(0.03);
   });
 });

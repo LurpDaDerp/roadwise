@@ -51,7 +51,7 @@ const N = VECTOR_NAMES.length + ROWS.length;
 test('loads every golden vector from the drive-sense assets, validated, and the detector table', () => {
   const vectors = loadVectors();
   expect(vectors.map((v) => v.name)).toEqual([...VECTOR_NAMES]);
-  expect(VECTOR_NAMES).toHaveLength(10);
+  expect(VECTOR_NAMES).toHaveLength(13);
   expect(ROWS.length).toBeGreaterThan(10);
 });
 

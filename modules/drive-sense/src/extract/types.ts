@@ -99,6 +99,19 @@ export interface ExtractedRow {
   gx?: number;
   gy?: number;
   gz?: number;
+  /**
+   * A quick, straight move of the phone that ended in this second (`lift.ts`), all seven or none:
+   * `lx`, `ly`, `lz` the net distance (m) in the device frame at the move's start, `lu` its up part
+   * (m, positive up), `ld` the active time (s), `lv` the peak speed (m/s), `lq` the straightness
+   * (0..1). Absent on every other row, on an IMU-absent row and on rows from older builds.
+   */
+  lx?: number;
+  ly?: number;
+  lz?: number;
+  lu?: number;
+  ld?: number;
+  lv?: number;
+  lq?: number;
   locked: boolean;
   screenOn: boolean;
   appForeground: boolean;
@@ -130,4 +143,55 @@ export interface ExtractState {
   /** the last smoothed longitudinal value and its time, for jerk across the second boundary */
   prevLon: { t: number; v: number } | null;
   alignment: AlignmentState;
+  lift: LiftState;
+}
+
+/** One sample in the lift stage's ring. */
+export interface LiftSample {
+  /** epoch ms */
+  t: number;
+  /** seconds since the sample before (0 for the first after a reset) */
+  dt: number;
+  /** the accelerometer reading `g + ua`, g, device frame */
+  a: Vec3;
+  /** gravity, g, device frame */
+  g: Vec3;
+  /** angular rate, rad/s, device frame */
+  w: Vec3;
+  /** the smoothed deviation from the baseline, g */
+  dev: number;
+}
+
+/** A run of active samples under way (`lift.ts`). */
+export interface LiftRun {
+  /** the run's first active sample, counted from the stage's last reset */
+  startSeq: number;
+  /** its `t` */
+  startT: number;
+  /** the active threshold when it started (held for the run) */
+  thr: number;
+  /** quiet samples in a row so far (the post-bracket once it reaches LIFT_BRACKET_N) */
+  quiet: number;
+  /** the largest raw deviation inside the run, g */
+  impact: number;
+}
+
+export interface LiftState {
+  /** `t` of the last sample consumed; null after a reset */
+  lastT: number | null;
+  /** samples consumed since the last reset */
+  count: number;
+  /** the last ≤ LIFT_RING_N samples, oldest first */
+  ring: LiftSample[];
+  /** the user-acceleration baseline, g; null after a reset */
+  base: Vec3 | null;
+  /** the quiet-noise level, g */
+  sigma: number;
+  /** the last ≤ LIFT_SMOOTH_N − 1 deviation vectors, oldest first */
+  devTail: Vec3[];
+  /** quiet samples in a row outside a run */
+  quietN: number;
+  /** `t` of the first of the active samples in a row outside a run; null when the last was quiet */
+  loudT: number | null;
+  run: LiftRun | null;
 }
