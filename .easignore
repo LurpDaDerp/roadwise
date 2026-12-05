@@ -38,6 +38,7 @@ supabase/data/downloads/
 .claude/
 CLAUDE.md
 .superpowers/
+.dashpal-coordination/
 PRODUCT.md
 product spec v3.md
 DESIGN.md
