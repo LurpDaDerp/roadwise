@@ -787,13 +787,15 @@ describe('iOS drive detector: wakes and the note (text)', () => {
     expect(w).toMatch(/<= DetectPolicy\.VISIT_FRESH_MS/);
   });
 
-  it('the "drive started" note: quiet, opens the driving screen, posted at once for an automatic drive behind RoadWise with the switch on', () => {
+  it('the "drive started" note: silent and Time Sensitive, opens the driving screen, posted at once for an automatic drive behind RoadWise with the switch on', () => {
     const n = code('DriveNotifier.swift');
     expect(n).toMatch(/static let identifier = "roadwise\.driveRecording"/);
     expect(n).toMatch(/static let title = "Recording your drive\. Stay safe\."/);
     expect(n).toMatch(/static let body = "Select to open your drive\. Not driving\? Open it to stop recording\."/);
-    expect(n).toContain('content.interruptionLevel = .active');
-    expect(n).not.toMatch(/content\.sound|timeSensitive|\.critical|UNNotificationAction|categoryIdentifier|asyncAfter|roadwise\.liveActivity/);
+    // Time Sensitive, so a Focus, Scheduled Summary or Reduce Interruptions doesn't hold it back
+    // (the entitlement is in app.config.ts); still silent, never critical
+    expect(n).toContain('content.interruptionLevel = .timeSensitive');
+    expect(n).not.toMatch(/content\.sound|interruptionLevel = \.active|\.critical|UNNotificationAction|categoryIdentifier|asyncAfter|roadwise\.liveActivity/);
     expect(n).toMatch(/content\.threadIdentifier = "drive-recording"/);
     expect(n).toMatch(/content\.userInfo = \["kind": "driveRecording", "url": "\/drive"\]/);
     // only an automatic drive, only with the switch on, only while RoadWise is not in front

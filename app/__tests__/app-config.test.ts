@@ -239,6 +239,15 @@ test('iOS: iPhone only, and the App Store keeps it off iPad (telephony is requir
   expect(c.ios?.infoPlist?.UIRequiredDeviceCapabilities).toEqual(['arm64', 'telephony']);
 });
 
+// The "drive started" note posts at the Time Sensitive level (DriveNotifier.swift), which iOS honours
+// only with this entitlement; without it a Focus or Scheduled Summary holds the note back.
+test('iOS: the Time Sensitive notifications entitlement, for the drive started note', () => {
+  const c = build();
+  expect(c.ios?.entitlements).toEqual({ 'com.apple.developer.usernotifications.time-sensitive': true });
+  const swift = fs.readFileSync(path.join(__dirname, '..', '..', 'modules', 'drive-sense', 'ios', 'DriveNotifier.swift'), 'utf8');
+  expect(swift).toContain('content.interruptionLevel = .timeSensitive');
+});
+
 // DashPal (plan §7.1): react-native-ble-manager with no config plugin. iOS gets the Bluetooth usage
 // string and the `bluetooth-central` background mode. On Android the library's manifest never
 // reaches the build (AGP 7.3+ points it at a file the package doesn't ship), so the scan permissions

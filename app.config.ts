@@ -167,6 +167,11 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       ...optional('appleTeamId', process.env.EXPO_APPLE_TEAM_ID),
       // A shared Wrapped's https link opens the app (universal links), only once a link domain is set.
       ...optional('associatedDomains', linkDomain === undefined ? undefined : [`applinks:${linkDomain}`]),
+      // The base entitlements; the plugins and the keys above (Sign in with Apple, push, associated
+      // domains) add theirs on top. Time Sensitive lets the "drive started" note
+      // (modules/drive-sense/ios/DriveNotifier.swift) through a Focus, Scheduled Summary or Reduce
+      // Interruptions. EAS Build turns the capability on for the App ID.
+      entitlements: { 'com.apple.developer.usernotifications.time-sensitive': true },
       // The app's privacy manifest: the "required reason" APIs drive-sense's Swift calls
       // (UserDefaults.standard in CaptureController, DetectStateRecord and DriveDetectAccess, read and
       // written by this app only; ProcessInfo.systemUptime in TimeBase, to time events within the
