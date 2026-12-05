@@ -162,11 +162,12 @@ test('Android: Bluetooth still turning on is not settled; settledBluetoothState 
   expect(settled).toBe('on');
 });
 
-test('Android connect order: autoconnect, MTU 247, services, INFO, SESSION_REQ (bid over INFO’s Nc), its answer, SESSION_FIN, the RESULT, TX notifications, link up', async () => {
+test('Android connect order: a direct connect, high priority, MTU 247, services, INFO, SESSION_REQ (bid over INFO’s Nc), its answer, SESSION_FIN, the RESULT, TX notifications, link up, balanced priority', async () => {
   const r = rig('android');
   await up(r);
   expect(r.ble.calls.filter((c) => !c.startsWith('start:') && c !== 'checkState')).toEqual([
-    `connect:${PID}:auto`,
+    `connect:${PID}`,
+    `requestConnectionPriority:${PID}:1`,
     `requestMTU:${PID}:247`,
     `retrieveServices:${PID}`,
     `read:${PID}:0002`,
@@ -175,6 +176,7 @@ test('Android connect order: autoconnect, MTU 247, services, INFO, SESSION_REQ (
     `write:${PID}:0006`,
     `read:${PID}:0006`,
     `startNotification:${PID}:0004`,
+    `requestConnectionPriority:${PID}:0`,
   ]);
   expect(r.k.log).toEqual(['bt:unknown', 'bt:on', 'connecting', `info:${CAM}`, 'up:DashPal-C4D5']);
   expect(r.t.linked()).toBe(true);
@@ -576,20 +578,22 @@ test('with JS timers paused a soft-repair retry fires from a pump (the link serv
   expect(t.linked()).toBe(true);
 });
 
-test('a connect call that errors backs off 1 → 2 → 4 … → 30 s', async () => {
+test('a connect call that errors backs off 1 → 2 → 4 … → 15 s (Android: each attempt a direct connect, then autoConnect)', async () => {
   const r = rig('android');
   r.ble.connectMode.set(PID, 'reject');
   await up(r);
-  expect(connects(r)).toBe(1);
-  for (const w of [1000, 2000, 4000, 8000, 16000, 30000, 30000]) {
+  const attempts = () => r.ble.calls.filter((c) => c === `connect:${PID}`).length;
+  expect(attempts()).toBe(1);
+  expect(r.ble.calls.filter((c) => c === `connect:${PID}:auto`)).toHaveLength(1);
+  for (const w of [1000, 2000, 4000, 8000, 15000, 15000, 15000]) {
     await r.clock.advance(w - 1);
-    const before = connects(r);
+    const before = attempts();
     await r.clock.advance(1);
-    expect(connects(r)).toBe(before + 1);
+    expect(attempts()).toBe(before + 1);
   }
-  expect(BACKOFF_MAX_MS).toBe(30_000);
+  expect(BACKOFF_MAX_MS).toBe(15_000);
   r.ble.connectMode.set(PID, 'resolve');
-  await r.clock.advance(30_000);
+  await r.clock.advance(15_000);
   expect(r.t.linked()).toBe(true);
 });
 

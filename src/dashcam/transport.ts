@@ -20,9 +20,9 @@
 // Results (§8.2): R_UNKNOWN_PHONE or an INFO that does not speak link v3 is a soft repair (`needs_repair`): never a
 // halt, retried in 30 s and then every 60 s, or at once when RoadWise comes to the front or a drive
 // starts (`retryNow`), until a verified session clears it. A wrong dashcam proof, another `mac`, or
-// (iOS) no AUTH characteristic is a failed verification: disconnect, the usual backoff (1 -> 30 s), and
+// (iOS) no AUTH characteristic is a failed verification: disconnect, the usual backoff (1 -> 15 s), and
 // after 3 in a row `unverified`, still retrying. A non-zero ATT status on an AUTH write, a GATT error,
-// a timeout or a connect that errors is a transport fault: disconnect and back off (1 -> 30 s; iOS at
+// a timeout or a connect that errors is a transport fault: disconnect and back off (1 -> 15 s; iOS at
 // most 8 s, inside the ~10 s iOS gives RoadWise after a Bluetooth event, since a later JS timer may
 // never fire outside a drive); never a verdict. A disconnect before a verdict is read is a link
 // failure too: Android reconnects with the backoff, iOS asks for its pending connect again at once
@@ -72,6 +72,8 @@ export interface BleApi {
   /** Android: drop the GATT cache (a table that changed shape without a Service Changed indication). */
   refreshCache?(id: string): Promise<boolean>;
   requestMTU(id: string, mtu: number): Promise<number>;
+  /** Android: 0 balanced, 1 high (7.5-15 ms interval), 2 low power. Absent on iOS (the central picks). */
+  requestConnectionPriority?(id: string, priority: number): Promise<unknown>;
   read(id: string, service: string, characteristic: string): Promise<number[]>;
   write(id: string, service: string, characteristic: string, data: number[], maxByteSize?: number): Promise<void>;
   writeWithoutResponse(id: string, service: string, characteristic: string, data: number[], maxByteSize?: number): Promise<void>;
@@ -146,8 +148,16 @@ export interface DashcamTransport {
   /** The paired dashcam to keep connected (with this phone's key); null cancels any connect. */
   setTarget(target: TransportTarget | null): void;
   target(): TransportTarget | null;
-  /** A soft repair or a backoff is waiting: try now (RoadWise came to the front, a drive started). */
+  /**
+   * A soft repair or a backoff is waiting, or (Android) a connect waits on the slow background
+   * autoConnect: try now (RoadWise came to the front, a drive started).
+   */
   retryNow(): void;
+  /**
+   * The link above found the connection dead while it is up (no HELLO, no answer to STATE): drop it
+   * and connect again with the backoff. Nothing when not up.
+   */
+  recycle(why: string): void;
   /** Write one frame (sealed) to the paired dashcam's RX. Rejects when not linked or on failure. */
   write(bytes: number[], opts: { withResponse: boolean; urgent?: boolean }): Promise<void>;
   linked(): boolean;
@@ -194,8 +204,12 @@ export interface DashcamTransport {
   subscribePairedView(onRecord: (record: number[]) => void): Promise<void>;
   /** The paired picture's listener goes and, while linked, `stopNotification` on VIEW. */
   unsubscribePairedView(): Promise<void>;
-  /** One sealed frame to the setup connection's RX (with response unless `withResponse` is false: the aiming picture's acknowledgements). */
-  writeSealed(peripheralId: string, bytes: number[], opts?: { withResponse?: boolean }): Promise<void>;
+  /**
+   * One sealed frame to the setup connection's RX (with response unless `withResponse` is false: the
+   * aiming picture's acknowledgements, which also go `urgent`, ahead of queued ops: the dashcam sends
+   * a new picture only while fewer than 2 are unacknowledged).
+   */
+  writeSealed(peripheralId: string, bytes: number[], opts?: { withResponse?: boolean; urgent?: boolean }): Promise<void>;
   disconnect(peripheralId: string): Promise<void>;
 }
 
@@ -217,7 +231,11 @@ export interface TransportOptions {
 export const RESTORE_ID = 'roadwise.dashpal.central';
 export const MTU = 247;
 export const BACKOFF_MIN_MS = 1000;
-export const BACKOFF_MAX_MS = 30_000;
+/**
+ * The backoff's ceiling. A fault comes from a DashPal that was just reachable (it connected), so the
+ * retry stays within 15 s of it; retrying for ever, never a halt.
+ */
+export const BACKOFF_MAX_MS = 15_000;
 /** iOS: a transport fault's retry waits at most this long (inside iOS's ~10 s after a Bluetooth event). */
 export const IOS_FAULT_RETRY_MAX_MS = 8000;
 /** A soft repair's first retry, then every `SOFT_REPAIR_EVERY_MS`. */
@@ -235,6 +253,15 @@ export const PENDING_READS = 10;
 /** iOS: an R_MTU waits this long (the MTU exchange may still be running) before asking again. */
 export const IOS_MTU_WAIT_MS = 300;
 export const SETUP_CONNECT_TIMEOUT_MS = 15_000;
+/**
+ * Android: each connect attempt starts as a direct connect (a fast scan: it finds a DashPal that
+ * advertises within about a second) bounded at this long, then falls back to the long wait,
+ * `autoconnect: true`, whose background scan is light on the battery but slow to notice the DashPal.
+ */
+export const DIRECT_CONNECT_MS = 8000;
+/** Android connection priorities (BluetoothGatt.CONNECTION_PRIORITY_*). */
+export const PRIORITY_BALANCED = 0;
+export const PRIORITY_HIGH = 1;
 /** A connect waits at most this long for the event of the disconnect this phone asked of the same connected peripheral. */
 export const RELEASE_WAIT_MS = 1500;
 export const FRAME_BUFFER_MAX = 256;
@@ -309,6 +336,8 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
   let verifyFailures = 0;
   /** peripherals restored by iOS before the target was known */
   let restored: string[] = [];
+  /** Android: which half of the current connect attempt runs (the short direct connect, then the long autoConnect wait) */
+  let connectPhase: 'direct' | 'auto' | null = null;
   /** setup connections that are up (lowercase peripheral ids), their sealers and frame handlers */
   const setupLinks = new Set<string>();
   const setupSealers = new Map<string, Sealer>();
@@ -370,25 +399,31 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
   }
 
   // ——— one GATT op at a time; urgent ops first ———
+  //
+  // Each op belongs to a peripheral (`owner`, lowercase). A teardown abandons that peripheral's ops:
+  // the queued ones are rejected and one in flight frees the slot at once, so an op that hangs on a
+  // connection already gone (it times out only after `OP_TIMEOUT_MS`) never delays the next
+  // connection's handshake past the dashcam's 5 s deadline, and another peripheral's ops (a setup
+  // connection) are left alone.
 
-  type Op = { run: () => Promise<unknown>; resolve: (v: unknown) => void; reject: (e: unknown) => void; what: string };
+  type Op = { owner: string; run: () => Promise<unknown>; resolve: (v: unknown) => void; reject: (e: unknown) => void; what: string };
   const urgentOps: Op[] = [];
   const ops: Op[] = [];
-  let opBusy = false;
+  let current: Op | null = null;
 
-  function gatt<T>(what: string, run: () => Promise<T>, urgent = false, timeoutMs = OP_TIMEOUT_MS): Promise<T> {
+  function gatt<T>(what: string, owner: string, run: () => Promise<T>, o: { urgent?: boolean; timeoutMs?: number } = {}): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const op: Op = { run: () => bounded(run(), timeoutMs, what), resolve: resolve as (v: unknown) => void, reject, what };
-      (urgent ? urgentOps : ops).push(op);
+      const op: Op = { owner: owner.toLowerCase(), run: () => bounded(run(), o.timeoutMs ?? OP_TIMEOUT_MS, what), resolve: resolve as (v: unknown) => void, reject, what };
+      (o.urgent === true ? urgentOps : ops).push(op);
       drain();
     });
   }
 
   function drain(): void {
-    if (opBusy) return;
+    if (current) return;
     const op = urgentOps.shift() ?? ops.shift();
     if (!op) return;
-    opBusy = true;
+    current = op;
     let p: Promise<unknown>;
     try {
       p = op.run();
@@ -396,20 +431,50 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
       p = Promise.reject(e);
     }
     p.then(op.resolve, op.reject).finally(() => {
-      opBusy = false;
+      // Abandoned meanwhile: the slot was freed then.
+      if (current !== op) return;
+      current = null;
       drain();
     });
   }
 
-  function failQueued(reason: string): void {
-    for (const op of [...urgentOps.splice(0), ...ops.splice(0)]) op.reject(new Error(reason));
+  /** The ops of this peripheral (every peripheral with `id` null) are rejected; one in flight frees the slot. */
+  function abandon(id: string | null, reason: string): void {
+    const lower = id?.toLowerCase() ?? null;
+    const mine = (op: Op): boolean => lower === null || op.owner === lower;
+    const gone: Op[] = [];
+    for (const q of [urgentOps, ops]) {
+      const keep = q.filter((op) => !mine(op));
+      gone.push(...q.filter(mine));
+      q.splice(0, q.length, ...keep);
+    }
+    const inFlight = current !== null && mine(current) ? current : null;
+    if (inFlight) current = null;
+    const err = new Error(reason);
+    if (inFlight) inFlight.reject(err);
+    for (const op of gone) op.reject(err);
+    if (inFlight) drain();
+  }
+
+  /** A native disconnect, bounded: a call that never answers cannot hold up whoever awaits it. */
+  function closeLink(id: string, wasConnected: boolean): Promise<void> {
+    return bounded(wasConnected ? hangUp(id) : api.disconnect(id, true), OP_TIMEOUT_MS, 'disconnect');
+  }
+
+  /** Android: ask for this connection priority (never fails the caller; iOS: nothing to ask). */
+  function priority(id: string, level: number): Promise<void> {
+    if (platform !== 'android' || !api.requestConnectionPriority) return Promise.resolve();
+    return gatt('requestConnectionPriority', id, () => api.requestConnectionPriority!(id, level)).then(
+      () => undefined,
+      (e: unknown) => report(e, 'requestConnectionPriority')
+    );
   }
 
   // ——— AUTH, shared by the auto-connect and setup ———
 
   async function authWriteOp(id: string, bytes: Uint8Array): Promise<'ok' | 'fault'> {
     try {
-      await gatt('write AUTH', () => api.write(id, DASHPAL_SERVICE, AUTH_CHAR, Array.from(bytes), AUTH_MAX_BYTES));
+      await gatt('write AUTH', id, () => api.write(id, DASHPAL_SERVICE, AUTH_CHAR, Array.from(bytes), AUTH_MAX_BYTES));
       return 'ok';
     } catch (e) {
       report(e, 'write AUTH');
@@ -419,7 +484,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
 
   async function authReadOp(id: string): Promise<AuthRecord | 'fault'> {
     try {
-      const rec = parseAuthRecord(await gatt('read AUTH', () => api.read(id, DASHPAL_SERVICE, AUTH_CHAR)));
+      const rec = parseAuthRecord(await gatt('read AUTH', id, () => api.read(id, DASHPAL_SERVICE, AUTH_CHAR)));
       return rec.kind === 'bad' ? 'fault' : rec;
     } catch (e) {
       report(e, 'read AUTH');
@@ -459,9 +524,9 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
         if (resp.kind === 'result') {
           if (resp.code === R.MTU && !mtuRetried) {
             mtuRetried = true;
-            if (platform === 'android') await gatt('requestMTU', () => api.requestMTU(id, MTU)).catch((e: unknown) => report(e, 'requestMTU'));
+            if (platform === 'android') await gatt('requestMTU', id, () => api.requestMTU(id, MTU)).catch((e: unknown) => report(e, 'requestMTU'));
             else await sleep(IOS_MTU_WAIT_MS);
-            const again = decodeInfo(await gatt('read INFO', () => api.read(id, DASHPAL_SERVICE, INFO_CHAR)));
+            const again = decodeInfo(await gatt('read INFO', id, () => api.read(id, DASHPAL_SERVICE, INFO_CHAR)));
             if (!again || again.dashcamId !== first.dashcamId) return { kind: 'fault', why: 'INFO after R_MTU' };
             info = again;
             continue;
@@ -493,7 +558,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
         if (res.code === R.WRONG_PROOF && o.maybeUp && !proofRetried) {
           // The dashcam proved itself; only an injected request or a corrupted write explains this.
           proofRetried = true;
-          const again = decodeInfo(await gatt('read INFO', () => api.read(id, DASHPAL_SERVICE, INFO_CHAR)));
+          const again = decodeInfo(await gatt('read INFO', id, () => api.read(id, DASHPAL_SERVICE, INFO_CHAR)));
           if (!again || again.dashcamId !== first.dashcamId) return { kind: 'fault', why: 'INFO after R_WRONG_PROOF' };
           info = again;
           continue;
@@ -528,6 +593,8 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
     const lost =
       s === 'off' || s === 'turning_off' || s === 'unauthorized' || s === 'unsupported' || s === 'resetting' || (s === 'unknown' && platform === 'ios' && prev !== 'unknown');
     if (lost) {
+      // Every op still queued or in flight belongs to a connection that is gone (setup ones too).
+      abandon(null, 'Bluetooth is not on');
       if (conn !== 'down') {
         attempt += 1;
         markDown();
@@ -549,7 +616,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
     pairedView = null;
     endSession();
     buffer.length = 0;
-    failQueued('the dashcam disconnected');
+    if (tgt) abandon(tgt.peripheralId, 'the dashcam disconnected');
     if (was !== 'down') sink?.linkDown();
   }
 
@@ -567,14 +634,14 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
     armConnect(Math.max(1, delayMs));
   }
 
-  /** The next transport fault's wait: the backoff (1 -> 30 s), at most 8 s on iOS. */
+  /** The next transport fault's wait: the backoff (1 -> 15 s), at most 8 s on iOS. */
   function faultWait(): number {
     const wait = backoffMs;
     backoffMs = Math.min(BACKOFF_MAX_MS, backoffMs * 2);
     return platform === 'ios' ? Math.min(IOS_FAULT_RETRY_MAX_MS, wait) : wait;
   }
 
-  /** A transport fault: disconnect, back off (1 -> 30 s; iOS at most 8 s). Never a verdict. */
+  /** A transport fault: disconnect, back off (1 -> 15 s; iOS at most 8 s). Never a verdict. */
   function fault(t: TransportTarget, ctx: string, e?: unknown): void {
     report(e ?? new Error(ctx), ctx);
     dropAndRetry(t, faultWait(), ctx);
@@ -626,28 +693,49 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
     conn = 'connecting';
     attempt += 1;
     const mine = attempt;
+    const stale = (): boolean => mine !== attempt || tgt !== t;
+    const never = (): Promise<void> => new Promise<void>(() => {});
+    const id = t.peripheralId;
     sink?.connecting();
-    const call = released(t.peripheralId).then(() => {
-      // A newer attempt or target took over while this one waited: it never asks.
-      if (mine !== attempt || tgt !== t) return new Promise<void>(() => {});
-      return platform === 'android' ? api.connect(t.peripheralId, { autoconnect: true }) : api.connect(t.peripheralId);
-    });
+    // A newer attempt or target that took over while this one waited never lets it ask.
+    const call =
+      platform === 'android'
+        ? released(id).then(async () => {
+            if (stale()) return never();
+            connectPhase = 'direct';
+            try {
+              await bounded(api.connect(id, { autoconnect: false }), DIRECT_CONNECT_MS, 'direct connect');
+              return;
+            } catch (e) {
+              if (stale()) return never();
+              report(e, 'direct connect');
+            }
+            // The direct attempt found nothing: close its half-open GATT (its disconnect event lands
+            // while connecting and changes nothing), then the long wait.
+            await bounded(api.disconnect(id, true), OP_TIMEOUT_MS, 'disconnect').catch((e: unknown) => report(e, 'disconnect (direct connect)'));
+            if (stale()) return never();
+            connectPhase = 'auto';
+            return api.connect(id, { autoconnect: true });
+          })
+        : released(id).then(() => (stale() ? never() : api.connect(id)));
     call.then(
       () => {
-        if (mine !== attempt || tgt !== t) {
+        if (stale()) {
           // iOS keeps a lost connect's callback (a Bluetooth reset) and fires it with a newer
           // attempt's on the same connection: that connection then belongs to the newer attempt.
-          if (tgt !== t || conn === 'down') hangUp(t.peripheralId).catch((e: unknown) => report(e, 'disconnect (stale connect)'));
+          if (tgt !== t || conn === 'down') hangUp(id).catch((e: unknown) => report(e, 'disconnect (stale connect)'));
           return;
         }
+        connectPhase = null;
         void onConnected(t, { maybeUp: false });
       },
       (e: unknown) => {
-        if (mine !== attempt || tgt !== t) return;
+        if (stale()) return;
         report(e, 'connect');
         conn = 'down';
+        connectPhase = null;
         // Close a half-open GATT before the next try (Android 133 practice).
-        api.disconnect(t.peripheralId, true).catch(() => {});
+        api.disconnect(id, true).catch(() => {});
         armConnect(faultWait());
       }
     );
@@ -658,17 +746,21 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
     // This connect attempt only: a later one (iOS asks again at once after a drop mid-handshake)
     // makes this handshake stale, and nothing it finds then touches the new connection.
     const mine = attempt;
-    const gone = (): boolean => tgt !== t || attempt !== mine;
+    // A teardown meanwhile (a disconnect event, Bluetooth off) leaves it `down`: stale as well.
+    const gone = (): boolean => tgt !== t || attempt !== mine || conn === 'down';
     conn = 'setting_up';
     endSession();
     try {
       if (platform === 'android') {
-        await gatt('requestMTU', () => api.requestMTU(id, MTU)).catch((e: unknown) => report(e, 'requestMTU'));
+        // A short connection interval for discovery and the handshake (the dashcam drops a link that
+        // has not proved itself within 5 s); balanced again once the session is up.
+        await priority(id, PRIORITY_HIGH);
+        await gatt('requestMTU', id, () => api.requestMTU(id, MTU)).catch((e: unknown) => report(e, 'requestMTU'));
       }
-      let services = await gatt('retrieveServices', () => api.retrieveServices(id));
+      let services = await gatt('retrieveServices', id, () => api.retrieveServices(id));
       if (!hasAuthChar(services) && platform === 'android' && api.refreshCache) {
-        await gatt('refreshCache', () => api.refreshCache!(id)).catch((e: unknown) => report(e, 'refreshCache'));
-        services = await gatt('retrieveServices', () => api.retrieveServices(id));
+        await gatt('refreshCache', id, () => api.refreshCache!(id)).catch((e: unknown) => report(e, 'refreshCache'));
+        services = await gatt('retrieveServices', id, () => api.retrieveServices(id));
       }
       if (gone()) return;
       if (!hasAuthChar(services)) {
@@ -677,7 +769,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
         else fault(t, 'auth_char_missing');
         return;
       }
-      const info = decodeInfo(await gatt('read INFO', () => api.read(id, DASHPAL_SERVICE, INFO_CHAR)));
+      const info = decodeInfo(await gatt('read INFO', id, () => api.read(id, DASHPAL_SERVICE, INFO_CHAR)));
       if (gone()) return;
       if (!info) throw new Error('INFO unreadable');
       if (info.dashcamId !== t.dashcamId) {
@@ -714,7 +806,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
       }
       sealer = outcome.sealer;
       sealFails = 0;
-      await gatt('startNotification', () => api.startNotification(id, DASHPAL_SERVICE, TX_CHAR));
+      await gatt('startNotification', id, () => api.startNotification(id, DASHPAL_SERVICE, TX_CHAR));
       if (gone() || conn !== 'setting_up') return;
       conn = 'up';
       linkInfo = info;
@@ -724,6 +816,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
       verifyFailures = 0;
       sink?.linkUp(info);
       flush();
+      if (!pairedView) void priority(id, PRIORITY_BALANCED);
     } catch (e) {
       if (gone()) return;
       fault(t, 'link setup', e);
@@ -974,7 +1067,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
         linkInfo = null;
         endSession();
         buffer.length = 0;
-        failQueued('the target changed');
+        abandon(before.peripheralId, 'the target changed');
         // Cancels a pending connect too (iOS cancelPeripheralConnection; Android disconnect+close).
         const wasConnected = was === 'setting_up' || was === 'up';
         (wasConnected ? hangUp(before.peripheralId) : api.disconnect(before.peripheralId, true)).catch((e: unknown) => report(e, 'disconnect (target)'));
@@ -991,8 +1084,27 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
     target: () => tgt,
 
     retryNow() {
-      if (!tgt || conn !== 'down' || retryTimer === null) return;
-      armConnect(0);
+      const t = tgt;
+      if (!t) return;
+      if (conn === 'down' && retryTimer !== null) {
+        armConnect(0);
+        return;
+      }
+      // Android: a connect waiting on autoConnect's slow background scan starts again as a direct
+      // connect, which finds a DashPal that advertises within about a second.
+      if (platform === 'android' && conn === 'connecting' && connectPhase === 'auto') {
+        attempt += 1;
+        conn = 'down';
+        connectPhase = null;
+        api.disconnect(t.peripheralId, true).catch((e: unknown) => report(e, 'disconnect (retry now)'));
+        armConnect(0);
+      }
+    },
+
+    recycle(why) {
+      const t = tgt;
+      if (!t || conn !== 'up') return;
+      fault(t, `the link went quiet (${why})`);
     },
 
     write(bytes, o) {
@@ -1002,6 +1114,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
       const id = t.peripheralId;
       return gatt(
         o.withResponse ? 'write' : 'writeWithoutResponse',
+        id,
         () => {
           // Sealed now, as the operation runs: counters rise in the order frames go out.
           if (tgt !== t || sealer !== s || conn !== 'up') return Promise.reject(new Error('the session ended'));
@@ -1013,7 +1126,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
           const data = Array.from(wire);
           return o.withResponse ? api.write(id, DASHPAL_SERVICE, RX_CHAR, data, RX_MAX_BYTES) : api.writeWithoutResponse(id, DASHPAL_SERVICE, RX_CHAR, data, RX_MAX_BYTES);
         },
-        o.urgent === true
+        { urgent: o.urgent === true }
       ).then(() => undefined);
     },
 
@@ -1038,14 +1151,14 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
         // check timing out under setup's search) keeps its native search running.
         if (scanHit === hit) {
           scanHit = null;
-          await api.stopScan().catch((err: unknown) => report(err, 'stopScan'));
+          await bounded(api.stopScan(), OP_TIMEOUT_MS, 'stopScan').catch((err: unknown) => report(err, 'stopScan'));
         }
         throw e;
       }
       return {
         stop: async () => {
-          scanHit = null;
-          await api.stopScan().catch((e: unknown) => report(e, 'stopScan'));
+          if (scanHit === hit) scanHit = null;
+          await bounded(api.stopScan(), OP_TIMEOUT_MS, 'stopScan').catch((e: unknown) => report(e, 'stopScan'));
         },
       };
     },
@@ -1055,11 +1168,11 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
       if (platform === 'android') {
         // A link v1 OS bond would make Android try to encrypt; removeBond only for a listed bond
         // (with none, ble-manager's removeBond never settles).
-        const bonded = await gatt('getBondedPeripherals', () => api.getBondedPeripherals()).catch((e: unknown) => {
+        const bonded = await gatt('getBondedPeripherals', peripheralId, () => api.getBondedPeripherals()).catch((e: unknown) => {
           report(e, 'getBondedPeripherals');
           return [] as { id: string }[];
         });
-        if (bonded.some((p) => same(p.id, peripheralId))) await gatt('removeBond', () => api.removeBond(peripheralId)).catch((e: unknown) => report(e, 'removeBond'));
+        if (bonded.some((p) => same(p.id, peripheralId))) await gatt('removeBond', peripheralId, () => api.removeBond(peripheralId)).catch((e: unknown) => report(e, 'removeBond'));
       }
       try {
         // A connection this phone just let go of (the paired DashPal stepping aside for Set up again):
@@ -1067,16 +1180,18 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
         await released(peripheralId);
         await bounded(api.connect(peripheralId), timeoutMs, 'connect');
       } catch (e) {
-        await api.disconnect(peripheralId, true).catch(() => {});
+        await closeLink(peripheralId, false).catch(() => {});
         throw e;
       }
       setupLinks.add(peripheralId.toLowerCase());
-      if (platform === 'android') await gatt('requestMTU', () => api.requestMTU(peripheralId, MTU)).catch((e: unknown) => report(e, 'requestMTU'));
-      let services = await gatt('retrieveServices', () => api.retrieveServices(peripheralId));
+      // Setup is short and time-bound (pairing, the aiming picture): a short interval throughout.
+      await priority(peripheralId, PRIORITY_HIGH);
+      if (platform === 'android') await gatt('requestMTU', peripheralId, () => api.requestMTU(peripheralId, MTU)).catch((e: unknown) => report(e, 'requestMTU'));
+      let services = await gatt('retrieveServices', peripheralId, () => api.retrieveServices(peripheralId));
       const complete = (s: unknown): boolean => hasAuthChar(s) && hasChar(s, VIEW_CHAR);
       if (!complete(services) && platform === 'android' && api.refreshCache) {
-        await gatt('refreshCache', () => api.refreshCache!(peripheralId)).catch((e: unknown) => report(e, 'refreshCache'));
-        services = await gatt('retrieveServices', () => api.retrieveServices(peripheralId));
+        await gatt('refreshCache', peripheralId, () => api.refreshCache!(peripheralId)).catch((e: unknown) => report(e, 'refreshCache'));
+        services = await gatt('retrieveServices', peripheralId, () => api.retrieveServices(peripheralId));
       }
       return { auth: hasAuthChar(services), view: hasChar(services, VIEW_CHAR) };
     },
@@ -1084,7 +1199,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
     setupLinkUp: (peripheralId) => setupLinks.has(peripheralId.toLowerCase()),
 
     async readInfo(peripheralId) {
-      return decodeInfo(await gatt('read INFO', () => api.read(peripheralId, DASHPAL_SERVICE, INFO_CHAR)));
+      return decodeInfo(await gatt('read INFO', peripheralId, () => api.read(peripheralId, DASHPAL_SERVICE, INFO_CHAR)));
     },
 
     authWrite: (peripheralId, bytes) => authWriteOp(peripheralId, bytes),
@@ -1092,7 +1207,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
 
     async requestMtu(peripheralId) {
       if (platform !== 'android') return;
-      await gatt('requestMTU', () => api.requestMTU(peripheralId, MTU)).catch((e: unknown) => report(e, 'requestMTU'));
+      await gatt('requestMTU', peripheralId, () => api.requestMTU(peripheralId, MTU)).catch((e: unknown) => report(e, 'requestMTU'));
     },
 
     async startSession(peripheralId, info, auth) {
@@ -1113,7 +1228,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
 
     async subscribeSealed(peripheralId, onFrame) {
       setupFrames.set(peripheralId, onFrame);
-      await gatt('startNotification', () => api.startNotification(peripheralId, DASHPAL_SERVICE, TX_CHAR));
+      await gatt('startNotification', peripheralId, () => api.startNotification(peripheralId, DASHPAL_SERVICE, TX_CHAR));
       return () => {
         setupFrames.delete(peripheralId);
       };
@@ -1121,13 +1236,13 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
 
     async subscribeView(peripheralId, onRecord) {
       setupViews.set(peripheralId, onRecord);
-      await gatt('startNotification', () => api.startNotification(peripheralId, DASHPAL_SERVICE, VIEW_CHAR));
+      await gatt('startNotification', peripheralId, () => api.startNotification(peripheralId, DASHPAL_SERVICE, VIEW_CHAR));
     },
 
     async unsubscribeView(peripheralId) {
       setupViews.delete(peripheralId);
       if (!setupLinks.has(peripheralId.toLowerCase())) return;
-      await gatt('stopNotification', () => api.stopNotification(peripheralId, DASHPAL_SERVICE, VIEW_CHAR)).catch((e: unknown) => report(e, 'stopNotification'));
+      await gatt('stopNotification', peripheralId, () => api.stopNotification(peripheralId, DASHPAL_SERVICE, VIEW_CHAR)).catch((e: unknown) => report(e, 'stopNotification'));
     },
 
     async subscribePairedView(onRecord) {
@@ -1135,23 +1250,26 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
       if (!t || conn !== 'up' || !sealer) throw new Error('not linked');
       pairedView = onRecord;
       try {
-        await gatt('startNotification', () => api.startNotification(t.peripheralId, DASHPAL_SERVICE, VIEW_CHAR));
+        await gatt('startNotification', t.peripheralId, () => api.startNotification(t.peripheralId, DASHPAL_SERVICE, VIEW_CHAR));
       } catch (e) {
         if (pairedView === onRecord) pairedView = null;
         throw e;
       }
+      // The picture comes faster at a short connection interval; balanced again when it stops.
+      if (tgt === t && conn === 'up') await priority(t.peripheralId, PRIORITY_HIGH);
     },
 
     async unsubscribePairedView() {
       pairedView = null;
       const t = tgt;
       if (!t || conn !== 'up') return;
-      await gatt('stopNotification', () => api.stopNotification(t.peripheralId, DASHPAL_SERVICE, VIEW_CHAR)).catch((e: unknown) => report(e, 'stopNotification'));
+      await gatt('stopNotification', t.peripheralId, () => api.stopNotification(t.peripheralId, DASHPAL_SERVICE, VIEW_CHAR)).catch((e: unknown) => report(e, 'stopNotification'));
+      if (tgt === t && conn === 'up' && !pairedView) await priority(t.peripheralId, PRIORITY_BALANCED);
     },
 
     async writeSealed(peripheralId, bytes, opts = {}) {
       const withResponse = opts.withResponse !== false;
-      await gatt(withResponse ? 'write' : 'writeWithoutResponse', () => {
+      await gatt(withResponse ? 'write' : 'writeWithoutResponse', peripheralId, () => {
         const s = setupSealers.get(peripheralId);
         if (!s) return Promise.reject(new Error('no session on this setup connection'));
         const wire = s.seal(bytes);
@@ -1159,7 +1277,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
         return withResponse
           ? api.write(peripheralId, DASHPAL_SERVICE, RX_CHAR, Array.from(wire), RX_MAX_BYTES)
           : api.writeWithoutResponse(peripheralId, DASHPAL_SERVICE, RX_CHAR, Array.from(wire), RX_MAX_BYTES);
-      });
+      }, { urgent: opts.urgent === true });
     },
 
     async disconnect(peripheralId) {
@@ -1170,7 +1288,8 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
       setupLinks.delete(peripheralId.toLowerCase());
       setupSealers.get(peripheralId)?.dispose();
       setupSealers.delete(peripheralId);
-      await (wasUp ? hangUp(peripheralId) : api.disconnect(peripheralId, true));
+      abandon(peripheralId, 'the setup connection was closed');
+      await closeLink(peripheralId, wasUp);
     },
   };
   return self;

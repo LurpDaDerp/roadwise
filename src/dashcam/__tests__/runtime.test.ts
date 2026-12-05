@@ -244,7 +244,7 @@ test('a paired dashcam: settings loaded, the key read, the transport connected t
   await r.rt.ready;
   await flush();
   expect(r.rt.state()).toMatchObject({ buzzerToo: true, link: { lifecycle: 'connected', paired: PAIRED } });
-  expect(r.ble.calls).toContain(`connect:${PID}:auto`);
+  expect(r.ble.calls).toContain(`connect:${PID}`);
   expect(r.cam.conn()?.state).toBe('up');
   expect(r.repeats.live).toBe(1);
   r.appState.emit('background');

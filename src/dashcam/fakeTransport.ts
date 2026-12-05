@@ -184,6 +184,7 @@ export function createFakeBle(): FakeBle {
     },
     async stopScan() {
       calls.push('stopScan');
+      if (hang('stopScan')) return never();
     },
     connect(id, o) {
       calls.push(`connect:${id}${o?.autoconnect ? ':auto' : ''}`);
@@ -219,6 +220,7 @@ export function createFakeBle(): FakeBle {
     },
     async disconnect(id) {
       calls.push(`disconnect:${id}`);
+      if (hang('disconnect')) return never();
       const pending = hanging.get(id);
       if (pending) {
         hanging.delete(id);
@@ -239,6 +241,7 @@ export function createFakeBle(): FakeBle {
     },
     async retrieveServices(id) {
       calls.push(`retrieveServices:${id}`);
+      if (hang('retrieveServices')) return never();
       fail('retrieveServices');
       const p = peripherals.get(id);
       return TABLE(!(p?.noAuthChar || p?.staleCache), !(p?.noViewChar || p?.staleCache || p?.noAuthChar));
@@ -253,6 +256,11 @@ export function createFakeBle(): FakeBle {
     async requestMTU(id, mtu) {
       calls.push(`requestMTU:${id}:${mtu}`);
       return mtu;
+    },
+    async requestConnectionPriority(id, priority) {
+      calls.push(`requestConnectionPriority:${id}:${priority}`);
+      fail('requestConnectionPriority');
+      return true;
     },
     async read(id, _service, characteristic) {
       calls.push(`read:${id}:${characteristic.slice(4, 8)}`);
@@ -283,6 +291,7 @@ export function createFakeBle(): FakeBle {
     },
     async startNotification(id, _service, characteristic) {
       calls.push(`startNotification:${id}:${characteristic.slice(4, 8)}`);
+      if (hang(`startNotification:${characteristic}`) || hang('startNotification')) return never();
       fail('startNotification');
     },
     async stopNotification(id, _service, characteristic) {
