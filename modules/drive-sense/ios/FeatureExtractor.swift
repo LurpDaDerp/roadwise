@@ -20,9 +20,13 @@ struct ExtractState {
   /// the last smoothed longitudinal value and its time, for jerk across the second boundary
   var prevLon: (t: Double, v: Double)?
   var alignment: AlignmentState
+  /// the lift stage (`Lift.swift`)
+  var lift: LiftState
 
   static func initial() -> ExtractState {
-    ExtractState(lastFix: nil, prevValidFix: nil, lastImuT: nil, hTail: [], prevLon: nil, alignment: .initial())
+    ExtractState(
+      lastFix: nil, prevValidFix: nil, lastImuT: nil, hTail: [], prevLon: nil, alignment: .initial(), lift: .initial()
+    )
   }
 }
 
@@ -90,7 +94,7 @@ final class FeatureExtractor {
       state = ExtractState(
         lastFix: g.lastFix, prevValidFix: g.prevValidFix,
         lastImuT: imu.last?.t ?? prior.lastImuT,
-        hTail: [], prevLon: nil, alignment: prior.alignment
+        hTail: [], prevLon: nil, alignment: prior.alignment, lift: .initial()
       )
       return row
     }
@@ -171,6 +175,14 @@ final class FeatureExtractor {
       }
     }
 
+    // ——— phone lifts (README step 10): the car as known before this second ———
+    let liftCtx = LiftContext(
+      dvG: g.dvG,
+      speed: g.gnssValid ? g.speed : K.UNKNOWN,
+      f: prior.alignment.aligned ? prior.alignment.f : nil
+    )
+    let lf = LiftStage.second(imu, ctx: liftCtx, state: prior.lift)
+
     row.aLonMax = aLonMax
     row.aLonMin = aLonMin
     row.aLatMax = aLatMax
@@ -183,10 +195,11 @@ final class FeatureExtractor {
     row.gx = gMean.x
     row.gy = gMean.y
     row.gz = gMean.z
+    row.lift = lf.lift
 
     state = ExtractState(
       lastFix: g.lastFix, prevValidFix: g.prevValidFix, lastImuT: imu[n - 1].t,
-      hTail: Array(window.suffix(K.SMOOTH_SAMPLES - 1)), prevLon: prevLon, alignment: alignment
+      hTail: Array(window.suffix(K.SMOOTH_SAMPLES - 1)), prevLon: prevLon, alignment: alignment, lift: lf.state
     )
     return row
   }

@@ -61,6 +61,7 @@ describe('native-android: files the contract names exist, and no trip-detection 
     'SensorSource',
     'GravityFilter',
     'FeatureExtractor',
+    'Lift',
     'Alignment',
     'PhoneStateReceiver',
     'AppVisibility',
@@ -1181,6 +1182,29 @@ describe('native-android: the extraction port (README §7, §8)', () => {
     ['FIRST_WINDOW_MS', FIRST_WINDOW_MS],
   ])('Constants.kt %s equals the time-base reference', (name, value) => {
     expect(kotlinConstants().get(name)).toBe(value);
+  });
+
+  it('runs the lift stage inside the production extractor: its state carried, cleared with the IMU absent, the keys only on a lift second (README §7 step 10)', () => {
+    const fe = code(kt('FeatureExtractor'));
+    expect(fe).toMatch(/LiftStage\.second\(\s*imu,\s*LiftContext\(/);
+    expect(fe).toMatch(/f = if \(state\.alignment\.aligned\) state\.alignment\.f else null/);
+    expect(fe).toMatch(/lift = lf\.first/);
+    expect(fe).toMatch(/lift = lf\.second/);
+    expect(fe).toMatch(/alignment = state\.alignment,\s*lift = LiftStage\.initialState\(\)/);
+    const types = code(kt('Types'));
+    for (const k of ['lx', 'ly', 'lz', 'lu', 'ld', 'lv', 'lq']) expect(types).toContain(`m["${k}"]`);
+    expect(types).toMatch(/if \(lift != null\) \{/);
+    expect(types).toMatch(/lift\?\.d\?\.x, lift\?\.d\?\.y, lift\?\.d\?\.z, lift\?\.up, lift\?\.durS, lift\?\.peak, lift\?\.straight/);
+    const lift = code(kt('Lift'));
+    expect(lift).not.toMatch(/^import android|SensorManager|\bContext\b|System\.currentTimeMillis|SystemClock/m);
+    expect(lift).toMatch(/val RING_N: Int = ceil\(LIFT_RING_S \* IMU_RATE_HZ\)\.toInt\(\)/);
+  });
+
+  it('the lift stage has JVM tests running every golden vector through the production self-test', () => {
+    const test = read(join(ANDROID, 'src', 'test', 'java', 'expo', 'modules', 'drivesense', 'LiftTest.kt'));
+    expect(test).toMatch(/SelfTest\.run\(/);
+    expect(test).toContain('File("../assets/vectors")');
+    expect(test).toContain('"mount-lift-no-tilt"');
   });
 
   it('lateral is normalize(f × ĝ), left-positive', () => {

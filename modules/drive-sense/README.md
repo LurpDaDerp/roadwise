@@ -696,7 +696,9 @@ vectors is 4.3e-5 (the gravity gate).
 
 `__tests__/vectors.test.ts` fails if a committed file differs from a fresh generation or if any
 `expected` differs from the reference over its `inputs`. Vectors are loaded only by the
-diagnostics screen (U5) — never by a production code path.
+diagnostics screen (U5) and by the Android JVM test `LiftTest.kt` (every vector through the
+production `SelfTest.run`) — never by a production code path. Swift has no XCTest target: the
+on-device self-test runs the vectors through the production `FeatureExtractor` and `LiftStage`.
 
 ### Self-test protocol
 

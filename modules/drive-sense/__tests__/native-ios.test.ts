@@ -60,6 +60,8 @@ describe('iOS drive-sense module (text)', () => {
       'MotionSource.swift',
       'ActivitySource.swift',
       'FeatureExtractor.swift',
+      'Lift.swift',
+      'LiftTypes.swift',
       'Alignment.swift',
       'PhoneState.swift',
       'CallObserver.swift',
@@ -353,6 +355,25 @@ describe('iOS drive-sense module (text)', () => {
     expect(code('SelfTest.swift')).toMatch(/case "detect":\s*results\.append\(DetectSelfTest\.result\(name, v\?\["inputs"\]\)\)/);
     expect(code('SelfTest.swift')).toMatch(/case "reminder":\s*results\.append\(\["name": name, "kind": kind, "skipped": "an Android rule"\]\)/);
     expect([...src.matchAll(/enum DetectPolicy\b/g)]).toHaveLength(1);
+  });
+
+  it('runs the lift stage inside the production extractor: its state carried, cleared with the IMU absent, the keys only on a lift second (README §7 step 10)', () => {
+    const fe = code('FeatureExtractor.swift');
+    expect([...allCode().matchAll(/enum LiftStage\b/g)]).toHaveLength(1);
+    expect(fe).toMatch(/LiftStage\.second\(imu, ctx: liftCtx, state: prior\.lift\)/);
+    expect(fe).toMatch(/f: prior\.alignment\.aligned \? prior\.alignment\.f : nil/);
+    expect(fe).toMatch(/row\.lift = lf\.lift/);
+    expect(fe).toMatch(/alignment: prior\.alignment, lift: \.initial\(\)\s*\)\s*return row/);
+    expect(fe).toMatch(/alignment: alignment, lift: lf\.state/);
+    const payload = fn(code('ExtractMath.swift'), 'var payload: [String: Any] {');
+    expect(payload).toMatch(/if let l = lift \{/);
+    for (const k of ['lx', 'ly', 'lz', 'lu', 'ld', 'lv', 'lq']) expect(payload).toContain(`body["${k}"]`);
+    const finite = fn(code('ExtractMath.swift'), 'var firstNonFiniteField: String? {');
+    for (const k of ['lx', 'ly', 'lz', 'lu', 'ld', 'lv', 'lq']) expect(finite).toContain(`("${k}"`);
+    for (const f of ['Lift.swift', 'LiftTypes.swift']) {
+      expect({ f, impure: /CMMotion|CLLocation|UIApplication|UserDefaults|Date\(\)|DispatchQueue|EventHub/.test(code(f)) }).toEqual({ f, impure: false });
+    }
+    expect(code('Lift.swift')).toMatch(/static let ringN = Int\(\(K\.LIFT_RING_S \* K\.IMU_RATE_HZ\)\.rounded\(\.up\)\)/);
   });
 
   it('links the frameworks it uses, and no notification or authentication pods any more', () => {

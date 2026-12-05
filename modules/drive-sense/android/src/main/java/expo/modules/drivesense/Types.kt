@@ -120,7 +120,8 @@ data class DriveDisplay(
 
 /**
  * M1's `FeatureRow`: its 21 keys, plus the second's mean gravity direction `gx`, `gy`, `gz` (README
- * §4), null on an IMU-absent row, which then carries none of the three.
+ * §4), null on an IMU-absent row, which then carries none of the three, and a phone lift ([lift],
+ * emitted as `lx` … `lq`) on a lift second only.
  */
 data class FeatureRow(
   val ts: Long,
@@ -147,11 +148,13 @@ data class FeatureRow(
   /** The second's mean gravity direction (`gMean`: a unit vector toward the earth, device frame), or null with the IMU absent. */
   val gx: Double? = null,
   val gy: Double? = null,
-  val gz: Double? = null
+  val gz: Double? = null,
+  /** A phone lift that ended in this second ([LiftStage]), or null: `lx` … `lq` only when set. */
+  val lift: Lift? = null
 ) {
   /**
    * The bridge payload for the `row` event: exactly the contract's keys, finite numbers, integer ts,
-   * and `gx`, `gy`, `gz` whenever the IMU was present.
+   * `gx`, `gy`, `gz` whenever the IMU was present, and `lx` … `lq` on a lift second.
    */
   fun toMap(): Map<String, Any> {
     val m = contractMap()
@@ -159,6 +162,15 @@ data class FeatureRow(
       m["gx"] = gx
       m["gy"] = gy
       m["gz"] = gz
+    }
+    if (lift != null) {
+      m["lx"] = lift.d.x
+      m["ly"] = lift.d.y
+      m["lz"] = lift.d.z
+      m["lu"] = lift.up
+      m["ld"] = lift.durS
+      m["lv"] = lift.peak
+      m["lq"] = lift.straight
     }
     return m
   }
@@ -190,7 +202,8 @@ data class FeatureRow(
   /** Every number finite (README §1). A row that is not is never emitted. */
   fun isFinite(): Boolean = listOfNotNull(
     lat, lng, hAcc, speed, speedAcc, course, alt, aLonMax, aLonMin, aLatMax, aLatMin,
-    yawRateMax, jerkMax, gravityStability, orientationDelta, handlingScore, gx, gy, gz
+    yawRateMax, jerkMax, gravityStability, orientationDelta, handlingScore, gx, gy, gz,
+    lift?.d?.x, lift?.d?.y, lift?.d?.z, lift?.up, lift?.durS, lift?.peak, lift?.straight
   ).all { it.isFinite() }
 }
 
@@ -215,5 +228,7 @@ data class ExtractState(
   val lastImuT: Double?,
   val hTail: List<Vec3>,
   val prevLon: PrevLon?,
-  val alignment: AlignmentState
+  val alignment: AlignmentState,
+  /** The lift stage ([LiftStage]). */
+  val lift: LiftState
 )
