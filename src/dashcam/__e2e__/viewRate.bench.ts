@@ -5,6 +5,11 @@
 // delay each way. The camera offers a 3000-byte picture every 20 ms of world time; the bench counts
 // the pictures the phone completes over 10 world seconds. It measures the protocol's pacing and the
 // app's acknowledgement path, not the radio's real throughput or the phone's JPEG decode and draw.
+// The firmware's cap (BLE_VIEW_MIN_PERIOD_MS, 250 ms = 4 a second) is a compile-time constant. For
+// the raised cap (about 12 a second), build a simulator from a COPY of the sources with the constant
+// at 83 and point DASHPAL_BLE_SIM at it; never edit the firmware tree for this. Seen 2026-12-05:
+// 3.8/s with the 4/s firmware, 10.0/s with the 12/s copy, at every delay (the window of 2 and the
+// simulator's tick bound the rest).
 // Run (Git Bash; MSYS_NO_PATHCONV keeps the WSL path):
 //   MSYS_NO_PATHCONV=1 DASHPAL_FW_REPO=/home/lurpd/dev/dashpal npx jest -c jest.e2e.config.js \
 //     --testMatch '**/__e2e__/*.bench.ts' src/dashcam/__e2e__/viewRate.bench.ts

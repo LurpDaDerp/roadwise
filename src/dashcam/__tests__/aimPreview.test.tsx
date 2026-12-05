@@ -214,6 +214,50 @@ describe('the picture', () => {
     expect(opacity('a')).toBe(1);
   });
 
+  it('12 pictures a second on a slow phone (400 ms to decode one): never more than two layers, the loading picture is never replaced, newest wins and nothing queues', async () => {
+    const f = feed();
+    await show(<Screen f={f} />);
+    const img = (n: number) => [0xff, 0xd8, n >> 8, n & 0xff, 0xff, 0xd9];
+    const opacity = (el: { props: { style: unknown } }) => StyleSheet.flatten(el.props.style as never).opacity;
+    const uriOf = (el: { props: { source: unknown } }) => (el.props.source as { uri: string }).uri;
+    const present = () => layers().filter((l): l is NonNullable<typeof l> => l !== null);
+    const loading = () => present().find((l) => opacity(l) === 0) ?? null;
+    const shownUri = () => present().find((l) => opacity(l) === 1)?.props.source as { uri: string } | undefined;
+    const PERIOD_MS = 83;
+    const DECODE_MS = 400;
+    let decodeLeft = DECODE_MS;
+    let loadingUri: string | null = null;
+    const shownOrder: number[] = [];
+    const seq = new Map<string, number>();
+    for (let n = 1; n <= 60; n++) {
+      const bytes = img(n);
+      seq.set(jpegDataUri(bytes), n);
+      await f.image(bytes);
+      expect(present().length).toBeLessThanOrEqual(2);
+      const l = loading();
+      // the picture being decoded stays the same until it is done
+      if (loadingUri !== null && l) expect(uriOf(l)).toBe(loadingUri);
+      loadingUri = l ? uriOf(l) : null;
+      decodeLeft -= PERIOD_MS;
+      if (decodeLeft <= 0 && l) {
+        await act(async () => fireEvent(l, 'load'));
+        decodeLeft = DECODE_MS;
+        const shown = shownUri();
+        if (shown) shownOrder.push(seq.get(shown.uri)!);
+        const next = loading();
+        loadingUri = next ? uriOf(next) : null;
+        // what loads next is the newest picture, never one that waited behind it
+        if (next) expect(seq.get(uriOf(next))).toBe(n);
+      }
+    }
+    // shown in order, skipping the ones that came while a decode ran (about 1 in 5 shown)
+    expect(shownOrder.length).toBeGreaterThanOrEqual(10);
+    for (let i = 1; i < shownOrder.length; i++) expect(shownOrder[i]!).toBeGreaterThan(shownOrder[i - 1]!);
+    // the stream ends: the last decode finishes and the newest picture is the one shown
+    for (let i = 0; i < 3 && loading(); i++) await act(async () => fireEvent(loading()!, 'load'));
+    expect(seq.get(shownUri()!.uri)).toBe(60);
+  });
+
   it('the same picture again (a still or covered lens) never stalls the layers', async () => {
     const f = feed();
     await show(<Screen f={f} />);
