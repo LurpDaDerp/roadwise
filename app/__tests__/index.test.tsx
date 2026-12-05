@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, AppState } from 'react-native';
 
 import { LAST_USER_KEY } from '@/boot/device';
 import { createSqlJsDb } from '@/data/db/__fixtures__/sqljsDriver';
@@ -266,4 +266,71 @@ test('announces "Loading RoadWise" while it holds the frame', async () => {
   await launch();
   expect(spy).toHaveBeenCalledWith('Loading RoadWise');
   spy.mockRestore();
+});
+
+describe('a launch in the background (a relaunch for a drive, with nobody looking)', () => {
+  let appListeners: ((s: string) => void)[] = [];
+  // Swapped by hand, not spied: restoring a spy on the preset's own mock would leave it answering nothing.
+  const target = AppState as unknown as { addEventListener: unknown };
+  let originalAdd: unknown;
+  const app = AppState as unknown as { currentState: unknown };
+  let original: unknown;
+  const setApp = async (state: string) => {
+    app.currentState = state;
+    await act(async () => {
+      for (const fn of [...appListeners]) fn(state);
+    });
+  };
+  beforeEach(() => {
+    appListeners = [];
+    original = app.currentState;
+    app.currentState = 'background';
+    originalAdd = target.addEventListener;
+    target.addEventListener = (_e: string, fn: (s: string) => void) => {
+      appListeners.push(fn);
+      return { remove: () => (appListeners = appListeners.filter((h) => h !== fn)) };
+    };
+  });
+  afterEach(() => {
+    target.addEventListener = originalAdd;
+    app.currentState = original;
+  });
+
+  test('mid-drive: the held frame, and the driving screen the moment RoadWise is in front', async () => {
+    Object.assign(mockWorld, { driveStatus: 'recording', driveOrigin: 'auto', hostBusy: true });
+    await launch();
+    expect(landed()).toBeUndefined();
+    expect(screen.getByLabelText(launchCopy.loading)).toBeOnTheScreen();
+    await setApp('active');
+    expect(landed()).toBe('redirect:/drive');
+  });
+
+  test('inactive is in front: it lands at once', async () => {
+    mockWorld.session = null;
+    await launch();
+    expect(landed()).toBeUndefined();
+    await setApp('inactive');
+    expect(landed()).toBe('redirect:/(auth)/sign-in');
+  });
+
+  test('the 10 s wait and the screen reader’s "Loading RoadWise" count only in front', async () => {
+    const spy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    mockWorld.profile = 'fail';
+    jest.useFakeTimers();
+    try {
+      await launch();
+      await act(async () => { jest.advanceTimersByTime(60_000); });
+      expect(screen.queryByText(launchCopy.failed)).toBeNull();
+      expect(spy).not.toHaveBeenCalled();
+      await setApp('active');
+      expect(spy).toHaveBeenCalledWith('Loading RoadWise');
+      await act(async () => { jest.advanceTimersByTime(9_999); });
+      expect(screen.queryByText(launchCopy.failed)).toBeNull();
+      await act(async () => { jest.advanceTimersByTime(1); });
+      expect(screen.getByRole('header', { name: launchCopy.failed })).toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
+      spy.mockRestore();
+    }
+  });
 });

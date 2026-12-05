@@ -325,10 +325,12 @@ function RootLayout() {
                         <Stack.Screen name="(tabs)" />
                         <Stack.Screen name="(app)" />
                         <Stack.Screen name="legal/[doc]" />
-                        {/* No swipe-back out of a drive: it is left through its own controls. */}
+                        {/* No swipe-back out of a drive: it is left through its own controls. A card
+                            that slides up, never a native modal: a modal presented or dismissed while
+                            RoadWise is in the background can leave the window blank. */}
                         <Stack.Screen
                           name="drive"
-                          options={{ gestureEnabled: false, presentation: 'fullScreenModal' }}
+                          options={{ gestureEnabled: false, presentation: 'card', animation: 'slide_from_bottom' }}
                         />
                       </Stack>
                     </LockoutGate>

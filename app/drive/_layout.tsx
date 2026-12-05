@@ -11,8 +11,8 @@ import { useNavigationBarInk } from '@/ui/systemBars';
 export { HudCrashed as ErrorBoundary };
 
 /**
- * The driving screen. The root stack presents this group as a full-screen modal with no swipe-back:
- * a drive is left only through its own End control. The driving screen is true black whatever
+ * The driving screen. The root stack pushes this group as a card that slides up from the bottom,
+ * with no swipe-back: a drive is left only through its own End control. The driving screen is true black whatever
  * the hour, so its status bar is always light, whatever the app's sky says elsewhere, and so are
  * Android's navigation bar buttons.
  */

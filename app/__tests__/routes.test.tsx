@@ -102,16 +102,17 @@ test('every settings href has its route file', () => {
  * A Start drive swiped with the car already rolling: the drive's hold (`LockoutGate`) can open the
  * driving screen with `dismissTo` before `start()` resolves, and then Home opens it too
  * (`HomeScreen`). Home navigates, so the root stack keeps one driving screen whichever goes first.
- * The stack as the root layout has it: the tabs, and the drive group as a full-screen modal.
+ * The stack as the root layout has it: the tabs, and the drive group as a card that slides up.
  */
 describe('Start drive opens one driving screen', () => {
   const routes = {
     _layout: () => (
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="drive" options={{ gestureEnabled: false, presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="drive" options={{ gestureEnabled: false, presentation: 'card', animation: 'slide_from_bottom' }} />
       </Stack>
     ),
+    index: () => <Text>launch</Text>,
     '(tabs)/_layout': () => <Tabs screenOptions={{ headerShown: false }} />,
     '(tabs)/home': () => <Text>home</Text>,
     'drive/_layout': () => <Stack screenOptions={{ headerShown: false }} />,
@@ -143,6 +144,27 @@ describe('Start drive opens one driving screen', () => {
     expect(app.getPathname()).toBe('/drive');
     expect(drivingScreens(app)).toBe(1);
     // The hold skips this on the driving screen (LockoutGate's onDriveScreen); sent anyway, it adds none.
+    await go(() => router.dismissTo(DRIVE_HREF));
+    expect(app.getPathname()).toBe('/drive');
+    expect(drivingScreens(app)).toBe(1);
+  });
+
+  test('a launch held in the background mid-drive, on coming to the front: its redirect and the hold together still open one', async () => {
+    const app = renderRouter(routes, { initialUrl: '/' });
+    await app;
+    await go(() => {
+      router.replace(DRIVE_HREF);
+      router.dismissTo(DRIVE_HREF);
+    });
+    expect(app.getPathname()).toBe('/drive');
+    expect(drivingScreens(app)).toBe(1);
+  });
+
+  test('from a recap over Home, the hold puts the driving screen in the recap’s place, one deep', async () => {
+    const app = renderRouter({ ...routes, '(app)/drives/[id]': () => <Text>recap</Text> }, { initialUrl: '/home' });
+    await app;
+    await go(() => router.push('/drives/t0'));
+    expect(app.getPathname()).toBe('/drives/t0');
     await go(() => router.dismissTo(DRIVE_HREF));
     expect(app.getPathname()).toBe('/drive');
     expect(drivingScreens(app)).toBe(1);

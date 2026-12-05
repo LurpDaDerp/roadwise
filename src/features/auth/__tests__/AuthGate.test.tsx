@@ -130,6 +130,30 @@ async function mount(world: Partial<typeof mockWorld>) {
   return render(gate());
 }
 
+/**
+ * RoadWise's AppState listeners, swapped in by hand (not spied: restoring a spy on the preset's own
+ * mock would leave it answering nothing for every later mount), and a way to flip the state for all.
+ */
+function appStateListeners(): { set(state: string): Promise<void>; restore(): void } {
+  const { AppState } = jest.requireActual<typeof import('react-native')>('react-native');
+  let fns: ((s: string) => void)[] = [];
+  const target = AppState as unknown as { addEventListener: unknown };
+  const original = target.addEventListener;
+  target.addEventListener = (_e: string, fn: (s: string) => void) => {
+    fns.push(fn);
+    return { remove: () => (fns = fns.filter((f) => f !== fn)) };
+  };
+  return {
+    set: (state) =>
+      act(async () => {
+        for (const fn of [...fns]) fn(state);
+      }),
+    restore: () => {
+      target.addEventListener = original;
+    },
+  };
+}
+
 const cases: [Status, Record<string, unknown> | null, string[], string | null][] = [
   // Nothing is known yet: a warm start must not flash sign-in at a signed-in driver.
   ['loading', null, [], null],
@@ -266,6 +290,26 @@ describe('a drive under way (rev1: I10)', () => {
   });
 });
 
+describe('with RoadWise in the background', () => {
+  test('a session that ends behind moves nothing until RoadWise is in front; inactive is in front', async () => {
+    const app = appStateListeners();
+    const setApp = app.set;
+    try {
+      const view = await mount({ status: 'signedIn', profile: READY, profileSource: 'network', segments: ['(app)', 'drives', 't1'] });
+      expect(mockReplace).not.toHaveBeenCalled();
+      await setApp('background');
+      mockWorld.status = 'signedOut';
+      mockWorld.profile = null;
+      await view.rerender(gate());
+      expect(mockReplace).not.toHaveBeenCalled();
+      await setApp('inactive');
+      expect(mockReplace.mock.calls).toEqual([['/(auth)/sign-in']]);
+    } finally {
+      app.restore();
+    }
+  });
+});
+
 describe('the forced update', () => {
   test('required wins over the profile gates', async () => {
     await mount({ status: 'signedIn', profile: OWED, profileSource: 'network', segments: ['(tabs)', 'home'], update: 'required' });
@@ -338,23 +382,16 @@ describe('the sign-in attestation (accept_terms)', () => {
   });
 
   test('a cached profile is re-read on each return to the front', async () => {
-    const { AppState } = jest.requireActual<typeof import('react-native')>('react-native');
-    const listeners: ((s: string) => void)[] = [];
-    const spy = jest
-      .spyOn(AppState, 'addEventListener')
-      .mockImplementation((_type, listener) => {
-        listeners.push(listener as (s: string) => void);
-        return { remove: () => {} } as ReturnType<typeof AppState.addEventListener>;
-      });
+    const app = appStateListeners();
     try {
       await mount({ status: 'signedIn', profile: READY, profileSource: 'cache', segments: ['(tabs)', 'home'] });
       expect(mockRefresh).not.toHaveBeenCalled();
-      listeners.forEach((l) => l('background'));
+      await app.set('background');
       expect(mockRefresh).not.toHaveBeenCalled();
-      listeners.forEach((l) => l('active'));
+      await app.set('active');
       expect(mockRefresh).toHaveBeenCalledTimes(1);
     } finally {
-      spy.mockRestore();
+      app.restore();
     }
   });
 });

@@ -16,6 +16,7 @@ import { navAppById } from '@/features/navigation/catalog';
 import { NavAppPicker } from '@/features/navigation/NavAppPicker';
 import { NavPlacesPicker } from '@/features/navigation/NavPlacesPicker';
 import { useNavigationButton } from '@/features/navigation/useNavigationButton';
+import { appBehindNow, useAppActive, useAppBehind } from '@/lib/appState';
 import { sunIsDown } from '@/lib/time';
 import { limitIn } from '@/lib/units';
 import { fontFamilies } from '@/ui/fonts';
@@ -48,7 +49,7 @@ import { NotDrivingLink } from './NotDrivingLink';
 import { SpotNudgeLine, useSpotNudgeFlash } from './SpotNudge';
 import { useEventShake } from './useEventShake';
 import { compassHeadingOf, deviceHeadingWanted, nextHeldTrack, useDeviceHeading, type HeldTrack } from './useDeviceHeading';
-import { useAppActive, useAppBehind, useHaloBurst } from './useHaloBurst';
+import { useHaloBurst } from './useHaloBurst';
 import { HaloReadout } from './HaloReadout';
 import { useHudUnits } from './useHudUnits';
 import { WaitPanel } from './WaitPanel';
@@ -454,17 +455,34 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
   useEffect(() => {
     if (live.clientTripId !== null) lastTripId.current = live.clientTripId;
   }, [live.clientTripId]);
+  // One way out per screen. With RoadWise in the background it waits (a navigation started there can
+  // leave the window blank) and runs the moment RoadWise is in front again (`inactive` is in front).
   const navigated = useRef(false);
+  const behindNow = useRef(behind);
+  useLayoutEffect(() => {
+    behindNow.current = behind;
+  });
+  const heldLeave = useRef<(() => void) | null>(null);
   const leave = useCallback(
     (clientTripId: string | null) => {
       if (overlay || navigated.current) return;
       navigated.current = true;
-      if (mounted.current && !focusedNow.current) router.dismissTo(DRIVE_HREF);
-      if (clientTripId !== null) router.replace(driveSummaryHref(clientTripId, true));
-      else router.dismissTo(HOME_HREF);
+      const go = () => {
+        if (mounted.current && !focusedNow.current) router.dismissTo(DRIVE_HREF);
+        if (clientTripId !== null) router.replace(driveSummaryHref(clientTripId, true));
+        else router.dismissTo(HOME_HREF);
+      };
+      if (behindNow.current || appBehindNow()) heldLeave.current = go;
+      else go();
     },
     [overlay, router]
   );
+  useEffect(() => {
+    const go = heldLeave.current;
+    if (behind || go === null) return;
+    heldLeave.current = null;
+    go();
+  }, [behind]);
 
   const [ending, setEnding] = useState(false);
   // A failed end says so (one line in the band) until the next swipe.
@@ -565,17 +583,18 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
   if (isWaiting && !sawWaiting) setSawWaiting(true);
   // The way out also waits while the "Welcome" line holds, and while the emergency panel is open (it
   // closes by itself within 30 s), so an automatic end never takes the panel away.
+  // In the background it waits for the front, as `leave` does.
   useEffect(() => {
-    if (live.status !== 'idle' || ending || cancelling || arrivalHolding || sosOpen) return;
+    if (behind || live.status !== 'idle' || ending || cancelling || arrivalHolding || sosOpen) return;
     if (sawBusy) {
       const id = lastTripId.current;
       if (failedId !== null && failedId === id) setEndFailed(true);
       else leave(droppedId !== null && droppedId === id ? null : id);
     } else if (sawWaiting && !isWaiting) leave(null);
-  }, [live.status, isWaiting, sawBusy, sawWaiting, ending, cancelling, arrivalHolding, sosOpen, leave, droppedId, failedId]);
+  }, [behind, live.status, isWaiting, sawBusy, sawWaiting, ending, cancelling, arrivalHolding, sosOpen, leave, droppedId, failedId]);
   // Opened with no drive at all (and no failed end to swipe again): Home after a short grace, which
-  // covers a Start or a launch that is still opening the drive.
-  const noDrive = live.status === 'idle' && !isWaiting && !sawBusy && !sawWaiting && failedId === null && !ending && !cancelling && !sosOpen;
+  // covers a Start or a launch that is still opening the drive. The grace counts only in front.
+  const noDrive = !behind && live.status === 'idle' && !isWaiting && !sawBusy && !sawWaiting && failedId === null && !ending && !cancelling && !sosOpen;
   useEffect(() => {
     if (!noDrive) return;
     const timer = setTimeout(() => leave(null), NO_DRIVE_LEAVE_MS);

@@ -1241,6 +1241,89 @@ describe('swipe to end', () => {
 
   const drop = (clientTripId: string): LastFinalized => ({ clientTripId, ok: true, status: null, dropped: 'no_movement', endCause: 'stopped', at: T, durationS: null, miles: null });
 
+  test('a drive that ends by itself in the background waits for the front, then lands on its summary once', async () => {
+    const app = appStateListeners();
+    try {
+      const h = await renderHud();
+      await app.set('background');
+      await h.update({ status: 'finalizing' });
+      await h.update({ status: 'idle', clientTripId: null });
+      await act(() => jest.advanceTimersByTime(NO_DRIVE_LEAVE_MS * 5));
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+      expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+      await app.set('active');
+      expect(mockRouter.replace.mock.calls).toEqual([[driveSummaryHref('t1', true)]]);
+      expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+      await app.set('background');
+      await app.set('active');
+      expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+    } finally {
+      app.restore();
+    }
+  });
+
+  test('inactive is still in front: a drive that ends under Control Center lands on its summary at once', async () => {
+    const app = appStateListeners();
+    try {
+      const h = await renderHud();
+      await app.set('inactive');
+      await h.update({ status: 'finalizing' });
+      await h.update({ status: 'idle', clientTripId: null });
+      expect(mockRouter.replace.mock.calls).toEqual([[driveSummaryHref('t1', true)]]);
+    } finally {
+      app.restore();
+    }
+  });
+
+  test('a drive that was not kept, ended in the background, goes Home only once RoadWise is in front', async () => {
+    const app = appStateListeners();
+    try {
+      const h = await renderHud();
+      await h.update({ status: 'finalizing' });
+      await app.set('background');
+      mockLastFinalized = drop('t1');
+      await h.update({ status: 'idle', clientTripId: null });
+      expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+      await app.set('active');
+      expect(mockRouter.dismissTo.mock.calls).toEqual([[HOME_HREF]]);
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+    } finally {
+      app.restore();
+    }
+  });
+
+  test('opened with no drive in the background, the grace counts only in front', async () => {
+    const app = appStateListeners();
+    try {
+      await renderHud({ status: 'idle', clientTripId: null });
+      await app.set('background');
+      await act(() => jest.advanceTimersByTime(NO_DRIVE_LEAVE_MS * 5));
+      expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+      await app.set('active');
+      await act(() => jest.advanceTimersByTime(NO_DRIVE_LEAVE_MS));
+      expect(mockRouter.dismissTo.mock.calls).toEqual([[HOME_HREF]]);
+    } finally {
+      app.restore();
+    }
+  });
+
+  test('a way out that lands in the background (an End that resolves late) waits for the front', async () => {
+    const app = appStateListeners();
+    try {
+      let finish: (v: { clientTripId: string; dropped: null }) => void = () => {};
+      mockEnd.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+      await renderHud();
+      await swipeEnd();
+      await app.set('background');
+      await act(async () => finish({ clientTripId: 't1', dropped: null }));
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+      await app.set('active');
+      expect(mockRouter.replace.mock.calls).toEqual([[driveSummaryHref('t1', true)]]);
+    } finally {
+      app.restore();
+    }
+  });
+
   test('with another route over the driving screen, the way out first pops back to it, then opens the summary in its place', async () => {
     const h = await renderHud();
     mockFocused = false;

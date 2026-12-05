@@ -148,6 +148,35 @@ describe('the lockout', () => {
     expect(mockRouter.dismissTo).toHaveBeenCalledWith(DRIVE_HREF);
   });
 
+  test('in the background the moving lockout waits: nothing moves until RoadWise is in front, then once', async () => {
+    const g = await renderGate({ status: 'recording', lockedOut: false }, '/drives/abc');
+    await act(async () => appListeners.forEach((h) => h('background')));
+    await g.update({ lockedOut: true });
+    await g.update({ lockedOut: false });
+    await g.update({ lockedOut: true });
+    expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+    await act(async () => appListeners.forEach((h) => h('active')));
+    expect(mockRouter.dismissTo).toHaveBeenCalledTimes(1);
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith(DRIVE_HREF);
+  });
+
+  test('inactive is still in front: the lockout goes to the driving screen at once', async () => {
+    const g = await renderGate({ status: 'recording', lockedOut: false }, '/friends');
+    await act(async () => appListeners.forEach((h) => h('inactive')));
+    await g.update({ lockedOut: true });
+    expect(mockRouter.dismissTo).toHaveBeenCalledTimes(1);
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith(DRIVE_HREF);
+  });
+
+  test('a drive that ends in the background moves nothing on the way back', async () => {
+    const g = await renderGate({ status: 'recording', lockedOut: false }, '/drives/abc');
+    await act(async () => appListeners.forEach((h) => h('background')));
+    await g.update({ lockedOut: true });
+    await g.update({ status: 'idle', lockedOut: false });
+    await act(async () => appListeners.forEach((h) => h('active')));
+    expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+  });
+
   test('coming to the front with no drive, or on the driving screen, changes nothing; staying in front changes nothing', async () => {
     const g = await renderGate({ status: 'idle', lockedOut: false }, '/home');
     await act(async () => appListeners.forEach((h) => h('background')));

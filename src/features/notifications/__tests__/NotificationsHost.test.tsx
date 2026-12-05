@@ -4,6 +4,7 @@
 // (the driving screen meanwhile only for a drive recap, and only while the engine records) and
 // while the driving screen is the top route.
 import { act, render } from '@testing-library/react-native';
+import { AppState } from 'react-native';
 
 import { createSqlJsDb } from '@/data/db/__fixtures__/sqljsDriver';
 import type { Db } from '@/data/db/driver';
@@ -383,5 +384,87 @@ describe('a tap on the "Drive ended" note', () => {
     expect(h.navigate.mock.calls).toEqual([['/drive']]);
     await h.setDrive('idle');
     expect(h.navigate.mock.calls).toEqual([['/drive'], ['/drives/trip-6?fresh=1']]);
+  });
+});
+
+describe('with RoadWise in the background', () => {
+  const push = (url: string, date: number) => ({
+    actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
+    notification: { date, request: { identifier: `push-${date}`, content: { data: { url } } } },
+  });
+  /** RoadWise's AppState, as the host hears it. */
+  let appListeners: ((s: string) => void)[] = [];
+  // Swapped by hand, not spied: restoring a spy on the preset's own mock would leave it answering nothing.
+  const target = AppState as unknown as { addEventListener: unknown };
+  let originalAdd: unknown;
+  const setApp = async (state: string) => {
+    await act(async () => {
+      for (const fn of [...appListeners]) fn(state);
+    });
+    for (let i = 0; i < 6; i += 1) await act(async () => Promise.resolve());
+  };
+  beforeEach(() => {
+    appListeners = [];
+    originalAdd = target.addEventListener;
+    target.addEventListener = (_e: string, fn: (s: string) => void) => {
+      appListeners.push(fn);
+      return { remove: () => (appListeners = appListeners.filter((h) => h !== fn)) };
+    };
+  });
+  afterEach(() => {
+    target.addEventListener = originalAdd;
+  });
+
+  test('a drive that ends behind opens nothing there; its held tap opens the moment RoadWise is in front', async () => {
+    const h = await mount({ drive: 'recording' });
+    await act(async () => mockNotifications.listener!(push('/drives', 40)));
+    await h.settle();
+    await setApp('background');
+    await h.setDrive('closing');
+    await h.setDrive('idle');
+    expect(h.navigate).not.toHaveBeenCalled();
+    await setApp('active');
+    expect(h.navigate.mock.calls).toEqual([['/drives']]);
+    // once only
+    await setApp('background');
+    await setApp('active');
+    expect(h.navigate.mock.calls).toEqual([['/drives']]);
+  });
+
+  test('a tap that lands before RoadWise is in front waits for the front', async () => {
+    const h = await mount();
+    await setApp('background');
+    await act(async () => mockNotifications.listener!(push('/drives', 41)));
+    await h.settle();
+    expect(h.navigate).not.toHaveBeenCalled();
+    await setApp('active');
+    expect(h.navigate.mock.calls).toEqual([['/drives']]);
+  });
+
+  test('inactive is still in front: a held tap opens as the drive ends', async () => {
+    const h = await mount({ drive: 'recording' });
+    await act(async () => mockNotifications.listener!(push('/drives', 42)));
+    await h.settle();
+    await setApp('inactive');
+    await h.setDrive('idle');
+    expect(h.navigate.mock.calls).toEqual([['/drives']]);
+  });
+
+  test('the recording note waits for the front, and is never held past its drive', async () => {
+    const h = await mount({ drive: 'recording' });
+    await setApp('background');
+    await act(async () => mockNotifications.listener!(recordingTap(43)));
+    await h.settle();
+    expect(h.navigate).not.toHaveBeenCalled();
+    await setApp('active');
+    expect(h.navigate.mock.calls).toEqual([['/drive']]);
+
+    const ended = await mount({ drive: 'recording' });
+    await setApp('background');
+    await act(async () => mockNotifications.listener!(recordingTap(44)));
+    await ended.settle();
+    await ended.setDrive('idle');
+    await setApp('active');
+    expect(ended.navigate).not.toHaveBeenCalled();
   });
 });

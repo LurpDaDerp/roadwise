@@ -4,9 +4,9 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { BackHandler } from 'react-native';
 
 import { useDrive } from '@/drive/useDrive';
+import { useAppActive, useAppBehind } from '@/lib/appState';
 
 import { DRIVE_HREF, DRIVE_SCREEN } from './hudCopy';
-import { useAppActive } from './useHaloBurst';
 
 /** The keep-awake tag held while a drive records (or a Start drive swipe waits for the car). */
 export const KEEP_AWAKE_TAG = 'roadwise-drive';
@@ -25,7 +25,8 @@ export const KEEP_AWAKE_TAG = 'roadwise-drive';
  *   navigation button (under 35 mph; with its list of apps, part of the driving screen), the
  *   emergency button with its panel and the weather banner's ✕ takes a touch while moving.
  *
- * It never brings RoadWise to the foreground: it acts only on what is already shown.
+ * It never brings RoadWise to the foreground, and never navigates while RoadWise is in the
+ * background (`inactive` is still in front): what happens there waits for the front.
  */
 export function LockoutGate({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -37,18 +38,19 @@ export function LockoutGate({ children }: { children: ReactNode }) {
   }));
   const onDriveScreen = pathname === DRIVE_SCREEN;
   const active = useAppActive();
+  const behind = useAppBehind();
 
-  useEffect(() => {
-    if (lockedOut && !onDriveScreen) router.dismissTo(DRIVE_HREF);
-  }, [lockedOut, onDriveScreen, router]);
-
-  // RoadWise just came to the front during a drive: the driving screen, whatever was showing.
+  // One rule, run only with RoadWise in front (a navigation in the background can leave the window
+  // blank): during a drive, another route goes back to the driving screen while the car moves, and
+  // whatever was showing goes there when RoadWise has just come to the front. A lockout that
+  // happened behind waits for the front. Once per commit, whichever of the two holds.
   const wasActive = useRef(active);
   useEffect(() => {
     const justBecameActive = active && !wasActive.current;
     wasActive.current = active;
-    if (justBecameActive && recording && !onDriveScreen) router.dismissTo(DRIVE_HREF);
-  }, [active, recording, onDriveScreen, router]);
+    if (behind || !recording || onDriveScreen) return;
+    if (lockedOut || justBecameActive) router.dismissTo(DRIVE_HREF);
+  }, [behind, active, recording, lockedOut, onDriveScreen, router]);
 
   const awake = recording || waiting;
   useEffect(() => {

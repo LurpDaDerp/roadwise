@@ -36,6 +36,11 @@
  * other held tap (a friend request, the weekly recap, the drive list), and any tap held while a
  * drive only finalizes, keeps the current screen and opens its route once the drive is over.
  *
+ * Nothing navigates while RoadWise is in the background (`inactive` is still in front): a tap that
+ * lands before RoadWise is in front (a cold launch from a notification), a held tap whose drive ends
+ * behind, and a waiting driving screen, recap confirm or Home all wait, and run the moment RoadWise
+ * comes to the front. The recording note still opens nothing once its drive is over.
+ *
  * Battery (§3.5): no timer and no polling. The busy subscription fires with the drive host's state
  * changes, and a change of route away from the driving screen asks once more; while nothing is held
  * either returns after one boolean read.
@@ -46,9 +51,11 @@
 import * as Notifications from 'expo-notifications';
 import { router, usePathname, type Href } from 'expo-router';
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 
 import { useDataSource } from '@/data/queries';
 import { markNotDriving } from '@/data/sync/driveActions';
+import { appBehindNow, isBehind } from '@/lib/appState';
 
 import { ensureNotificationSetup } from './categories';
 import { installForegroundHandler } from './handler';
@@ -124,11 +131,14 @@ export function NotificationsHost(props: NotificationsHostProps): null {
     if (summary !== null && latest.current.pathname === `/drives/${summary[1]}`) return;
     (latest.current.props.navigate ?? defaultNavigate)(href);
   });
+  /** RoadWise is in the background: nothing navigates until it is in front (`inactive` is in front). */
+  const behind = useRef(appBehindNow());
   /**
-   * A tap's route must wait: a drive is under way, or the driving screen is the top route (a route
-   * opened over it would be the one its way out replaces). Reads only refs.
+   * A tap's route must wait: a drive is under way, the driving screen is the top route (a route
+   * opened over it would be the one its way out replaces), or RoadWise is in the background. Reads
+   * only refs.
    */
-  const mustHold = useRef(() => latest.current.props.isBusy() || latest.current.pathname === DRIVE_HREF);
+  const mustHold = useRef(() => latest.current.props.isBusy() || latest.current.pathname === DRIVE_HREF || behind.current);
   /** Something may be held in settings: true at mount (a tap from an earlier process), and after a deferral. */
   const mayHavePending = useRef(true);
   /** Replays the held tap if the app may navigate now; a no-op until the navigator is ready. */
@@ -150,7 +160,7 @@ export function NotificationsHost(props: NotificationsHostProps): null {
    */
   const openPassenger = useRef(() => {
     const tap = passengerTap.current;
-    if (tap === null || !latest.current.ready) return;
+    if (tap === null || !latest.current.ready || behind.current) return;
     passengerTap.current = null;
     const l = latest.current;
     if (l.props.isBusy()) {
@@ -174,7 +184,7 @@ export function NotificationsHost(props: NotificationsHostProps): null {
 
   /** Opens the driving screen for a waiting tap, once the navigator is up. Reads only refs. */
   const openDrive = useRef(() => {
-    if (!driveTap.current || !latest.current.ready) return;
+    if (!driveTap.current || !latest.current.ready || behind.current) return;
     driveTap.current = false;
     const l = latest.current;
     // The drive already ended: its note has nothing left to open.
@@ -184,7 +194,7 @@ export function NotificationsHost(props: NotificationsHostProps): null {
 
   /** Home for an "Are you driving?" tap, once the navigator is up; not over the driving screen (it leaves by itself). */
   const openCheckHome = useRef(() => {
-    if (!checkTap.current || !latest.current.ready) return;
+    if (!checkTap.current || !latest.current.ready || behind.current) return;
     checkTap.current = false;
     const l = latest.current;
     if (l.pathname === DRIVE_HREF || l.pathname === FALLBACK_HREF) return;
@@ -319,6 +329,24 @@ export function NotificationsHost(props: NotificationsHostProps): null {
       unsubscribe();
     };
   }, [ready, subscribeBusy]);
+
+  // RoadWise came to the front: what waited for it runs now (the waiting driving screen, recap confirm
+  // or Home, then a held tap's replay).
+  useEffect(() => {
+    const seen = (nowBehind: boolean) => {
+      const wasBehind = behind.current;
+      behind.current = nowBehind;
+      if (!wasBehind || nowBehind) return;
+      openDrive.current();
+      openPassenger.current();
+      openCheckHome.current();
+      replay.current();
+    };
+    const sub = AppState.addEventListener('change', (next) => seen(isBehind(next)));
+    // A change between the first render and this listener.
+    if (behind.current) seen(appBehindNow());
+    return () => sub.remove();
+  }, []);
 
   // The driving screen has left: a tap held while it was the top route opens now.
   useEffect(() => {

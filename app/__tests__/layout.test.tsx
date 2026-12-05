@@ -278,12 +278,12 @@ describe('the root layout', () => {
     expect(screen.toJSON()).toBeNull();
   });
 
-  test('pins portrait at the root and registers the drive group without swipe-back', async () => {
+  test('pins portrait at the root and registers the drive group without swipe-back, as a card that slides up (never a native modal)', async () => {
     await renderReady();
     expect(mockStack.screenOptions).toEqual({ headerShown: false, orientation: 'portrait' });
     expect(mockStack.screens.find((s) => s.name === 'drive')).toEqual({
       name: 'drive',
-      options: { gestureEnabled: false, presentation: 'fullScreenModal' },
+      options: { gestureEnabled: false, presentation: 'card', animation: 'slide_from_bottom' },
     });
   });
 

@@ -7,6 +7,7 @@ import { useDrive, useDriveHost } from '@/drive/useDrive';
 import { driveFacts, profileGate, resolveStart } from '@/features/auth/authGuard';
 import { useUpdateStatus } from '@/features/auth/version';
 import { t } from '@/i18n';
+import { useAppBehind } from '@/lib/appState';
 import { Banner, Button, Screen, Skeleton, Text } from '@/ui';
 
 export const launchCopy = {
@@ -26,6 +27,10 @@ export const PROFILE_WAIT_MS = 10_000;
  * - then `resolveStart`: a required update, sign-in, onboarding, or Home.
  * A signed-in driver whose profile cannot be read and is not cached (a first launch offline) gets
  * the retry after 10 s; a cached profile lands them as usual (rev1: I11).
+ *
+ * A launch in the background (a relaunch for a drive, with nobody looking) holds the frame and hands
+ * off the moment RoadWise is in front (`inactive` is in front): nothing navigates in the
+ * background. The 10 s wait and the screen reader's announcement count only in front.
  */
 export default function Launch() {
   const { status, profile, refreshProfile } = useSession();
@@ -34,6 +39,7 @@ export default function Launch() {
   const update = useUpdateStatus();
   const gate = profileGate(profile);
   const to = resolveStart(status, gate, update, driveFacts(drive, host.isBusy()));
+  const behind = useAppBehind();
 
   const [waited, setWaited] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -41,19 +47,19 @@ export default function Launch() {
 
   // Held: said once, so a screen reader is not left in silence on a blank frame.
   useEffect(() => {
-    if (to !== null || announced.current) return;
+    if (to !== null || announced.current || behind) return;
     announced.current = true;
     AccessibilityInfo.announceForAccessibility(launchCopy.loading);
-  }, [to]);
+  }, [to, behind]);
 
   // One bounded wait on a foreground launch, cleared the moment the launch lands.
   useEffect(() => {
-    if (to !== null) return;
+    if (to !== null || behind) return;
     const timer = setTimeout(() => setWaited(true), PROFILE_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [to]);
+  }, [to, behind]);
 
-  if (to) return <Redirect href={to as Href} />;
+  if (to && !behind) return <Redirect href={to as Href} />;
 
   if (waited && status === 'signedIn' && gate === 'unknown') {
     const retry = () => {

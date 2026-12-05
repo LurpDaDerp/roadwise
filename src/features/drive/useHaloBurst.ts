@@ -2,9 +2,9 @@
 // run on different clocks, so they are ordered by the JS time each was first seen, never by their
 // own `at`. A flash bursts at most once, whatever re-renders or flash orders follow; nothing seen
 // while RoadWise is not in front bursts, then or later.
-import { useEffect, useState } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { useState } from 'react';
 
+import { useAppActive } from '@/lib/appState';
 import { BURST_PERIOD_MS, burstFor, type BurstSource, type HaloBurst } from '@/ui/drive';
 
 type Candidate = NonNullable<ReturnType<typeof burstFor>>;
@@ -54,32 +54,8 @@ export function stepHaloBurst(mem: BurstMemory, candidates: readonly Candidate[]
   return mem.current;
 }
 
-/** In front; a state not (yet) known counts as in front, as the drive store reads it. */
-const isActive = (s: AppStateStatus | null | undefined): boolean => typeof s !== 'string' || s === 'active' || s === 'unknown';
-
-/** RoadWise is in front (AppState), live. */
-export function useAppActive(): boolean {
-  const [active, setActive] = useState(() => isActive(AppState.currentState));
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (next) => setActive(isActive(next)));
-    return () => sub.remove();
-  }, []);
-  return active;
-}
-
-/**
- * RoadWise is in the background (AppState `background`), live. `inactive` is not: Control Center,
- * a call banner or Siri over the screen leaves it showing, and its speed, sign and compass keep
- * updating.
- */
-export function useAppBehind(): boolean {
-  const [behind, setBehind] = useState(() => AppState.currentState === 'background');
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (next) => setBehind(next === 'background'));
-    return () => sub.remove();
-  }, []);
-  return behind;
-}
+// RoadWise's AppState hooks live in `@/lib/appState`; re-exported for the drive screen's parts.
+export { useAppActive, useAppBehind } from '@/lib/appState';
 
 /** The halo's burst this render, from the event chip's and DashPal's flashes (null: none showing). */
 export function useHaloBurst({ event, dashpal, now }: { event: BurstSource | null; dashpal: BurstSource | null; now: number }): HaloBurst | null {

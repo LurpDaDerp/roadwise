@@ -7,6 +7,7 @@ import { useDb } from '@/data/queries';
 import { useSession } from '@/data/supabase/session';
 import { useDrive, useDriveHost } from '@/drive/useDrive';
 import { ONBOARDING_PENDING_HREF_KEY } from '@/features/onboarding/state';
+import { useAppBehind } from '@/lib/appState';
 
 import {
   HOME,
@@ -54,7 +55,8 @@ function dropBeneath(nav: NavigationRef): void {
  * The route guard. `app/index.tsx` decides where a cold start lands; this watches the session,
  * the profile, the minimum version and the drive for the whole life of the app, and moves a driver
  * who is on the wrong screen (`resolveGate`). It never moves anyone while a drive is under way or
- * a drive screen is showing (rev1: I10); it answers once the drive goes idle.
+ * a drive screen is showing (rev1: I10); it answers once the drive goes idle. Nor while RoadWise is
+ * in the background (`inactive` is still in front): it answers the moment RoadWise is in front.
  *
  * Also, once per signed-in session, it sends the sign-in attestation (`accept_terms`; a failure is
  * retried on the next change of profile or the next launch), and after an offline start it
@@ -75,6 +77,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const settings = useMemo(() => createSettingsRepo(db), [db]);
   const gate = profileGate(profile);
   const userId = session?.user.id ?? null;
+  const behind = useAppBehind();
 
   // The deep link held while setup is owed, known here before the moment it is needed, so the
   // exit from onboarding below can use it without waiting on a read (T14 review, ruling 1). It is
@@ -117,6 +120,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [gate, settings, userId]);
 
   useEffect(() => {
+    if (behind) return;
     const to = resolveGate(status, gate, update, segments, { busy, tripOpen });
     if (!to) return;
     // A deep link that arrived while setup is owed is held (allowlisted) and opened when
@@ -144,7 +148,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (to === SIGN_IN || leavingAuth) dropBeneath(nav);
     router.replace(to as Href);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `holdFor` reads `userId`, listed here
-  }, [status, gate, update, segments, busy, tripOpen, router, nav, pathname, settings, inOnboarding, userId]);
+  }, [behind, status, gate, update, segments, busy, tripOpen, router, nav, pathname, settings, inOnboarding, userId]);
 
   // The sign-in attestation, once per signed-in session. A failure (offline, or the server is not
   // ready) is retried on the next change of profile, and on the next launch.
