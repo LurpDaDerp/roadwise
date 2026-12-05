@@ -109,7 +109,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     name: 'RoadWise',
     slug: 'SafeDriveApp',
     scheme: 'roadwise',
-    version: '2.0.1',
+    version: '2.0.2',
     // Not locked at the app level: the root Stack pins every screen to portrait and only the drive
     // HUD route opts into landscape, for a phone mounted sideways on the dash (plan rev1: I17).
     orientation: 'default',
