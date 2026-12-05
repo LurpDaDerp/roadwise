@@ -60,6 +60,8 @@ describe('iOS drive-sense module (text)', () => {
       'MotionSource.swift',
       'ActivitySource.swift',
       'FeatureExtractor.swift',
+      'Lift.swift',
+      'LiftTypes.swift',
       'Alignment.swift',
       'PhoneState.swift',
       'CallObserver.swift',
@@ -353,6 +355,25 @@ describe('iOS drive-sense module (text)', () => {
     expect(code('SelfTest.swift')).toMatch(/case "detect":\s*results\.append\(DetectSelfTest\.result\(name, v\?\["inputs"\]\)\)/);
     expect(code('SelfTest.swift')).toMatch(/case "reminder":\s*results\.append\(\["name": name, "kind": kind, "skipped": "an Android rule"\]\)/);
     expect([...src.matchAll(/enum DetectPolicy\b/g)]).toHaveLength(1);
+  });
+
+  it('runs the lift stage inside the production extractor: its state carried, cleared with the IMU absent, the keys only on a lift second (README §7 step 10)', () => {
+    const fe = code('FeatureExtractor.swift');
+    expect([...allCode().matchAll(/enum LiftStage\b/g)]).toHaveLength(1);
+    expect(fe).toMatch(/LiftStage\.second\(imu, ctx: liftCtx, state: prior\.lift\)/);
+    expect(fe).toMatch(/f: prior\.alignment\.aligned \? prior\.alignment\.f : nil/);
+    expect(fe).toMatch(/row\.lift = lf\.lift/);
+    expect(fe).toMatch(/alignment: prior\.alignment, lift: \.initial\(\)\s*\)\s*return row/);
+    expect(fe).toMatch(/alignment: alignment, lift: lf\.state/);
+    const payload = fn(code('ExtractMath.swift'), 'var payload: [String: Any] {');
+    expect(payload).toMatch(/if let l = lift \{/);
+    for (const k of ['lx', 'ly', 'lz', 'lu', 'ld', 'lv', 'lq']) expect(payload).toContain(`body["${k}"]`);
+    const finite = fn(code('ExtractMath.swift'), 'var firstNonFiniteField: String? {');
+    for (const k of ['lx', 'ly', 'lz', 'lu', 'ld', 'lv', 'lq']) expect(finite).toContain(`("${k}"`);
+    for (const f of ['Lift.swift', 'LiftTypes.swift']) {
+      expect({ f, impure: /CMMotion|CLLocation|UIApplication|UserDefaults|Date\(\)|DispatchQueue|EventHub/.test(code(f)) }).toEqual({ f, impure: false });
+    }
+    expect(code('Lift.swift')).toMatch(/static let ringN = Int\(\(K\.LIFT_RING_S \* K\.IMU_RATE_HZ\)\.rounded\(\.up\)\)/);
   });
 
   it('links the frameworks it uses, and no notification or authentication pods any more', () => {
@@ -787,13 +808,15 @@ describe('iOS drive detector: wakes and the note (text)', () => {
     expect(w).toMatch(/<= DetectPolicy\.VISIT_FRESH_MS/);
   });
 
-  it('the "drive started" note: quiet, opens the driving screen, posted at once for an automatic drive behind RoadWise with the switch on', () => {
+  it('the "drive started" note: silent and Time Sensitive, opens the driving screen, posted at once for an automatic drive behind RoadWise with the switch on', () => {
     const n = code('DriveNotifier.swift');
     expect(n).toMatch(/static let identifier = "roadwise\.driveRecording"/);
     expect(n).toMatch(/static let title = "Recording your drive\. Stay safe\."/);
     expect(n).toMatch(/static let body = "Select to open your drive\. Not driving\? Open it to stop recording\."/);
-    expect(n).toContain('content.interruptionLevel = .active');
-    expect(n).not.toMatch(/content\.sound|timeSensitive|\.critical|UNNotificationAction|categoryIdentifier|asyncAfter|roadwise\.liveActivity/);
+    // Time Sensitive, so a Focus, Scheduled Summary or Reduce Interruptions doesn't hold it back
+    // (the entitlement is in app.config.ts); still silent, never critical
+    expect(n).toContain('content.interruptionLevel = .timeSensitive');
+    expect(n).not.toMatch(/content\.sound|interruptionLevel = \.active|\.critical|UNNotificationAction|categoryIdentifier|asyncAfter|roadwise\.liveActivity/);
     expect(n).toMatch(/content\.threadIdentifier = "drive-recording"/);
     expect(n).toMatch(/content\.userInfo = \["kind": "driveRecording", "url": "\/drive"\]/);
     // only an automatic drive, only with the switch on, only while RoadWise is not in front

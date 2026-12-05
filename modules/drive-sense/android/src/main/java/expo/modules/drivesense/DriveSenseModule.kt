@@ -308,6 +308,9 @@ class DriveSenseModule : Module() {
     // ---- Share images (WP09). Android only: ANDROID_SHARE_METHODS in src/share.ts, outside
     // DRIVE_SENSE_METHODS (iPhone's sheet takes the image and the text itself). ----
 
+    // The image types `shareImage` takes: a build without this constant took PNG and JPEG only.
+    Constant("shareImageTypes") { ShareIntent.SHARE_IMAGE_TYPES }
+
     // The share sheet with a share image from RoadWise's cache, `text` beside it and Save image on
     // Android 10+ (ShareIntent). True once the sheet is up; false with no activity on screen or a
     // file that is not a share image. Never rejects. On the module's own queue first, where a

@@ -811,11 +811,24 @@ describe('tiers 4 and 5 share a looping GIF of the shine', () => {
     beforeEach(() => {
       restoreOS = jest.replaceProperty(Platform, 'OS', 'android').restore;
       nativeShare.mockClear();
-      setShareModuleForTests({ shareImage: nativeShare });
+      setShareModuleForTests({ shareImage: nativeShare, shareImageTypes: ['png', 'jpeg', 'gif'] });
     });
     afterEach(() => {
       restoreOS();
       setShareModuleForTests(undefined);
+    });
+
+    test('a build whose chooser takes no GIF (no shareImageTypes, or one without it) opens expo-sharing with the GIF, never the chooser', async () => {
+      for (const m of [{ shareImage: nativeShare }, { shareImage: nativeShare, shareImageTypes: ['png', 'jpeg'] }]) {
+        setShareModuleForTests(m);
+        nativeShare.mockClear();
+        sharing().shareAsync.mockClear();
+        await draw(sheet());
+        await shareTap();
+        expect(nativeShare).not.toHaveBeenCalled();
+        expect(sharing().shareAsync).toHaveBeenCalledWith(GIF_URI, gifOptions);
+        expect(mockRemove).not.toHaveBeenCalledWith(GIF_URI);
+      }
     });
 
     test('the GIF goes to the native chooser (Save image there), titled, and stays for the target; the still goes at once', async () => {
@@ -829,7 +842,7 @@ describe('tiers 4 and 5 share a looping GIF of the shine', () => {
       expect(mockRemove).not.toHaveBeenCalledWith(GIF_URI);
     });
 
-    test('a build whose chooser takes no GIF (or fails) opens expo-sharing with the GIF instead', async () => {
+    test('a chooser that could not open (or fails) opens expo-sharing with the GIF instead', async () => {
       nativeShare.mockResolvedValueOnce(false);
       await draw(sheet());
       await shareTap();

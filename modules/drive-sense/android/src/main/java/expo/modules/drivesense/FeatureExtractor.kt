@@ -17,7 +17,8 @@ object FeatureExtractor {
     lastImuT = null,
     hTail = emptyList(),
     prevLon = null,
-    alignment = Alignment.initialState()
+    alignment = Alignment.initialState(),
+    lift = LiftStage.initialState()
   )
 
   data class Result(val row: FeatureRow, val state: ExtractState)
@@ -149,7 +150,8 @@ object FeatureExtractor {
           lastImuT = last?.t ?: state.lastImuT,
           hTail = emptyList(),
           prevLon = null,
-          alignment = state.alignment
+          alignment = state.alignment,
+          lift = LiftStage.initialState()
         )
       )
     }
@@ -224,6 +226,17 @@ object FeatureExtractor {
       }
     }
 
+    // ——— phone lifts (README step 10): the car as known before this second ———
+    val lf = LiftStage.second(
+      imu,
+      LiftContext(
+        dvG = g.dvG,
+        speed = if (g.gnssValid) g.speed else UNKNOWN.toDouble(),
+        f = if (state.alignment.aligned) state.alignment.f else null
+      ),
+      state.lift
+    )
+
     return Result(
       row = FeatureRow(
         ts = ts,
@@ -239,7 +252,8 @@ object FeatureExtractor {
         orientationDelta = free.orientationDelta,
         handlingScore = free.handlingScore,
         locked = phone.locked, screenOn = phone.screenOn, appForeground = phone.appForeground,
-        gx = gMean.x, gy = gMean.y, gz = gMean.z
+        gx = gMean.x, gy = gMean.y, gz = gMean.z,
+        lift = lf.first
       ),
       state = ExtractState(
         lastFix = g.lastFix,
@@ -247,7 +261,8 @@ object FeatureExtractor {
         lastImuT = imu[n - 1].t,
         hTail = window.takeLast(SMOOTH_SAMPLES - 1),
         prevLon = prevLon,
-        alignment = alignment
+        alignment = alignment,
+        lift = lf.second
       )
     )
   }

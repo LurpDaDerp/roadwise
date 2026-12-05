@@ -98,6 +98,46 @@ export const GRAVITY_GATE_SAMPLES = 5;
 /** A gap between raw samples longer than this (s), or a non-increasing timestamp, re-seeds gravity from the accelerometer. */
 export const GRAVITY_RESET_GAP_S = 1;
 
+// ——— Phone lifts (`lift.ts`): loose pre-filters; the tight lines live in JS, tunable over the air ———
+
+/** Seconds of samples the lift stage keeps (the ring holds ceil(LIFT_RING_S × IMU_RATE_HZ) = 63). */
+export const LIFT_RING_S = 2.5;
+/** Samples in the trailing mean of the deviation vector. */
+export const LIFT_SMOOTH_N = 3;
+/** Time constant (s) of the user-acceleration baseline, updated on quiet samples only (the high-pass). */
+export const LIFT_BASE_TAU_S = 0.5;
+/** Time constant (s) of the quiet-noise level σ. */
+export const LIFT_SIGMA_TAU_S = 10;
+/** Floor of the active threshold, g. */
+export const LIFT_ACTIVE_G = 0.03;
+/** The active threshold is max(LIFT_ACTIVE_G, LIFT_NOISE_K × σ). */
+export const LIFT_NOISE_K = 3;
+/** Hysteresis: a run's quiet samples sit under this × its threshold. */
+export const LIFT_END_RATIO = 0.5;
+/** Quiet samples in a row before a run and after it (the zero-velocity brackets; 240 ms at 25 Hz). */
+export const LIFT_BRACKET_N = 6;
+/** A move's active time must lie within these (s). */
+export const LIFT_MIN_S = 0.2;
+export const LIFT_MAX_S = 1.6;
+/** A move's net distance must lie within these (m). */
+export const LIFT_MIN_M = 0.06;
+export const LIFT_MAX_M = 1;
+/** A move's peak speed must reach this (m/s). */
+export const LIFT_MIN_PEAK_MPS = 0.1;
+/** A move's straightness (net distance over path length) must reach this. */
+export const LIFT_MIN_STRAIGHT = 0.4;
+/** A raw deviation above this (g) inside a run is an impact (a pothole strike, a drop): no move. */
+export const LIFT_IMPACT_G = 1.5;
+/** The speed left at the end (m/s) may be at most max(LIFT_VEND_MPS, LIFT_VEND_RATIO × peak speed). */
+export const LIFT_VEND_MPS = 0.15;
+export const LIFT_VEND_RATIO = 0.35;
+/** A horizontal change this large (g) between the brackets removes the move along it (the car's own step). */
+export const LIFT_COMMON_G = 0.08;
+/** The car accelerating this hard (g: GNSS, the car frame or speed × yaw rate) turns on the inertia rule. */
+export const LIFT_CAR_G = 0.15;
+/** The inertia rule drops a horizontal move within this angle (degrees) of the car's axis. */
+export const LIFT_INERTIA_DEG = 45;
+
 // ——— Numerics and the self-test ———
 
 /** Vectors shorter than this are treated as zero by `normalize`. */

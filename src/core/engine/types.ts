@@ -54,6 +54,22 @@ export interface FeatureRow {
   gx?: number;
   gy?: number;
   gz?: number;
+  /**
+   * A quick, straight move of the phone that ended in this second (drive-sense `lift.ts`), all
+   * seven keys or none, to 2 decimals: `lx`, `ly`, `lz` the net distance (m) in the device frame at
+   * the move's start, after the car's own acceleration is projected out; `lu` its up part (m,
+   * positive up); `ld` the active time (s); `lv` the peak speed (m/s); `lq` the straightness (net
+   * distance over path length, 0 to 1). Phone pickups read it as the lift cue
+   * (`detectors/phoneUse.ts`, `liftOf`). Absent on every other row, on a row with the IMU absent and
+   * on rows from a native build that predates the keys.
+   */
+  lx?: number;
+  ly?: number;
+  lz?: number;
+  lu?: number;
+  ld?: number;
+  lv?: number;
+  lq?: number;
   /** Row contract only; read nowhere in JS. */
   locked: boolean;
   /** Android: the screen was on (`PowerManager.isInteractive`) at the end of the second; a phone pickup on Android needs it. iOS: always true (nothing is read). */

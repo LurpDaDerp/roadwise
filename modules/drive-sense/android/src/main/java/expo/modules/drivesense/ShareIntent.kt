@@ -103,7 +103,7 @@ internal object ShareIntent {
   }
 
   /**
-   * The file at `uriOrPath` when it is an image (`.png`, `.jpg`, `.jpeg`) directly or deeper inside
+   * The file at `uriOrPath` when it is an image (`.png`, `.jpg`, `.jpeg`, `.gif`) directly or deeper inside
    * `cacheDir`, after resolving `..` and links; null for anything else. Pure (ShareIntentTest).
    */
   fun shareableImage(cacheDir: File, uriOrPath: String): File? = try {
@@ -154,6 +154,13 @@ internal object ShareIntent {
   fun mimeOf(file: File): String? = when (file.extension.lowercase()) {
     "png" -> "image/png"
     "jpg", "jpeg" -> "image/jpeg"
+    "gif" -> "image/gif"
     else -> null
   }
+
+  /**
+   * The image types the chooser takes ([mimeOf]), as the module's `shareImageTypes` constant: the JS
+   * hands a GIF to the chooser only in a build that lists it (`nativeShareImage('gif')`).
+   */
+  val SHARE_IMAGE_TYPES: List<String> = listOf("png", "jpeg", "gif")
 }

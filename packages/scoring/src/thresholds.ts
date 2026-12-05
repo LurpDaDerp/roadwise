@@ -44,6 +44,29 @@ export const PHONE_PICKUP_MIN_ROWS = 3;
 export const PHONE_PUTDOWN_QUIET_S = 10;
 /** A pickup in hand up to this many seconds is moderate; longer is severe. */
 export const PHONE_SEVERE_S = 15;
+// A phone lifted straight out of a mount, a holder or a pocket barely tilts, so the phone also tells
+// how far it moved in a quick, straight move (`lx` … `lq` on the second it ended, metres; the native
+// stage's lines are loose, these are the tight ones).
+/** A lift second: the phone moved at least this far (m)… */
+export const PHONE_LIFT_MIN_M = 0.12;
+/** …or at least this far up (m). */
+export const PHONE_LIFT_UP_M = 0.08;
+/** A lift this far (m) from a phone at rest opens a lifted phone, held to look at in more poses… */
+export const PHONE_LIFT_OUT_M = 0.15;
+/** …and this far (m) while the car speeds up, slows down or turns hard (`PHONE_LIFT_CAR_G`), which also is the only distance that makes a lift second then. */
+export const PHONE_LIFT_HARD_M = 0.25;
+/** A lift's move lasted this long (s)… */
+export const PHONE_LIFT_S = { min: 0.3, max: 1.5 } as const;
+/** …reached at least this speed (m/s)… */
+export const PHONE_LIFT_PEAK_MPS = 0.2;
+/** …and went this straight (net distance over path length). */
+export const PHONE_LIFT_STRAIGHT = 0.6;
+/** A later lift that brings the phone back (the two moves add up to less than this share of the first) ends the lifted phone. */
+export const PHONE_LIFT_RETURN = 0.5;
+/** A lifted phone is held to look at with its screen tilted up from lying flat by this much (degrees: upright counts). */
+export const PHONE_LIFT_VIEW_TILT_DEG = { min: 15, max: 90 } as const;
+/** The car speeding up, slowing down or turning this hard (g, from trusted GPS) asks a lift for `PHONE_LIFT_HARD_M`. */
+export const PHONE_LIFT_CAR_G = 0.15;
 /** A speeding episode ends after this long back under the speeding line less `SPEEDING_END_BUFFER_MPH`. */
 export const SPEEDING_END_S = 5;
 export const SPEEDING_END_BUFFER_MPH = 2;

@@ -332,7 +332,7 @@ function extractVector(
 const alignThen = (after: readonly (readonly [number, number])[]) =>
   profile([[0, 0], [0.3, 0.2], [ALIGN_PHASE_S, 0.2], ...after]);
 
-// ——— the nine vectors ———
+// ——— the vectors ———
 
 function cruise(): GoldenVector {
   const d: Drive = {
@@ -713,6 +713,89 @@ function androidRaw(): GoldenVector {
   return v;
 }
 
+// ——— phone lifts (`lift.ts`) ———
+
+/**
+ * The device-frame kinematic acceleration (g) of a minimum-jerk move by `d` (m) over `durS` seconds
+ * from `t0`: one bell-shaped speed lobe that starts and ends at rest, the way a hand reaches.
+ */
+export function minJerkLift(d: Vec3, t0: number, durS: number): (t: number) => Vec3 {
+  return (t) => {
+    const tau = (t - t0) / durS;
+    if (tau <= 0 || tau >= 1) return [0, 0, 0];
+    return scale(d, (60 * tau - 180 * tau * tau + 120 * tau * tau * tau) / (durS * durS) / G_MPS2);
+  };
+}
+
+/** Straight up from the base mount, in the device frame. */
+const MOUNT_UP: Vec3 = scale(MOUNT_GRAVITY, -1);
+/** The mount lift: 20 cm up and toward the driver's face (device +z), no turn at all. */
+export const MOUNT_LIFT_D: Vec3 = scale(normalize(add(MOUNT_UP, [0, 0, 0.6])), 0.2);
+/** When it starts (s), and the row (0-based) its post-bracket completes in. */
+export const MOUNT_LIFT_T0 = 6.2;
+export const MOUNT_LIFT_ROW = 7;
+
+export const MOUNT_LIFT_DRIVE: Drive = {
+  seconds: 9,
+  seed: 11,
+  v0: 12,
+  aLon: zero,
+  aLat: zero,
+  phone: { axis: [1, 0, 0], theta: zero, lift: minJerkLift(MOUNT_LIFT_D, MOUNT_LIFT_T0, 0.8) },
+};
+
+function mountLiftNoTilt(): GoldenVector {
+  return extractVector(
+    'mount-lift-no-tilt',
+    'Cruising at 12 m/s, the phone is lifted 20 cm off its mount, up and toward the face, in 0.8 s from 6.2 s without turning at all (minimum jerk: it starts and ends at rest). The tilt never changes, but the row of second 8 carries the lift: |l| ≈ 0.2 m, lu > 0 (up), ld ≈ 0.8 s, straight (lq near 1). No other row has lift keys.',
+    extractInputs(MOUNT_LIFT_DRIVE, (s) => (s >= 7 ? { locked: false, screenOn: true, appForeground: true } : PHONE_MOUNTED))
+  );
+}
+
+/** A 0.4 g brake with the phone fixed in its mount. */
+export const BRAKE_MOUNTED_DRIVE: Drive = {
+  seconds: 9,
+  seed: 12,
+  v0: 15,
+  aLon: profile([
+    [3, 0],
+    [3.3, -0.4],
+    [6, -0.4],
+    [6.3, 0],
+  ]),
+  aLat: zero,
+};
+
+function brakeMountedLiftNegative(): GoldenVector {
+  return extractVector(
+    'brake-mounted-lift-negative',
+    'Cruising at 15 m/s with the phone fixed in its mount, the car brakes at 0.4 g from 3.3 s to 6 s (0.3 s ramps). The phone moves with the car, so no row carries lift keys.',
+    extractInputs(BRAKE_MOUNTED_DRIVE)
+  );
+}
+
+/** A pothole: a 1.5 g vertical jolt ringing at 12 Hz and dying away in about 0.1 s, at 4 s. */
+export const POTHOLE_MOUNTED_DRIVE: Drive = {
+  seconds: 8,
+  seed: 13,
+  v0: 12,
+  aLon: zero,
+  aLat: zero,
+  phone: {
+    axis: [1, 0, 0],
+    theta: zero,
+    lift: (t) => (t >= 4 && t < 4.4 ? scale(MOUNT_UP, 1.5 * Math.exp(-(t - 4) / 0.1) * Math.sin(2 * Math.PI * 12 * (t - 4))) : [0, 0, 0]),
+  },
+};
+
+function potholeMounted(): GoldenVector {
+  return extractVector(
+    'pothole-mounted',
+    'Cruising at 12 m/s with the phone in its mount, a pothole at 4 s jolts it up and down (1.5 g at 12 Hz, dying away in about 0.1 s). The phone shakes back and forth and ends where it was, so no row carries lift keys.',
+    extractInputs(POTHOLE_MOUNTED_DRIVE)
+  );
+}
+
 export const VECTOR_BUILDERS = {
   cruise,
   'hard-brake': hardBrake,
@@ -724,6 +807,9 @@ export const VECTOR_BUILDERS = {
   'unaligned-start': unalignedStart,
   'gravity-filter': gravityFilterVector,
   'android-raw': androidRaw,
+  'mount-lift-no-tilt': mountLiftNoTilt,
+  'brake-mounted-lift-negative': brakeMountedLiftNegative,
+  'pothole-mounted': potholeMounted,
 } as const satisfies Record<string, () => GoldenVector>;
 
 export type VectorName = keyof typeof VECTOR_BUILDERS;

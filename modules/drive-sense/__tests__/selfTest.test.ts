@@ -19,9 +19,27 @@ const clean = () => runSelfTest(vectors, 'ios');
 test('the reference against itself is clean', () => {
   const diff = diffSelfTest(vectors, JSON.stringify(clean()));
   expect(diff.ok).toBe(true);
-  expect(diff.results).toHaveLength(10);
+  expect(diff.results).toHaveLength(13);
   expect(diff.results.every((r) => r.ok && r.mismatches.length === 0)).toBe(true);
   expect(diff.platform).toBe('ios');
+});
+
+test('a port that drops the lift keys, or sends them on a second without a lift, is named by path', () => {
+  const lifted = VECTOR_NAMES.indexOf('mount-lift-no-tilt');
+  const out = clean();
+  const r = out.results[lifted]!;
+  if (!('rows' in r)) throw new Error('expected rows');
+  const liftRow = r.rows.findIndex((row) => row.lx !== undefined);
+  expect(liftRow).toBeGreaterThan(0);
+  const { lq: _dropped, ...rest } = r.rows[liftRow]!;
+  r.rows[liftRow] = rest;
+  r.rows[0] = { ...r.rows[0]!, lx: 0.1, ly: 0, lz: 0, lu: 0, ld: 0.5, lv: 0.3, lq: 0.9 };
+  const diff = diffSelfTest(vectors, JSON.stringify(out));
+  expect(diff.ok).toBe(false);
+  const bad = diff.results.find((x) => x.name === 'mount-lift-no-tilt')!;
+  expect(bad.mismatches.map((m) => m.path)).toEqual(
+    expect.arrayContaining([`rows[${liftRow}].lq`, 'rows[0].lx', 'rows[0].lq'])
+  );
 });
 
 test('a difference within tolerance passes; one beyond it is named by path', () => {

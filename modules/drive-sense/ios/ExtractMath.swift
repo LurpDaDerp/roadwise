@@ -36,6 +36,27 @@ enum ExtractConstants {
   static let HANDLING_STABLE_GS: Double = 0.95
   static let HANDLING_STABLE_FACTOR: Double = 0.5
 
+  static let LIFT_RING_S: Double = 2.5
+  static let LIFT_SMOOTH_N: Int = 3
+  static let LIFT_BASE_TAU_S: Double = 0.5
+  static let LIFT_SIGMA_TAU_S: Double = 10
+  static let LIFT_ACTIVE_G: Double = 0.03
+  static let LIFT_NOISE_K: Double = 3
+  static let LIFT_END_RATIO: Double = 0.5
+  static let LIFT_BRACKET_N: Int = 6
+  static let LIFT_MIN_S: Double = 0.2
+  static let LIFT_MAX_S: Double = 1.6
+  static let LIFT_MIN_M: Double = 0.06
+  static let LIFT_MAX_M: Double = 1
+  static let LIFT_MIN_PEAK_MPS: Double = 0.1
+  static let LIFT_MIN_STRAIGHT: Double = 0.4
+  static let LIFT_IMPACT_G: Double = 1.5
+  static let LIFT_VEND_MPS: Double = 0.15
+  static let LIFT_VEND_RATIO: Double = 0.35
+  static let LIFT_COMMON_G: Double = 0.08
+  static let LIFT_CAR_G: Double = 0.15
+  static let LIFT_INERTIA_DEG: Double = 45
+
   static let EPS: Double = 1e-9
   static let SELF_TEST_TOLERANCE: Double = 1e-6
 }
@@ -159,6 +180,9 @@ struct ExtractedRow {
   var gx: Double? = nil
   var gy: Double? = nil
   var gz: Double? = nil
+  /// A phone lift that ended in this second (`Lift.swift`): emitted as `lx` … `lq` only when set,
+  /// on a lift second alone (README §4).
+  var lift: Lift? = nil
 
   /// Every number finite (the bridge contract; JSONSerialization would also trap on NaN).
   var firstNonFiniteField: String? {
@@ -170,11 +194,16 @@ struct ExtractedRow {
       ("handlingScore", handlingScore),
     ]
     if let x = gx, let y = gy, let z = gz { numbers += [("gx", x), ("gy", y), ("gz", z)] }
+    if let l = lift {
+      numbers += [
+        ("lx", l.d.x), ("ly", l.d.y), ("lz", l.d.z), ("lu", l.up), ("ld", l.durS), ("lv", l.peak), ("lq", l.straight),
+      ]
+    }
     return numbers.first { !$0.1.isFinite }?.0
   }
 
   /// The `row` payload: exactly the 21 `FeatureRow` keys (JS validates strictly), plus the gravity
-  /// direction `gx`, `gy`, `gz` whenever the IMU was present.
+  /// direction `gx`, `gy`, `gz` whenever the IMU was present, and `lx` … `lq` on a lift second.
   var payload: [String: Any] {
     var body: [String: Any] = [
       "ts": NSNumber(value: ts),
@@ -189,6 +218,15 @@ struct ExtractedRow {
       body["gx"] = x
       body["gy"] = y
       body["gz"] = z
+    }
+    if let l = lift {
+      body["lx"] = l.d.x
+      body["ly"] = l.d.y
+      body["lz"] = l.d.z
+      body["lu"] = l.up
+      body["ld"] = l.durS
+      body["lv"] = l.peak
+      body["lq"] = l.straight
     }
     return body
   }

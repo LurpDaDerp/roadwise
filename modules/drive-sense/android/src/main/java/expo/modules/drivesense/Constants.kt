@@ -53,6 +53,28 @@ const val GRAVITY_GATE_G = 0.02
 const val GRAVITY_GATE_SAMPLES = 5
 const val GRAVITY_RESET_GAP_S = 1
 
+// ——— Phone lifts (`lift.ts`, [LiftStage]): loose pre-filters; the tight lines live in JS ———
+const val LIFT_RING_S = 2.5
+const val LIFT_SMOOTH_N = 3
+const val LIFT_BASE_TAU_S = 0.5
+const val LIFT_SIGMA_TAU_S = 10.0
+const val LIFT_ACTIVE_G = 0.03
+const val LIFT_NOISE_K = 3.0
+const val LIFT_END_RATIO = 0.5
+const val LIFT_BRACKET_N = 6
+const val LIFT_MIN_S = 0.2
+const val LIFT_MAX_S = 1.6
+const val LIFT_MIN_M = 0.06
+const val LIFT_MAX_M = 1.0
+const val LIFT_MIN_PEAK_MPS = 0.1
+const val LIFT_MIN_STRAIGHT = 0.4
+const val LIFT_IMPACT_G = 1.5
+const val LIFT_VEND_MPS = 0.15
+const val LIFT_VEND_RATIO = 0.35
+const val LIFT_COMMON_G = 0.08
+const val LIFT_CAR_G = 0.15
+const val LIFT_INERTIA_DEG = 45.0
+
 // ——— Numerics and the self-test ———
 const val EPS = 1e-9
 const val SELF_TEST_TOLERANCE = 1e-6
