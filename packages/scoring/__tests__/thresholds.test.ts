@@ -23,6 +23,16 @@ import {
   NO_EVENTS_FIRST_S,
   NOT_DRIVING_PER_MONTH,
   NOT_DRIVING_WINDOW_S,
+  PHONE_LIFT_CAR_G,
+  PHONE_LIFT_HARD_M,
+  PHONE_LIFT_MIN_M,
+  PHONE_LIFT_OUT_M,
+  PHONE_LIFT_PEAK_MPS,
+  PHONE_LIFT_RETURN,
+  PHONE_LIFT_S,
+  PHONE_LIFT_STRAIGHT,
+  PHONE_LIFT_UP_M,
+  PHONE_LIFT_VIEW_TILT_DEG,
   PHONE_PICKUP_MIN_MPH,
   PHONE_PICKUP_MIN_ROWS,
   PHONE_PUTDOWN_QUIET_S,
@@ -76,6 +86,19 @@ test('phone use: a pickup at driving speed, put down after 10 quiet seconds, sev
   expect(PHONE_PUTDOWN_QUIET_S).toBe(10);
   expect(PHONE_SEVERE_S).toBe(15);
   expect(barrel.PHONE_PICKUP_MIN_MPH).toBe(PHONE_PICKUP_MIN_MPH);
+});
+
+test('phone lifts: the tight lines over the native stage, the lifted pose upright included', () => {
+  expect([PHONE_LIFT_MIN_M, PHONE_LIFT_UP_M, PHONE_LIFT_OUT_M, PHONE_LIFT_HARD_M]).toEqual([0.12, 0.08, 0.15, 0.25]);
+  expect(PHONE_LIFT_S).toEqual({ min: 0.3, max: 1.5 });
+  expect([PHONE_LIFT_PEAK_MPS, PHONE_LIFT_STRAIGHT, PHONE_LIFT_RETURN, PHONE_LIFT_CAR_G]).toEqual([0.2, 0.6, 0.5, 0.15]);
+  expect(PHONE_LIFT_VIEW_TILT_DEG).toEqual({ min: 15, max: 90 });
+  // The lifted pose only widens the tilt path's pose, and the lift-out sits above a lift second.
+  expect(PHONE_LIFT_VIEW_TILT_DEG.min).toBe(PHONE_VIEW_TILT_DEG.min);
+  expect(PHONE_LIFT_VIEW_TILT_DEG.max).toBeGreaterThan(PHONE_VIEW_TILT_DEG.max);
+  expect(PHONE_LIFT_OUT_M).toBeGreaterThan(PHONE_LIFT_MIN_M);
+  expect(PHONE_LIFT_HARD_M).toBeGreaterThan(PHONE_LIFT_OUT_M);
+  expect(barrel.PHONE_LIFT_OUT_M).toBe(PHONE_LIFT_OUT_M);
 });
 
 test('the end, merge and privacy-trim rules', () => {

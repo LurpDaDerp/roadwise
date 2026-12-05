@@ -1,5 +1,5 @@
 // Small pure helpers every detector shares. Nothing here touches the platform.
-import { MAX_H_ACC_M, PHONE_PICKUP_MIN_MPH } from '@scoring';
+import { MAX_H_ACC_M, PHONE_LIFT_PEAK_MPS, PHONE_LIFT_S, PHONE_LIFT_STRAIGHT, PHONE_PICKUP_MIN_MPH } from '@scoring';
 
 import type { DetectorContext, FeatureRow, LimitSample } from '../engine/types';
 
@@ -77,6 +77,29 @@ export function gravityOf(row: FeatureRow): Direction | null {
   const n = Math.hypot(gx, gy, gz);
   if (!Number.isFinite(n) || n < GRAVITY_MIN_NORM) return null;
   return [gx / n, gy / n, gz / n];
+}
+
+/** A quick, straight move of the phone that ended in a second (the row's `lx` … `lq`). */
+export interface Lift {
+  /** The net move, device frame at its start (m). */
+  d: Direction;
+  /** Its length (m). */
+  m: number;
+  /** How far up it went (m; negative is down). */
+  up: number;
+}
+
+/**
+ * The row's lift, or null: null unless all seven keys are there and finite and the move lasted
+ * `PHONE_LIFT_S`, reached `PHONE_LIFT_PEAK_MPS` and went `PHONE_LIFT_STRAIGHT` straight. A row
+ * from a native build without the lift stage carries none of the keys.
+ */
+export function liftOf(row: FeatureRow): Lift | null {
+  const { lx, ly, lz, lu, ld, lv, lq } = row;
+  if (lx === undefined || ly === undefined || lz === undefined || lu === undefined || ld === undefined || lv === undefined || lq === undefined) return null;
+  if (![lx, ly, lz, lu, ld, lv, lq].every(Number.isFinite)) return null;
+  if (ld < PHONE_LIFT_S.min || ld > PHONE_LIFT_S.max || lv < PHONE_LIFT_PEAK_MPS || lq < PHONE_LIFT_STRAIGHT) return null;
+  return { d: [lx, ly, lz], m: Math.hypot(lx, ly, lz), up: lu };
 }
 
 const DEG_PER_RAD = 180 / Math.PI;

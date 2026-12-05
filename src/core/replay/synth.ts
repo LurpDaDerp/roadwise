@@ -98,6 +98,40 @@ const at = (i: number): number => T0 + i * 1000;
 const handled = (i: number): Partial<FeatureRow> => ({ ...gravity(i % 2 === 0 ? 41 : 49), handlingScore: 0.9, gravityStability: 0.6 });
 const between = (i: number, a: number, b: number): boolean => i >= a && i < b;
 
+const r2 = (v: number): number => {
+  const out = Math.round(v * 100) / 100;
+  return out === 0 ? 0 : out;
+};
+type Move = readonly [number, number, number];
+/**
+ * The lift keys of a quick, straight move of the phone that ended in the second: `d` the net move
+ * (m, device frame), `up` how far up it went (m), `durS` how long it took, `peak` its top speed
+ * (m/s), `straight` its straightness, to 2 decimals like a bridged row.
+ */
+export function lifted(d: Move, up: number, o: { durS?: number; peak?: number; straight?: number } = {}): Partial<FeatureRow> {
+  return { lx: r2(d[0]), ly: r2(d[1]), lz: r2(d[2]), lu: r2(up), ld: o.durS ?? 0.7, lv: o.peak ?? 0.45, lq: o.straight ?? 0.95 };
+}
+/** How far up a move goes from the mount's resting pose (`gravity(85)`): −d · g. */
+const upOf = (d: Move): number => {
+  const g = gravity(85);
+  return -(d[0] * (g.gx as number) + d[1] * (g.gy as number) + d[2] * (g.gz as number));
+};
+/** Out of the mount toward the driver's face, a little up the screen (20 cm), and back into it. */
+const MOUNT_OUT: Move = [0, 0.03, 0.2];
+const MOUNT_BACK: Move = [0, -0.03, -0.19];
+/**
+ * A phone lifted out of its mount at row 100 without tilting, read with the small sways of a hand
+ * (4° in its upright pose, every other second) until row 106, put back at row 107.
+ */
+const mountLift = (i: number): Partial<FeatureRow> =>
+  i === 100
+    ? lifted(MOUNT_OUT, upOf(MOUNT_OUT))
+    : i === 107
+      ? lifted(MOUNT_BACK, upOf(MOUNT_BACK))
+      : between(i, 101, 107) && i % 2 === 1
+        ? { ...gravity(81), handlingScore: 0.3, gravityStability: 0.9 }
+        : {};
+
 export const TRACE_BUILDERS: Record<string, () => Trace> = {
   /** A clean commute at the limit: nothing fires. */
   'clean-commute': () => ({
@@ -470,6 +504,96 @@ export const TRACE_BUILDERS: Record<string, () => Trace> = {
     rows: drive(200, (i) => ({ speedMph: i < 56 ? 34 : i < 60 ? 35 + (i - 56) : i < 62 ? 41 + (i - 60) * 3 : i < 70 ? 45 : i < 73 ? 40 - (i - 70) * 5 : 24 })),
     limits: [posted(35), posted(25, at(60))],
     expected: [{ type: 'speeding', startsNear: at(66), toleranceS: 0, tier: 'severe', durationMin: 7, durationMax: 7 }],
+  }),
+
+  /** Lifted out of its mount without tilting, read for 6 s with a hand's small sways, put back: one moderate pickup of 8 s. */
+  'phone-mount-lift': () => ({
+    name: 'phone-mount-lift',
+    rows: drive(200, mountLift),
+    limits: [posted(35)],
+    expected: [{ type: 'phone_pickup', startsNear: at(100), toleranceS: 0, tier: 'moderate', durationMin: 8, durationMax: 8 }],
+  }),
+
+  /** Lifted out of its mount without tilting, held dead steady for 5 s, put back: the return makes the steady seconds stand, a pickup of 7 s. */
+  'phone-mount-lift-steady': () => ({
+    name: 'phone-mount-lift-steady',
+    rows: drive(200, (i) => (i === 100 ? lifted(MOUNT_OUT, upOf(MOUNT_OUT)) : i === 106 ? lifted(MOUNT_BACK, upOf(MOUNT_BACK)) : {})),
+    limits: [posted(35)],
+    expected: [{ type: 'phone_pickup', startsNear: at(100), toleranceS: 0, tier: 'moderate', durationMin: 7, durationMax: 7 }],
+  }),
+
+  /** The mount lift at a light, the car under 10 mph throughout: never a pickup. */
+  'phone-mount-lift-red-light': () => ({
+    name: 'phone-mount-lift-red-light',
+    rows: drive(240, (i) => ({ speedMph: between(i, 90, 130) ? 5 : 35, ...mountLift(i) })),
+    limits: [posted(35)],
+    expected: [{ type: 'phone_pickup', startsNear: at(100), absent: true }],
+    noEvents: true,
+  }),
+
+  /**
+   * A mounted phone swung 18 cm toward the windshield as the car brakes (45 to 20 mph at 5 mph a
+   * second, 0.23 g by GPS) and back as the brake ends: the GPS check asks 25 cm of a lift then, so
+   * neither move lifts the phone. Nothing.
+   */
+  'phone-brake-mounted': () => ({
+    name: 'phone-brake-mounted',
+    rows: drive(200, (i) => ({
+      speedMph: i < 100 ? 45 : i < 105 ? 40 - (i - 100) * 5 : 20,
+      aLonMin: between(i, 100, 105) ? -0.23 : -0.02,
+      ...(i === 100 ? lifted([0, 0, -0.18], upOf([0, 0, -0.18])) : i === 104 ? lifted([0, 0, 0.17], upOf([0, 0, 0.17])) : {}),
+    })),
+    limits: [posted(45)],
+    expected: [{ type: 'phone_pickup', startsNear: at(100), absent: true }],
+    noEvents: true,
+  }),
+
+  /** A pothole jolts the mounted phone: short, crooked moves the lift lines refuse. Nothing. */
+  'phone-pothole-mounted': () => ({
+    name: 'phone-pothole-mounted',
+    rows: drive(200, (i) => ({
+      ...(i === 100 || i === 101 ? { handlingScore: 1, gravityStability: 0.2, orientationDelta: 0.6, yawRateMax: 1 } : {}),
+      ...(i === 100 ? lifted([0, 0.04, 0.12], upOf([0, 0.04, 0.12]), { durS: 0.22, peak: 0.3, straight: 0.4 }) : {}),
+      ...(i === 101 ? lifted([0, -0.05, -0.13], upOf([0, -0.05, -0.13]), { durS: 0.6, peak: 0.35, straight: 0.45 }) : {}),
+    })),
+    limits: [posted(35)],
+    expected: [{ type: 'phone_pickup', startsNear: at(100), absent: true }],
+    noEvents: true,
+  }),
+
+  /** Lifted out of its mount (20 cm) into an upright charger at 75°, where it stays: one use second, then it comes to rest. Nothing. */
+  'phone-lift-to-charger': () => ({
+    name: 'phone-lift-to-charger',
+    rows: drive(240, (i) => ({
+      ...(i === 100 ? lifted([0.15, 0.1, 0.1], upOf([0.15, 0.1, 0.1])) : {}),
+      ...(i >= 100 ? gravity(75) : {}),
+    })),
+    limits: [posted(35)],
+    expected: [{ type: 'phone_pickup', startsNear: at(100), absent: true }],
+    noEvents: true,
+  }),
+
+  /** iPhone in a pocket, upright: the driver shifts in the seat, moving it 13 cm and back. Under the lift-out, upright: nothing. */
+  'phone-pocket-shift-ios': () => ({
+    name: 'phone-pocket-shift-ios',
+    platform: 'ios',
+    rows: drive(200, (i) => ({
+      ...(i === 100 ? lifted([0.12, 0.03, 0.04], upOf([0.12, 0.03, 0.04])) : {}),
+      ...(i === 104 ? lifted([-0.12, -0.03, -0.04], upOf([-0.12, -0.03, -0.04])) : {}),
+    })),
+    limits: [posted(35)],
+    expected: [{ type: 'phone_pickup', startsNear: at(100), absent: true }],
+    noEvents: true,
+  }),
+
+  /** Android: the mount lift with the screen off (a phone lifted, not looked at): nothing. On iPhone the same rows are a pickup. */
+  'phone-lift-screen-off-android': () => ({
+    name: 'phone-lift-screen-off-android',
+    platform: 'android',
+    rows: drive(200, mountLift),
+    limits: [posted(35)],
+    expected: [{ type: 'phone_pickup', startsNear: at(100), absent: true }],
+    noEvents: true,
   }),
 
   /** The limit is unknown for a stretch: speed there is not judged. */

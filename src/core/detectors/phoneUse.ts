@@ -10,7 +10,8 @@
 //   that much or less: a shake within the second that leaves the tilt where it was is still. The
 //   reading before must be at most 2 s older (one missing row): after a longer gap the second is
 //   neither (nothing tells how the phone moved meanwhile). A second with no reading (`gravityOf`: the
-//   IMU absent) is neither and changes nothing: the next reading is judged against the last one.
+//   IMU absent) is neither and changes nothing: the next reading is judged against the last one. A
+//   lift second (below) is a moving second too, whatever its tilt did.
 // - **The resting tilt.** `PHONE_SETTLE_S` (10) still seconds in a row are the phone at rest (in a
 //   mount, a cup holder, a pocket, on a seat): their mean direction becomes the resting tilt, which
 //   then follows slow drift (a hill, a sagging mount) while the phone stays still. Before the phone
@@ -20,9 +21,23 @@
 //   at (`heldToLook`: the screen tilted up 15° to 80° from lying flat, its top no more than 120° from
 //   straight up), no call is ringing or connected (a phone can't tell hands-free from handheld, so a
 //   call second is never phone use, on either phone), and, on Android, the screen is on (iPhone gives
-//   apps no screen state, so on iPhone the tilt decides alone). An away second that is moving is a
-//   **use second**; any other away second is a **held second** (the phone steady in the hand). Every
-//   other second is quiet.
+//   apps no screen state, so on iPhone the tilt decides alone). A lifted phone (below) is away without
+//   the 30°. An away second that is moving is a **use second**; any other away second is a **held
+//   second** (the phone steady in the hand). Every other second is quiet.
+// - **Lifts.** A phone lifted straight out of a mount, a holder or a pocket to be looked at may barely
+//   tilt, so a row also tells how far the phone went in a quick, straight move that ended in that
+//   second (`liftOf`: `lx` … `lq`). A **lift second** moved it at least `PHONE_LIFT_MIN_M` (12 cm), or
+//   `PHONE_LIFT_UP_M` (8 cm) up. A lift of `PHONE_LIFT_OUT_M` (15 cm) or more from a phone at rest (its
+//   still run had reached `PHONE_SETTLE_S` before the row) makes the phone **lifted**: while it is, a
+//   second is away in a wider pose and with no 30° from the resting tilt (`heldLifted`: the screen
+//   tilted up 15° to 90°, upright included, its top within 120° of straight up), on the same call and
+//   Android screen rules. It stays lifted until a lift brings it back (the two moves add up to less
+//   than `PHONE_LIFT_RETURN`, half, of the first; that second is still a moving away second, so the
+//   held seconds before it stand), it comes to rest, or a second is away by its tilt (the tilt path
+//   carries on). While trusted GPS shows the car speeding up, slowing down or turning at
+//   `PHONE_LIFT_CAR_G` (0.15 g) or more on the lift row or the row before, only `PHONE_LIFT_HARD_M`
+//   (25 cm), or the 8 cm up, makes a lift second or lifts the phone. A row with no lift keys (a native
+//   build without the lift stage) changes nothing here.
 // - **Standing.** Held seconds stand (count as use seconds, and toward the time in hand) once the
 //   phone makes a moving second (a shift in the hand, the put-down) before it has come to rest, and
 //   never if it comes to rest first. Use seconds stand at once.
@@ -55,6 +70,13 @@
 // - A drive's end (`flush`) closes an open pickup as it stands.
 import {
   MOVING_MIN_MPH,
+  PHONE_LIFT_CAR_G,
+  PHONE_LIFT_HARD_M,
+  PHONE_LIFT_MIN_M,
+  PHONE_LIFT_OUT_M,
+  PHONE_LIFT_RETURN,
+  PHONE_LIFT_UP_M,
+  PHONE_LIFT_VIEW_TILT_DEG,
   PHONE_PICKUP_MIN_ROWS,
   PHONE_PUTDOWN_QUIET_S,
   PHONE_SETTLE_S,
@@ -70,9 +92,11 @@ import type { DetectedEvent, Detector, DetectorContext, FeatureRow, PhoneAlert }
 import {
   angleDeg,
   atDrivingSpeed,
+  G_MPS2,
   gravityOf,
   imuAbsent,
   knownSpeed,
+  liftOf,
   mph,
   MPS_PER_MPH,
   phonePose,
@@ -81,6 +105,7 @@ import {
   ROW_MS,
   speedTrusted,
   type Direction,
+  type Lift,
 } from './common';
 
 /** After the first repeat (at `PHONE_SEVERE_S` in hand), the next one comes each time this much more is in hand. */
@@ -105,6 +130,36 @@ const MAX_STEP_MS = 2 * ROW_MS;
 export function heldToLook(g: Direction): boolean {
   const { tilt, roll } = phonePose(g);
   return tilt >= PHONE_VIEW_TILT_DEG.min && tilt <= PHONE_VIEW_TILT_DEG.max && roll <= PHONE_VIEW_ROLL_MAX_DEG;
+}
+
+/**
+ * Held the way a lifted phone is held to be looked at: the screen tilted up from lying flat by
+ * `PHONE_LIFT_VIEW_TILT_DEG` (upright counts; never flat on a seat or a pad, never face down) and its
+ * top within `PHONE_VIEW_ROLL_MAX_DEG` of straight up.
+ */
+export function heldLifted(g: Direction): boolean {
+  const { tilt, roll } = phonePose(g);
+  return tilt >= PHONE_LIFT_VIEW_TILT_DEG.min && tilt <= PHONE_LIFT_VIEW_TILT_DEG.max && roll <= PHONE_VIEW_ROLL_MAX_DEG;
+}
+
+/** Course swings and GPS speeds under this (m/s) tell nothing about a turn. */
+const TURN_MIN_MPS = 5;
+
+/**
+ * The car sped up, slowed down or turned at `PHONE_LIFT_CAR_G` or more from row `a` to row `b`, by
+ * trusted GPS: |Δspeed| / Δt, or speed × |Δcourse| / Δt (both at 5 m/s or more with a known course).
+ * Rows more than 2 s apart, or without a known, trusted speed, tell nothing.
+ */
+function carHard(a: FeatureRow | null, b: FeatureRow): boolean {
+  if (a === null) return false;
+  const dt = (b.ts - a.ts) / 1000;
+  const va = knownSpeed(a);
+  const vb = knownSpeed(b);
+  if (dt <= 0 || dt * 1000 > MAX_STEP_MS || va === null || vb === null || !speedTrusted(a) || !speedTrusted(b)) return false;
+  if (Math.abs(vb - va) / dt / G_MPS2 >= PHONE_LIFT_CAR_G) return true;
+  if (va < TURN_MIN_MPS || vb < TURN_MIN_MPS || a.course < 0 || b.course < 0) return false;
+  const turnDeg = Math.abs((((b.course - a.course) % 360) + 540) % 360 - 180);
+  return (((va + vb) / 2) * turnDeg * (Math.PI / 180)) / dt / G_MPS2 >= PHONE_LIFT_CAR_G;
 }
 
 /** What a second is to a pickup (see the header). */
@@ -174,6 +229,11 @@ export function createPhoneUseDetector(newId: () => string): PhoneUseDetector {
   let run: Run | null = null;
   /** The resting tilt; null until the phone first comes to rest. */
   let rest: Direction | null = null;
+  /** The lift that lifted the phone, while it is lifted (see the header); null otherwise. */
+  let lifted: Lift | null = null;
+  /** The two rows before this one, for the GPS check on a lift. */
+  let back1: FeatureRow | null = null;
+  let back2: FeatureRow | null = null;
 
   /**
    * The episode put down, come to rest or the drive over: a pickup when it was confirmed, closed as it
@@ -297,13 +357,19 @@ export function createPhoneUseDetector(newId: () => string): PhoneUseDetector {
       if (ep !== null && row.ts - (ep.lastAwayTs + ROW_MS) >= (ep.confirmed ? QUIET_MS : CLOSE_AFTER_QUIET_ROWS * ROW_MS)) out = close();
 
       // 2. Still or moving, the still run, and the resting tilt. A row with the IMU absent has no
-      //    reading and leaves all of it as it was.
+      //    reading and leaves all of it as it was. A lift second is moving, whatever the tilt did.
       const g = imuAbsent(row) ? null : gravityOf(row);
+      const lift = g === null ? null : liftOf(row);
+      const hard = lift !== null && (carHard(back1, row) || (back1 !== null && carHard(back2, back1)));
+      const liftSecond = lift !== null && (lift.up >= PHONE_LIFT_UP_M || lift.m >= (hard ? PHONE_LIFT_HARD_M : PHONE_LIFT_MIN_M));
+      const settled = rest !== null && run !== null && run.still >= PHONE_SETTLE_S;
+      back2 = back1;
+      back1 = row;
       let moving = false;
       if (g !== null) {
         const stepKnown = prev !== null && row.ts - prevTs <= MAX_STEP_MS;
-        const still = stepKnown && angleDeg(g, prev as Direction) <= PHONE_STILL_STEP_DEG;
-        moving = stepKnown && !still;
+        const still = stepKnown && angleDeg(g, prev as Direction) <= PHONE_STILL_STEP_DEG && !liftSecond;
+        moving = (stepKnown && !still) || liftSecond;
         if (still && run !== null) {
           run.still += 1;
           run.sum = [run.sum[0] + g[0], run.sum[1] + g[1], run.sum[2] + g[2]];
@@ -314,9 +380,10 @@ export function createPhoneUseDetector(newId: () => string): PhoneUseDetector {
         prev = g;
         prevTs = row.ts;
         if (run.still === PHONE_SETTLE_S) {
-          // At rest: a pickup still open was put down where this still run began.
+          // At rest: a pickup still open was put down where this still run began, and a lifted phone is lifted no more.
           if (ep !== null) out = [...out, ...close()];
           rest = unit(run.sum) ?? rest;
+          lifted = null;
         } else if (run.still > PHONE_SETTLE_S && rest !== null) {
           rest =
             unit([
@@ -327,8 +394,18 @@ export function createPhoneUseDetector(newId: () => string): PhoneUseDetector {
         }
       }
 
-      // 3. What the second is to a pickup, then the episode.
-      feed(row, phoneSecond(row, g, moving, rest, ctx), moving);
+      // 3. Lifted from rest, back again, or taken over by the tilt; what the second is to a pickup;
+      //    then the episode.
+      const before = lifted;
+      if (lifted === null && settled && liftSecond && lift.m >= (hard ? PHONE_LIFT_HARD_M : PHONE_LIFT_OUT_M)) lifted = lift;
+      let kind = phoneSecond(row, g, moving, rest, ctx);
+      if (kind !== 'quiet') lifted = null;
+      else if (lifted !== null) kind = liftedSecond(row, g, moving, ctx);
+      if (before !== null && lifted !== null && liftSecond) {
+        const back = Math.hypot(before.d[0] + lift.d[0], before.d[1] + lift.d[1], before.d[2] + lift.d[2]);
+        if (back < PHONE_LIFT_RETURN * before.m) lifted = null;
+      }
+      feed(row, kind, moving);
       return out;
     },
     flush() {
@@ -354,5 +431,21 @@ export function phoneSecond(
   if (g === null || rest === null || !phoneWatchable(row)) return 'quiet';
   if (ctx.platform === 'android' && !row.screenOn) return 'quiet';
   if (!heldToLook(g) || angleDeg(g, rest) < PHONE_TILT_MIN_DEG) return 'quiet';
+  return moving ? 'use' : 'held';
+}
+
+/**
+ * What a second is to a pickup while the phone is lifted (see the header): away in the wider pose
+ * (`heldLifted`) with no 30° from rest, on the same call and Android screen rules.
+ */
+export function liftedSecond(
+  row: FeatureRow,
+  g: Direction | null,
+  moving: boolean,
+  ctx: Pick<DetectorContext, 'platform'>
+): PhoneSecond {
+  if (g === null || !phoneWatchable(row)) return 'quiet';
+  if (ctx.platform === 'android' && !row.screenOn) return 'quiet';
+  if (!heldLifted(g)) return 'quiet';
   return moving ? 'use' : 'held';
 }
