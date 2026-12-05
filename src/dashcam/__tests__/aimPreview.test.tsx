@@ -218,8 +218,9 @@ describe('the picture', () => {
     const f = feed();
     await show(<Screen f={f} />);
     const img = (n: number) => [0xff, 0xd8, n >> 8, n & 0xff, 0xff, 0xd9];
-    const opacity = (el: { props: { style: unknown } }) => StyleSheet.flatten(el.props.style as never).opacity;
-    const uriOf = (el: { props: { source: unknown } }) => (el.props.source as { uri: string }).uri;
+    type El = { props: Record<string, unknown> };
+    const opacity = (el: El) => (StyleSheet.flatten(el.props.style as object) as { opacity?: number }).opacity;
+    const uriOf = (el: El) => (el.props.source as { uri: string }).uri;
     const present = () => layers().filter((l): l is NonNullable<typeof l> => l !== null);
     const loading = () => present().find((l) => opacity(l) === 0) ?? null;
     const shownUri = () => present().find((l) => opacity(l) === 1)?.props.source as { uri: string } | undefined;
