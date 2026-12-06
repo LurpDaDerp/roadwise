@@ -144,6 +144,7 @@ jest.mock('@/data/queries', () => ({
 // Task 18's hosts are stand-ins here; their wiring is `layout-wiring.test.tsx`'s subject.
 jest.mock('@/features/notifications', () => ({ NotificationsHost: () => null }));
 jest.mock('@/data/devices/DeviceHost', () => ({ DeviceHost: () => null }));
+jest.mock('@/features/appUpdate/AppUpdatePrompt', () => ({ AppUpdatePrompt: () => null }));
 
 // eslint-disable-next-line import/first -- after the mocks it depends on
 import RootLayout, { ErrorBoundary } from '../_layout';

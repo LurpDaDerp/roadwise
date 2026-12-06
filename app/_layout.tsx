@@ -24,6 +24,7 @@ import { supabase } from '@/data/supabase/client';
 import { registerAfterSignOut, registerBeforeSignOut, SessionProvider } from '@/data/supabase/session';
 import { setDisplayLook } from '@/drive/displayLook';
 import { DriveProvider } from '@/drive/DriveProvider';
+import { AppUpdatePrompt } from '@/features/appUpdate/AppUpdatePrompt';
 import { AuthGate } from '@/features/auth/AuthGate';
 import { clearHomeNotice, showHomeNotice } from '@/features/home/homeNotice';
 import { LockoutGate } from '@/features/drive/LockoutGate';
@@ -338,6 +339,8 @@ function RootLayout() {
                   <RuntimeHosts runtime={runtime} ready={ready && runtime !== null} />
                   {/* DashPal: the found-nearby offer, a deferred box link, alerts off the HUD. */}
                   <DashpalPromptHost />
+                  {/* The App Store's newer version: a system alert with Update, on opening RoadWise. */}
+                  <AppUpdatePrompt />
                 </SessionProvider>
               </DriveProvider>
             </DataProvider>
