@@ -108,6 +108,7 @@ jest.mock('@/boot/device', () => ({
   wipeForSignOut: (db: unknown) => mockWipeForSignOut(db),
 }));
 jest.mock('@/boot/ownerWatch', () => ({ watchDeviceOwner: () => () => {} }));
+jest.mock('@/features/appUpdate/AppUpdatePrompt', () => ({ AppUpdatePrompt: () => null }));
 
 // The drive provider marks the part of the tree that sits inside it.
 jest.mock('@/drive/DriveProvider', () => {
