@@ -34,7 +34,7 @@ describe('Appearance', () => {
 describe('the rest of the settings words', () => {
   it('Privacy says who sees what, and that phone pickups are felt, never seen', () => {
     expect(settingsCopy.root.privacyFooter).toBe(
-      "Only your friends can see what you share here. RoadWise never sees your screen, apps, or messages."
+      'Friends always see your Safety Rating, category scores, and distance driven. Only your friends can see what you share here. RoadWise never sees your screen, apps, or messages.'
     );
   });
 

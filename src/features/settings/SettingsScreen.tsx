@@ -75,10 +75,8 @@ function useAutoDrivesSwitch() {
   };
 }
 
-/** The four sharing switches of Settings › Privacy, in order, and whether each is on by default. */
+/** The sharing switches of Settings › Privacy, in order (friends always see the Safety Rating, the category scores and the distance). */
 const SHARING = [
-  { field: 'share_rating', copy: copy.sharing.rating, testID: 'settings-share-rating' },
-  { field: 'share_categories', copy: copy.sharing.categories, testID: 'settings-share-categories' },
   { field: 'share_achievements', copy: copy.sharing.achievements, testID: 'settings-share-achievements' },
   { field: 'share_stats', copy: copy.sharing.stats, testID: 'settings-share-stats' },
 ] as const satisfies readonly { field: keyof ProfileFields; copy: { title: string; subtitle: string }; testID: string }[];
@@ -227,9 +225,6 @@ export function SettingsScreen({ deps = {} }: { deps?: { appearance?: Appearance
   const dashcam = useDashcamSelector(dashcamStatus);
 
   const shownUnits = edit.value('units', profile?.units) ?? units;
-  // The category scores make up the Safety Rating, so friends get them only with the rating: while
-  // the rating is not shared, Category scores is greyed with the reason, its own setting kept as is.
-  const ratingOff = profile !== undefined && edit.value('share_rating', profile.share_rating) === false;
 
   return (
     <Screen scroll testID="settings-screen">
@@ -262,20 +257,17 @@ export function SettingsScreen({ deps = {} }: { deps?: { appearance?: Appearance
 
       <Section title={copy.privacy} footer={copy.privacyFooter}>
         <LinkRow icon="location-outline" title={copy.zones.title} subtitle={copy.zones.subtitle(zoneCount)} onPress={() => router.push(SETTINGS_HREFS.privacyZones)} testID="settings-zones" />
-        {SHARING.map((row) => {
-          const waitsOnRating = row.field === 'share_categories' && ratingOff;
-          return (
-            <ToggleRow
-              key={row.field}
-              title={row.copy.title}
-              subtitle={waitsOnRating ? copy.sharing.categories.needsRating : row.copy.subtitle}
-              value={edit.value(row.field, profile?.[row.field]) === true}
-              onValueChange={(next) => void edit.save(row.field, next)}
-              disabled={profile === undefined || waitsOnRating}
-              testID={row.testID}
-            />
-          );
-        })}
+        {SHARING.map((row) => (
+          <ToggleRow
+            key={row.field}
+            title={row.copy.title}
+            subtitle={row.copy.subtitle}
+            value={edit.value(row.field, profile?.[row.field]) === true}
+            onValueChange={(next) => void edit.save(row.field, next)}
+            disabled={profile === undefined}
+            testID={row.testID}
+          />
+        ))}
         <SegmentRow<HeatmapVisibility>
           title={copy.heatmap}
           value={shownVisibility(edit.value('heatmap_visibility', profile?.heatmap_visibility))}

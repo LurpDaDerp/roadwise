@@ -61,7 +61,7 @@ function confirm(title: string, body: string | undefined, yes: string, no: strin
  * `/u/<username>`: another driver's card, the friend button for where the two of you are (Add
  * friend, Requested, Friends, or for a request to you "Respond in Friends", which opens the
  * Friends tab where requests are answered), then
- * what they share with you as a friend: their category scores, badges, 30-day stats and heat map,
+ * what a friend sees: their category scores (always), and the badges, 30-day stats and heat map they share,
  * each only when they turned it on. A friend's passenger rides this month show under the buttons
  * whatever they share, when there are any. Report / Block. Not found and blocked look the same.
  */
@@ -193,7 +193,7 @@ export function RelationshipButtons({ rel, pending, onPress }: { rel: Relationsh
   );
 }
 
-/** A friend's category scores in radar order, Phone use among them, whole numbers ("—" where unscored), when they share them. */
+/** A friend's category scores in radar order, Phone use among them, whole numbers ("—" where unscored). */
 function CategoriesCard({ scores }: { scores: NonNullable<PublicProfile['scores']> }) {
   const th = useTheme();
   const c = profileCopy.categories;

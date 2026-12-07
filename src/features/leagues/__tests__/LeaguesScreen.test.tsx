@@ -21,7 +21,7 @@ afterEach(async () => {
 const board = [
   friendRow('amy', { rank: 1, value: 96.4, miles_90d: 212 }),
   friendRow('maya', { rank: 2, value: 91.2, is_me: true, user_id: 'id-me', miles_90d: 128 }),
-  // shares the rating but not the driving stats
+  // an older server's row without the distance
   friendRow('quiet', { rank: 3, value: 85.1, miles_90d: null }),
   friendRow('rookie', { rank: 4, value: null, ranked: false, miles_90d: 4.6 }),
 ];
@@ -52,7 +52,7 @@ test('rows: place, name, "You", the 90-day distance when shared, and the whole r
   expect(within(amy).getByText('96')).toBeOnTheScreen();
   expect(within(amy).getByText('212 mi in 90 days')).toBeOnTheScreen();
   expect(screen.getByLabelText(/^Number 2, maya, You, 128 mi in 90 days, 91$/)).toBeOnTheScreen();
-  // a friend who keeps their driving stats to themselves: one line, no distance
+  // a row without the distance (an older server): one line
   expect(screen.getByLabelText(/^Number 3, quiet, 85$/)).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: /^Number 1, amy/ }));
   expect(router.push).toHaveBeenCalledWith(profileHref('amy'));
@@ -80,6 +80,23 @@ test('the subtitle in kilometres', () => {
   expect(boardSubtitle({ rank: 1, miles_90d: 128 }, 'km')).toBe('206 km in 90 days');
   expect(boardSubtitle({ rank: null, miles_90d: 4.6 }, 'km')).toBe('7 of 16 km to a rating');
   expect(boardSubtitle({ rank: 1, miles_90d: null }, 'km')).toBeUndefined();
+});
+
+test('every row shows the 90-day and total distance and the category scores, the unscored ones left out', async () => {
+  wire({
+    get_friends_board: [
+      friendRow('amy', { rank: 1, value: 96.4, miles_90d: 212, miles_total: 1240.4, scores: { acceleration: 92, braking: 88, turning: 95, attention: null, phone: 81, speed: 99 } }),
+      friendRow('rookie', { rank: 2, value: null, ranked: false, miles_90d: 4.6, miles_total: 4.6, scores: { acceleration: null, braking: null, turning: null, attention: null, phone: null, speed: null } }),
+    ],
+  });
+  await renderScreen(<LeaguesScreen />);
+  const amy = within(await screen.findByTestId('friend-row-amy'));
+  expect(amy.getByText('212 mi in 90 days · 1,240 mi total')).toBeOnTheScreen();
+  expect(amy.getByText('Acceleration 92 · Braking 88 · Turning 95 · Phone use 81 · Speed 99')).toBeOnTheScreen();
+  expect(screen.getByLabelText(/^Number 1, amy, 212 mi in 90 days · 1,240 mi total, Acceleration 92 · Braking 88 · Turning 95 · Phone use 81 · Speed 99, 96$/)).toBeOnTheScreen();
+  const rookie = within(screen.getByTestId('friend-row-rookie'));
+  expect(rookie.getByText('4 of 10 mi to a rating · 4.6 mi total')).toBeOnTheScreen();
+  expect(rookie.queryByText(/Acceleration/)).toBeNull();
 });
 
 test('the add-friends button beside the title opens Add friends', async () => {

@@ -15,8 +15,7 @@ export const ADD_FRIENDS_HREF = '/friends/add' as Href;
 const subtitle = (c: PublicCard) => copy.rating(c.ranked ? c.safety_rating : null);
 
 /**
- * `/friends` (Profile's Friends row): everyone you're friends with, newest first, including friends
- * who keep their Safety Rating to themselves (the Friends tab's board leaves those out). Tapping
+ * `/friends` (Profile's Friends row): everyone you're friends with, newest first. Tapping
  * anyone opens their profile, where a friend can be removed. Friend requests are answered on the
  * Friends tab.
  */

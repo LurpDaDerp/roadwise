@@ -573,7 +573,7 @@ export function createEngine(deps: EngineDeps): Engine {
   }
 
   /**
-   * The car-link end at `t` (row clock): the paired car or CarPlay gone 15 s with no trusted fix over
+   * The car-link end at `t` (row clock): the paired car or CarPlay gone 10 s with no trusted fix over
    * 3 mph since (`motion.ts` `carGoneEnds`, from `deps.carGoneSince`). A still end, cut at the last
    * movement. Never on a replayed row (the link's state is now, not then). True when it ended the drive.
    */
