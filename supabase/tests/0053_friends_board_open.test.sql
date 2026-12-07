@@ -7,14 +7,14 @@ create extension if not exists pgtap with schema extensions;
 begin;
 select plan(8);
 
--- ava (1) views; fay (2) is her friend and once turned everything off; bo (3) is a friend ava blocked
+-- ava (1) views; fay (2) is her friend and once turned everything off; bea (3) is a friend ava blocked
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-000000000001', 'a@example.com'),
   ('00000000-0000-0000-0000-000000000002', 'f@example.com'),
   ('00000000-0000-0000-0000-000000000003', 'b@example.com');
 update public.profiles set username = 'ava', onboarded_at = now() where id = '00000000-0000-0000-0000-000000000001';
 update public.profiles set username = 'fay', onboarded_at = now(), share_rating = false, share_categories = false where id = '00000000-0000-0000-0000-000000000002';
-update public.profiles set username = 'bo', onboarded_at = now() where id = '00000000-0000-0000-0000-000000000003';
+update public.profiles set username = 'bea', onboarded_at = now() where id = '00000000-0000-0000-0000-000000000003';
 insert into public.friendships (user_a, user_b) values
   ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'),
   ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003');
