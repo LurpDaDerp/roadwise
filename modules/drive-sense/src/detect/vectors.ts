@@ -108,17 +108,14 @@ export type DetectVector =
       expected: { confirmedAt: number | null; runStartTs: number | null; traced: number | null; carMs: number };
     }
   /**
-   * The car link start: `link[i]` a paired car or CarPlay current at row i, `carPlay[i]` CarPlay
-   * among them, `car[i]` fresh car motion; `reports` (live, each taken in before the row of its
-   * second) set and lift the on-foot mark.
+   * The car link start: `link[i]` a paired car or CarPlay current at row i; `reports` (live, each
+   * taken in before the row of its second) set and lift the on-foot mark.
    */
   | {
       name: string;
       kind: 'link';
       rows: DetectRow[];
       link: boolean[];
-      carPlay: boolean[];
-      car: boolean[];
       reports: SlowReport[];
       expected: { confirmedAt: number | null; runStartTs: number | null };
     }
@@ -303,12 +300,10 @@ const carPark = vrows(0, 600, 12, (s) => {
   return { northM: p <= 150 ? p : 300 - p };
 });
 
-/** The link flags per row (`link` on by default; `carPlay` and `car` off), and the live reports. */
-const linkRows = (rows: DetectRow[], o: { link?: Flag; carPlay?: Flag; car?: Flag; reports?: SlowReport[] } = {}) => ({
+/** The link flag per row (on by default), and the live reports. */
+const linkRows = (rows: DetectRow[], o: { link?: Flag; reports?: SlowReport[] } = {}) => ({
   rows,
   link: flags(rows, o.link ?? true),
-  carPlay: flags(rows, o.carPlay),
-  car: flags(rows, o.car),
   reports: o.reports ?? [],
 });
 
@@ -653,45 +648,44 @@ export const DETECT_VECTORS: readonly DetectVector[] = [
 
   // ——— the car link: a paired car's audio or CarPlay current, two trusted rows at 5 mph or more ———
   {
-    name: 'link: the paired car connected, two trusted rows at 5 mph with car motion confirm from the kerb',
+    name: 'link: the paired car connected, two trusted rows at 5 mph confirm from the kerb, with no car-motion report',
     kind: 'link',
-    ...linkRows([...vrows(0, 10, 0), ...vrows(11, 30, 6)], { car: true }),
+    ...linkRows([...vrows(0, 10, 0), ...vrows(11, 30, 6)]),
     expected: { confirmedAt: at(12), runStartTs: at(11) },
   },
-  { name: 'link: 4 mph is not enough', kind: 'link', ...linkRows(vrows(0, 60, 4), { car: true }), expected: { confirmedAt: null, runStartTs: null } },
+  { name: 'link: 4 mph is not enough', kind: 'link', ...linkRows(vrows(0, 60, 4)), expected: { confirmedAt: null, runStartTs: null } },
+  { name: 'link: at 30 mph the second row confirms', kind: 'link', ...linkRows(vrows(0, 60, 30)), expected: { confirmedAt: at(1), runStartTs: at(0) } },
   {
-    name: 'link: a paired Bluetooth output without car motion never confirms, even at 30 mph (headphones on a bike)',
+    name: 'link: a confident walk or ride report with the link up marks it on foot, still 2 min on',
     kind: 'link',
-    ...linkRows(vrows(0, 60, 30)),
-    expected: { confirmedAt: null, runStartTs: null },
-  },
-  { name: 'link: CarPlay without car motion: 12 mph is not enough', kind: 'link', ...linkRows(vrows(0, 60, 12), { carPlay: true }), expected: { confirmedAt: null, runStartTs: null } },
-  { name: 'link: CarPlay without car motion, at 16 mph two rows confirm', kind: 'link', ...linkRows(vrows(0, 60, 16), { carPlay: true }), expected: { confirmedAt: at(1), runStartTs: at(0) } },
-  {
-    name: 'link: a confident walk or ride report marks the candidate on foot, still 2 min on',
-    kind: 'link',
-    ...linkRows(vrows(0, 120, 8), { car: true, carPlay: true, reports: [footAt(0)] }),
+    ...linkRows(vrows(0, 120, 8), { reports: [footAt(0)] }),
     expected: { confirmedAt: null, runStartTs: null },
   },
   {
     name: 'link: a later confident car report lifts the on-foot mark',
     kind: 'link',
-    ...linkRows(vrows(0, 30, 8), { car: true, reports: [footAt(0), carAt(10)] }),
+    ...linkRows(vrows(0, 30, 8), { reports: [footAt(0), carAt(10)] }),
     expected: { confirmedAt: at(11), runStartTs: at(10) },
   },
   {
     name: 'link: a low-confidence car report lifts nothing',
     kind: 'link',
-    ...linkRows(vrows(0, 60, 8), { car: true, reports: [footAt(0), carAt(10, { confident: false })] }),
+    ...linkRows(vrows(0, 60, 8), { reports: [footAt(0), carAt(10, { confident: false })] }),
     expected: { confirmedAt: null, runStartTs: null },
   },
-  { name: 'link: with no paired car or CarPlay current it never confirms', kind: 'link', ...linkRows(vrows(0, 60, 20), { link: false, car: true }), expected: { confirmedAt: null, runStartTs: null } },
-  { name: 'link: a row with no fix breaks the pair', kind: 'link', ...linkRows([vrow(0, 6), vrow(1, null), vrow(2, 6), vrow(3, 6)], { car: true }), expected: { confirmedAt: at(3), runStartTs: at(2) } },
-  { name: 'link: two rows 3 s apart are not in a row', kind: 'link', ...linkRows([vrow(0, 6), vrow(3, 6), vrow(4, 6)], { car: true }), expected: { confirmedAt: at(4), runStartTs: at(3) } },
+  {
+    name: 'link: a walk before the link came up holds nothing back (the walk to the car)',
+    kind: 'link',
+    ...linkRows(vrows(0, 30, 8), { link: (s) => s >= 5, reports: [footAt(0)] }),
+    expected: { confirmedAt: at(6), runStartTs: at(5) },
+  },
+  { name: 'link: with no paired car or CarPlay current it never confirms', kind: 'link', ...linkRows(vrows(0, 60, 20), { link: false }), expected: { confirmedAt: null, runStartTs: null } },
+  { name: 'link: a row with no fix breaks the pair', kind: 'link', ...linkRows([vrow(0, 6), vrow(1, null), vrow(2, 6), vrow(3, 6)]), expected: { confirmedAt: at(3), runStartTs: at(2) } },
+  { name: 'link: two rows 3 s apart are not in a row', kind: 'link', ...linkRows([vrow(0, 6), vrow(3, 6), vrow(4, 6)]), expected: { confirmedAt: at(4), runStartTs: at(3) } },
   {
     name: 'link: the link dropping between two rows breaks the pair (a route flap)',
     kind: 'link',
-    ...linkRows(vrows(0, 5, 8), { car: true, link: (s) => s !== 1 }),
+    ...linkRows(vrows(0, 5, 8), { link: (s) => s !== 1 }),
     expected: { confirmedAt: at(3), runStartTs: at(2) },
   },
   {
@@ -817,10 +811,10 @@ export const DETECT_VECTORS: readonly DetectVector[] = [
     expected: [{ due: null, overdue: null, linger: false }],
   },
   {
-    name: 'end: the car link gone 15 s with nothing over 3 mph since is overdue (a still end); native stops a minute later',
+    name: 'end: the car link gone 10 s with nothing over 3 mph since is overdue (a still end); native stops a minute later',
     kind: 'end',
     startedAt: at(0),
-    steps: [...steps(vrows(0, 10, 20)), ...steps(vrows(11, 90, 0)), check(26, null, undefined, 12), check(27, null, undefined, 12), check(86, null, undefined, 12), check(87, null, undefined, 12)],
+    steps: [...steps(vrows(0, 10, 20)), ...steps(vrows(11, 90, 0)), check(21, null, undefined, 12), check(22, null, undefined, 12), check(81, null, undefined, 12), check(82, null, undefined, 12)],
     expected: [
       { due: null, overdue: null, linger: false },
       { due: null, overdue: 'still', linger: true },

@@ -61,11 +61,10 @@ export const DETECT = {
   SLOW_STEP_PAD_M: 5,
   /**
    * The car link start (`linkStep`): with a paired car's audio (or any CarPlay) current, two trusted
-   * rows in a row at 5 mph or more, the candidate not marked on foot, each with fresh car motion;
-   * with CarPlay current, at 15 mph or more without it too.
+   * rows in a row at 5 mph or more, with no confident on-foot report since the link came up (unless
+   * a confident automotive one came after it). No car-motion report is needed.
    */
   LINK_MIN_MPS: 2.2352,
-  LINK_NO_CAR_MPS: 6.7056,
   LINK_PACE_ROWS: 2,
   /** At most this many paired cars (family cars). */
   CARS_MAX: 3,
@@ -155,7 +154,7 @@ export const DETECT = {
   /** …with no trusted fix over 3 mph in this long. */
   STEP_CALM_MS: 15_000,
   /** The JS car-link end: the paired car or CarPlay gone this long, continuously, with no trusted fix over 3 mph since. */
-  CAR_GONE_MS: 15_000,
+  CAR_GONE_MS: 10_000,
   /** A fix-less stretch with car motion pauses the still clock, at most this long. */
   FIXLESS_HOLD_MAX_MS: 3_600_000,
   ROW_MS: 1_000,
@@ -542,8 +541,8 @@ export function carMostOfDrive(withRows: number, rows: number): boolean {
 
 /**
  * The car link start in progress: the run of link rows, when it began, the last one's time, and the
- * candidate's on-foot mark (a confident walking, running or cycling report since it opened, lifted
- * only by a later confident automotive report).
+ * on-foot mark (a confident walking, running or cycling report since the link came up, lifted only
+ * by a later confident automotive report).
  */
 export interface LinkState {
   run: number;
@@ -563,14 +562,16 @@ export function linkReport(s: LinkState, r: SlowReport): LinkState {
 }
 
 /**
- * One row of the car link start: with the link up (`linked`) and the candidate not on foot, a
- * trusted row at 5 mph or more with fresh car motion (with CarPlay current, `carPlay`, at 15 mph or
- * more without it too; a paired Bluetooth output alone could be headphones on a bike), extends the
- * run when it follows the last one within `AUTO_ROW_GAP_MAX_MS`, else begins one; any other row
- * ends it (the on-foot mark stays). Two in a row confirm.
+ * One row of the car link start: with the link up (`linked`) and not on foot, a trusted row at
+ * 5 mph or more extends the run when it follows the last one within `AUTO_ROW_GAP_MAX_MS`, else
+ * begins one; any other row ends it (the on-foot mark stays). Two in a row confirm. A row with the
+ * link down clears the on-foot mark too, so the walk to the car never holds back a start once the
+ * car's Bluetooth or CarPlay is up. Paired cars are cars (headphone-like names can't be paired), so
+ * no car-motion report is needed.
  */
-export function linkStep(s: LinkState, r: DetectRow, linked: boolean, carPlay: boolean, carFresh: boolean): { state: LinkState; confirmed: boolean } {
-  const ok = linked && !s.onFoot && trusted(r) && r.speed >= DETECT.LINK_MIN_MPS && (carFresh || (carPlay && r.speed >= DETECT.LINK_NO_CAR_MPS));
+export function linkStep(s: LinkState, r: DetectRow, linked: boolean): { state: LinkState; confirmed: boolean } {
+  if (!linked) return { state: LINK_START, confirmed: false };
+  const ok = !s.onFoot && trusted(r) && r.speed >= DETECT.LINK_MIN_MPS;
   if (!ok) return { state: { ...LINK_START, onFoot: s.onFoot }, confirmed: false };
   const goesOn = s.run > 0 && s.prevTs !== null && r.ts - s.prevTs > 0 && r.ts - s.prevTs <= DETECT.AUTO_ROW_GAP_MAX_MS;
   const state: LinkState = goesOn

@@ -29,7 +29,7 @@
 //   rule never applies: the 5-min still end remains. The drive ends as a still end (`stopped`), cut
 //   at the stop. Only once the drive has reached
 //   driving speed, and never on a replayed row (no motion reports come with one).
-// - The car link (iOS): the paired car or CarPlay gone `CAR_GONE_MS` (15 s) continuously during a
+// - The car link (iOS): the paired car or CarPlay gone `CAR_GONE_MS` (10 s) continuously during a
 //   drive that had it (native's debounced "gone since", the host's `deps.carGoneSince`), with no
 //   trusted fix over 3 mph since it went: a still end (`stopped`), cut at the last movement. A
 //   disconnect while the car moves never ends a drive; a reconnect clears it. Never on a replayed row.
@@ -153,7 +153,7 @@ export const calmFor = (lastFastAt: number | null, t: number, ms: number): boole
 // --- the car link -------------------------------------------------------------------------------
 
 /** The car-link end: the paired car or CarPlay gone this long, with no trusted fix over 3 mph since. */
-export const CAR_GONE_MS = 15_000;
+export const CAR_GONE_MS = 10_000;
 
 /**
  * The car-link end at `t` (row clock): gone since `goneSince` (at or after the drive's start, so an

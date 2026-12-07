@@ -122,7 +122,7 @@ export function runDetectRow(v: DetectRowInputs): DetectActual {
       for (let i = 0; i < v.rows.length; i++) {
         const r = v.rows[i]!;
         while (k < reports.length && reports[k]!.at <= r.ts) s = linkReport(s, reports[k++]!);
-        const st = linkStep(s, r, v.link[i] === true, v.carPlay[i] === true, v.car[i] === true);
+        const st = linkStep(s, r, v.link[i] === true);
         s = st.state;
         if (st.confirmed) return { confirmedAt: r.ts, runStartTs: s.runStartTs };
       }

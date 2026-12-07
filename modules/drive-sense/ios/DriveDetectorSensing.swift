@@ -29,7 +29,7 @@ extension DriveDetector {
       // Beside the speed evidence: slow traffic, and the car link (a paired car or CarPlay current).
       let slowStep = DetectPolicy.slowTrafficStep(slowState, d)
       slowState = slowStep.state
-      let link = DetectPolicy.linkStep(linkState, d, linked: CarLink.shared.linked, carPlay: DetectPolicy.carPlayOn(CarLink.shared.current), carFresh: carFresh())
+      let link = DetectPolicy.linkStep(linkState, d, linked: CarLink.shared.linked)
       linkState = link.state
       if slowStep.confirmed {
         confirm(kind, from: slowState.runStartTs)

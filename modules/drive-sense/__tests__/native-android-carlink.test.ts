@@ -126,7 +126,7 @@ describe('native-android: the detector uses the car link as iOS does', () => {
 
   it('the car link start beside the speed hold and slow traffic, its on-foot mark from the live reports', () => {
     const row = fn(watch(), 'internal fun DriveDetector.candidateRow(');
-    expect(row).toMatch(/DetectPolicy\.linkStep\(linkState, d, linked = carLink\.linked, carPlay = DetectPolicy\.carPlayOn\(CarLinkRules\.ports\(carLink\.current\)\), carFresh = carFresh\(\)\)/);
+    expect(row).toMatch(/DetectPolicy\.linkStep\(linkState, d, linked = carLink\.linked\)/);
     expect(row).toMatch(/if \(slow\.confirmed\) \{\s*confirm\(slowState\.runStartTs\)\s*\} else if \(link\.confirmed\) \{\s*confirm\(linkState\.runStartTs\)/);
     expect(fn(det('DriveDetectorSensing'), 'fun DriveDetector.onActivity(')).toMatch(/linkState = DetectPolicy\.linkReport\(linkState, report\)/);
     expect(fn(watch(), 'internal fun DriveDetector.clearWatch(')).toMatch(/linkState = LinkState\(\)/);

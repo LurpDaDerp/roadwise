@@ -295,16 +295,16 @@ describe('vehicleReading', () => {
 });
 
 describe('the car link', () => {
-  test('gone 15 s with nothing over 3 mph since: a still end cut at the last movement', async () => {
+  test('gone 10 s with nothing over 3 mph since: a still end cut at the last movement', async () => {
     let gone: number | null = null;
     const h = await started({ carGoneSince: () => gone });
     const rows = path(T0, DRIVE, { n: 60, mps: 0 });
     await feed(h, rows.slice(0, 65));
-    // The link goes at T0 + 65 s (stopped since T0 + 60 s): 15 s later, at the row ending T0 + 80 s, the drive ends.
+    // The link goes at T0 + 65 s (stopped since T0 + 60 s): 10 s later, at the row ending T0 + 75 s, the drive ends.
     gone = T0 + 65_000;
-    await feed(h, rows.slice(65, 79));
+    await feed(h, rows.slice(65, 74));
     expect(status(h)).toBe('recording');
-    await feed(h, rows.slice(79, 80));
+    await feed(h, rows.slice(74, 75));
     expect(h.finalized[0]).toMatchObject({ endCause: 'stopped', cut: true, endedAt: DRIVE_END });
   });
 
@@ -317,13 +317,13 @@ describe('the car link', () => {
     expect(status(old)).toBe('recording');
   });
 
-  test('a reconnect inside the 15 s cancels it', async () => {
+  test('a reconnect inside the 10 s cancels it', async () => {
     let gone: number | null = null;
     const h = await started({ carGoneSince: () => gone });
     const rows = path(T0, DRIVE, { n: 90, mps: 0 });
     await feed(h, rows.slice(0, 65));
     gone = T0 + 65_000;
-    await feed(h, rows.slice(65, 75));
+    await feed(h, rows.slice(65, 73));
     gone = null;
     await feed(h, rows.slice(75, 120));
     expect(status(h)).toBe('recording');

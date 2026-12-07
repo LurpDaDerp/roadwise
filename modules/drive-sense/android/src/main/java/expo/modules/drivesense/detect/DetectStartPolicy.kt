@@ -310,14 +310,14 @@ fun DetectPolicy.linkReport(s: LinkState, r: SlowReport): LinkState {
 }
 
 /**
- * One row of the car link start: with the link up (`linked`) and the candidate not on foot, a
- * trusted row at 5 mph or more with fresh car motion (with CarPlay current, `carPlay`, at 15 mph or
- * more without it too; a paired Bluetooth output alone could be headphones on a bike), extends the
- * run when it follows the last one within AUTO_ROW_GAP_MAX_MS, else begins one; any other row ends
- * it (the on-foot mark stays). Two in a row confirm.
+ * One row of the car link start: with the link up (`linked`) and not on foot, a trusted row at
+ * 5 mph or more extends the run when it follows the last one within AUTO_ROW_GAP_MAX_MS, else
+ * begins one; any other row ends it (the on-foot mark stays). Two in a row confirm. A row with the
+ * link down clears the on-foot mark too, so the walk to the car never holds back a start.
  */
-fun DetectPolicy.linkStep(s: LinkState, r: DetectRow, linked: Boolean, carPlay: Boolean, carFresh: Boolean): PolicyStep<LinkState> {
-  val ok = linked && !s.onFoot && trusted(r) && r.speed >= LINK_MIN_MPS && (carFresh || (carPlay && r.speed >= LINK_NO_CAR_MPS))
+fun DetectPolicy.linkStep(s: LinkState, r: DetectRow, linked: Boolean): PolicyStep<LinkState> {
+  if (!linked) return PolicyStep(LinkState(), false)
+  val ok = !s.onFoot && trusted(r) && r.speed >= LINK_MIN_MPS
   if (!ok) return PolicyStep(LinkState(onFoot = s.onFoot), false)
   val p = s.prevTs
   val goesOn = s.run > 0 && p != null && r.ts - p > 0 && r.ts - p <= AUTO_ROW_GAP_MAX_MS

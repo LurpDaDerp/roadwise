@@ -30,7 +30,7 @@ enum DetectSelfTest {
       return slow(v)
     case "link":
       guard let rows = rowsOf(v["rows"]), let list = v["reports"] as? [Any] else { return nil }
-      let link = flags(v["link"]), carPlay = flags(v["carPlay"]), car = flags(v["car"])
+      let link = flags(v["link"])
       var reports: [(at: Double, automotive: Bool, onFoot: Bool, confident: Bool)] = []
       for raw in list {
         guard let o = raw as? [String: Any], let at = jsonNumber(o["at"]), let automotive = jsonBool(o["automotive"]),
@@ -45,7 +45,7 @@ enum DetectSelfTest {
           s = DetectPolicy.linkReport(s, automotive: reports[k].automotive, onFoot: reports[k].onFoot, confident: reports[k].confident)
           k += 1
         }
-        let st = DetectPolicy.linkStep(s, r, linked: i < link.count && link[i], carPlay: i < carPlay.count && carPlay[i], carFresh: i < car.count && car[i])
+        let st = DetectPolicy.linkStep(s, r, linked: i < link.count && link[i])
         s = st.state
         if st.confirmed { return ["confirmedAt": r.ts, "runStartTs": opt(s.runStartTs)] }
       }

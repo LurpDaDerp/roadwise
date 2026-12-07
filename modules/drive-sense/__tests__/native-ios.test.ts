@@ -1024,7 +1024,7 @@ describe('iOS drive detector: slow traffic and the car link (text)', () => {
     const row = fn(detector(), 'func onRow(');
     expect(row).toMatch(/if step\.confirmed \{\s*confirm\(kind, from: confirmState\.runStartTs\)\s*return\s*\}\s*guard kind == "auto" else \{ return \}/);
     expect(row).toMatch(/let slowStep = DetectPolicy\.slowTrafficStep\(slowState, d\)\s*slowState = slowStep\.state/);
-    expect(row).toMatch(/let link = DetectPolicy\.linkStep\(linkState, d, linked: CarLink\.shared\.linked, carPlay: DetectPolicy\.carPlayOn\(CarLink\.shared\.current\), carFresh: carFresh\(\)\)\s*linkState = link\.state/);
+    expect(row).toMatch(/let link = DetectPolicy\.linkStep\(linkState, d, linked: CarLink\.shared\.linked\)\s*linkState = link\.state/);
     // the link's on-foot mark: every live report while a candidate watches
     expect(fn(detector(), 'func onActivity(')).toMatch(/linkState = DetectPolicy\.linkReport\(linkState, automotive: a\.automotive, onFoot: a\.walking \|\| a\.cycling, confident: a\.confident\)/);
     // only live rows count toward the car link's tally, never the rows replayed at the confirmation
