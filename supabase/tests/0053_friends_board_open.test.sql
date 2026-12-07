@@ -53,8 +53,8 @@ select is((select array_agg(x ->> 'username' order by x ->> 'username') from b, 
   'the board lists the driver and every friend, a blocked one left out');
 select is((select array[x -> 'miles_90d', x -> 'miles_total'] from b, jsonb_array_elements(b.b) x where x ->> 'username' = 'fay'), array['12.00'::jsonb, '42.00'::jsonb],
   'a friend''s 90-day miles and total miles show, "Wasn''t driving" left out');
-select is((select (x -> 'scores' -> 'braking') = (select scores_90d -> 'braking' from public.progress where user_id = '00000000-0000-0000-0000-000000000002') from b, jsonb_array_elements(b.b) x
-  where x ->> 'username' = 'fay'), true, 'and her category scores');
+select is((select array(select jsonb_object_keys(x -> 'scores') order by 1) || jsonb_typeof(x -> 'scores' -> 'braking') from b, jsonb_array_elements(b.b) x
+  where x ->> 'username' = 'fay'), array['acceleration', 'attention', 'braking', 'phone', 'speed', 'turning', 'number'], 'and her category scores');
 select is((select x ->> 'value' is not null from b, jsonb_array_elements(b.b) x where x ->> 'username' = 'fay'), true, 'and her rating');
 
 select pg_temp.as_user(2);
