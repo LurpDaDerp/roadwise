@@ -71,21 +71,14 @@ export const settingsCopy = {
       subtitle: (names: readonly string[]) =>
         names.length === 0 ? 'Call them from the driving screen' : names.length <= 3 ? names.join(', ') : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`,
     },
-    /** What friends can see. Nobody but a friend ever sees any of it. */
+    /** What friends can see beyond what they always see (the footer). Nobody but a friend ever sees any of it. */
     sharing: {
-      rating: { title: 'Safety Rating', subtitle: 'Friends can see your Safety Rating' },
-      categories: {
-        title: 'Category scores',
-        subtitle: 'Friends can see your category scores',
-        /** In the subtitle's place while Safety Rating is off: the scores make up the rating, so they wait on it. */
-        needsRating: 'Turn on Safety Rating to share these.',
-      },
       achievements: { title: 'Achievements', subtitle: 'Friends can see your badges' },
-      stats: { title: 'Driving stats', subtitle: 'Friends can see your drives, distance, and events' },
+      stats: { title: 'Driving stats', subtitle: 'Friends can see your drives and events from the last 30 days' },
     },
     heatmap: 'Heat map',
     privacyFooter:
-      "Only your friends can see what you share here. RoadWise never sees your screen, apps, or messages.",
+      'Friends always see your Safety Rating, category scores, and distance driven. Only your friends can see what you share here. RoadWise never sees your screen, apps, or messages.',
     you: 'You',
     units: 'Units',
     appearance: {

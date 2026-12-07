@@ -108,7 +108,7 @@ test('the sooner warnings in rain, snow, ice and fog, the same for both kinds of
 test('friends see the rating by default; the rest is private until shared', () => {
   expect(section(true, 'friends')).toEqual([
     'The Friends tab ranks you and your friends by Safety Rating.',
-    'Friends see your Safety Rating. Your category scores, badges, driving stats, and heat map stay private until you share them in Settings › Privacy.',
+    'Friends always see your Safety Rating, category scores, and distance driven. Your badges, driving stats, and heat map stay private until you share them in Settings › Privacy.',
   ]);
 });
 

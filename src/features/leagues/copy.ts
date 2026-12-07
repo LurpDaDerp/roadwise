@@ -30,6 +30,10 @@ export const leaguesCopy = {
     miles: (dist: string) => `${dist} in 90 days`,
     /** "4 of 10 mi to a rating". */
     toRating: (progress: string) => `${progress} to a rating`,
+    /** "1,240 mi total". */
+    total: (dist: string) => `${dist} total`,
+    /** "Braking 88": one category score. */
+    score: (label: string, score: number) => `${label} ${score}`,
     noRatingSpoken: 'No rating yet',
     caption: 'Ranked by Safety Rating, last 90 days',
     unratedNote: (u: Units) => `Drivers get a Safety Rating after ${formatDistance(RANKED_MIN_MILES, u, { digits: 0 })} in 90 days.`,

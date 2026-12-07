@@ -298,21 +298,19 @@ describe('Settings', () => {
   });
 
   describe('Privacy: what friends see', () => {
-    it('the zones row, then Safety Rating on and the other three off by default, then the heat map', async () => {
+    it('the zones row, then Achievements and Driving stats off by default, then the heat map; no Safety Rating or Category scores switch', async () => {
       const w = await appWorld();
       await w.render(<SettingsScreen />);
-      await waitFor(() => expect(screen.getByTestId('settings-share-rating').props.value).toBe(true));
-      for (const id of ['categories', 'achievements', 'stats']) expect(screen.getByTestId(`settings-share-${id}`).props.value).toBe(false);
-      expect(screen.getByText('Friends can see your Safety Rating', { includeHiddenElements: true })).toBeOnTheScreen();
-      expect(screen.getByText('Friends can see your category scores', { includeHiddenElements: true })).toBeOnTheScreen();
+      await waitFor(() => expect(screen.getByTestId('settings-share-achievements').props.disabled).toBe(false));
+      for (const id of ['achievements', 'stats']) expect(screen.getByTestId(`settings-share-${id}`).props.value).toBe(false);
+      for (const id of ['rating', 'categories']) expect(screen.queryByTestId(`settings-share-${id}`)).toBeNull();
       expect(screen.getByText('Friends can see your badges', { includeHiddenElements: true })).toBeOnTheScreen();
-      expect(screen.getByText('Friends can see your drives, distance, and events', { includeHiddenElements: true })).toBeOnTheScreen();
+      expect(screen.getByText('Friends can see your drives and events from the last 30 days', { includeHiddenElements: true })).toBeOnTheScreen();
+      expect(screen.getByText(/^Friends always see your Safety Rating, category scores, and distance driven\./, { includeHiddenElements: true })).toBeOnTheScreen();
       expect(screen.getByTestId('settings-heatmap-visibility')).toBeOnTheScreen();
     });
 
     it.each([
-      ['rating', 'p_share_rating', false],
-      ['categories', 'p_share_categories', true],
       ['achievements', 'p_share_achievements', true],
       ['stats', 'p_share_stats', true],
     ] as const)('%s saves through update_profile and shows the change at once', async (id, param, next) => {
@@ -326,33 +324,6 @@ describe('Settings', () => {
       });
       await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('update_profile', { [param]: next }));
       expect(screen.getByTestId(`settings-share-${id}`).props.value).toBe(next);
-    });
-
-    it('Category scores waits on Safety Rating: greyed with the reason while the rating is not shared, its own setting kept', async () => {
-      answerRpc(mockRpc, {
-        get_my_summary: { ...SUMMARY, profile: { ...SUMMARY.profile, share_rating: false, share_categories: true } },
-        update_profile: {},
-      });
-      const w = await appWorld();
-      await w.render(<SettingsScreen />);
-      await waitFor(() => expect(screen.getByTestId('settings-share-rating').props.disabled).toBe(false));
-      const categories = screen.getByTestId('settings-share-categories');
-      expect(categories.props.disabled).toBe(true);
-      expect(categories.props.value).toBe(true);
-      expect(categories.props.accessibilityLabel).toBe('Category scores, Turn on Safety Rating to share these.');
-      expect(screen.getByText(copy.root.sharing.categories.needsRating, { includeHiddenElements: true })).toBeOnTheScreen();
-      expect(screen.queryByText('Friends can see your category scores', { includeHiddenElements: true })).toBeNull();
-      // the other switches never wait on the rating
-      for (const id of ['achievements', 'stats']) expect(screen.getByTestId(`settings-share-${id}`).props.disabled).toBe(false);
-
-      await act(async () => {
-        fireEvent(screen.getByTestId('settings-share-rating'), 'valueChange', true);
-      });
-      await waitFor(() => expect(screen.getByTestId('settings-share-categories').props.disabled).toBe(false));
-      expect(screen.getByTestId('settings-share-categories').props.value).toBe(true);
-      expect(screen.getByText('Friends can see your category scores', { includeHiddenElements: true })).toBeOnTheScreen();
-      // turning the rating on and off never writes the categories setting
-      expect(mockRpc.mock.calls.filter(([fn, args]) => fn === 'update_profile' && 'p_share_categories' in (args ?? {}))).toEqual([]);
     });
 
     it('a failed change goes back and says it did not save', async () => {

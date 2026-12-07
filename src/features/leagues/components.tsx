@@ -89,6 +89,8 @@ export type BoardRowProps = {
   username: string;
   /** The line under the name; none when there is nothing to say. */
   subtitle?: string;
+  /** Smaller lines under the subtitle (the category scores), wrapping as they need. */
+  detail?: string;
   value: string;
   unit?: string;
   /** How the value reads aloud, when "value unit" isn't clear on its own. */
@@ -107,6 +109,7 @@ export function BoardRow({
   rank,
   username,
   subtitle,
+  detail,
   value,
   unit,
   valueLabel,
@@ -138,6 +141,7 @@ export function BoardRow({
     username,
     me ? copy.you : null,
     subtitle,
+    detail,
     valueLabel ?? (unit ? `${value} ${unit}` : value),
   ]
     .filter(Boolean)
@@ -174,8 +178,13 @@ export function BoardRow({
             {me ? <Pill label={copy.you} tone="accent" emphasis="solid" accessible={false} /> : null}
           </View>
           {subtitle ? (
-            <Text variant="footnote" tone="muted" numberOfLines={1}>
+            <Text variant="footnote" tone="muted" numberOfLines={2}>
               {subtitle}
+            </Text>
+          ) : null}
+          {detail ? (
+            <Text variant="caption" tone="muted">
+              {detail}
             </Text>
           ) : null}
         </View>

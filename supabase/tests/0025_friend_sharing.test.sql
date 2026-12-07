@@ -1,8 +1,8 @@
--- 0025_friend_sharing: each sharing setting gates exactly its part of what a friend sees (the
--- category scores only with the Safety Rating shared too, since they average to it), the
--- defaults (rating on, the rest off), the driver always seeing all of their own, a non-friend never
--- seeing a rating (search, requests, profile), the board leaving out a friend who keeps their rating
--- to themselves, update_profile and the summary, grants and the catch-alls.
+-- 0025_friend_sharing (as 0053 leaves it): a friend always sees the Safety Rating, the category
+-- scores and the board's distance, whatever share_rating or share_categories hold; achievements,
+-- driving stats and the heat map each keep their setting; the driver always sees all of their own;
+-- a non-friend never sees a rating (search, requests, profile); update_profile no longer turns the
+-- rating or the scores off; the summary, grants and the catch-alls.
 create extension if not exists pgtap with schema extensions;
 
 begin;
@@ -45,7 +45,7 @@ end $$;
 -- ---------------------------------------------------------------------------
 select is((select array_agg(column_name::text || '=' || column_default order by column_name::text) from information_schema.columns
     where table_schema = 'public' and table_name = 'profiles' and column_name like 'share_%'),
-  array['share_achievements=false', 'share_categories=false', 'share_rating=true', 'share_stats=false'], 'the Safety Rating is shared by default, the rest are not');
+  array['share_achievements=false', 'share_categories=true', 'share_rating=true', 'share_stats=false'], 'the Safety Rating and the category scores are on, the rest are off by default');
 select is((select array_agg(c.column_name::text order by c.column_name::text) from information_schema.column_privileges c
     where c.grantee = 'authenticated' and c.table_schema = 'public' and c.table_name = 'profiles' and c.column_name like 'share_%' and c.privilege_type = 'SELECT'),
   array['share_achievements', 'share_categories', 'share_rating', 'share_stats'], 'the owner reads their own settings');
@@ -62,18 +62,18 @@ select is((select count(*)::int from pg_proc p join pg_roles r on r.oid = p.proo
       and (r.rolname <> 'postgres' or p.proconfig is null or not ('search_path=public' = any(p.proconfig)))), 0, 'every definer function still pins search_path=public');
 
 -- ---------------------------------------------------------------------------
--- with the defaults: a friend sees the rating and nothing else
+-- with the defaults: a friend sees the rating, the category scores and the board's distance
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 select pg_temp.as_user(1);
 create temporary table fay0 as select public.get_profile('fay') as p;
 select is((select array[p ->> 'relationship', (p -> 'safety_rating' is not null and p ->> 'safety_rating' is not null)::text, p ->> 'ranked'] from fay0), array['friend', 'true', 'true'],
   'a friend''s rating shows by default');
-select is((select array[p -> 'achievements', p -> 'scores', p -> 'can_view_stats', p -> 'can_view_heatmap'] from fay0), array['[]'::jsonb, 'null'::jsonb, 'false'::jsonb, 'false'::jsonb],
-  'but not her badges, category scores, stats or heat map');
+select is((select array[p -> 'achievements', to_jsonb(jsonb_typeof(p -> 'scores')), p -> 'can_view_stats', p -> 'can_view_heatmap'] from fay0), array['[]'::jsonb, '"object"'::jsonb, 'false'::jsonb, 'false'::jsonb],
+  'and her category scores, but not her badges, stats or heat map');
 select throws_ok($$ select public.get_member_stats('00000000-0000-0000-0000-000000000002') $$, 'P0002', 'profile not found', 'her stats are refused');
 select throws_ok($$ select public.get_heatmap('00000000-0000-0000-0000-000000000002') $$, 'P0002', 'profile not found', 'her heat map too');
-select is((select x -> 'miles_90d' from jsonb_array_elements(public.get_friends_board()) x where x ->> 'username' = 'fay'), 'null'::jsonb, 'the board shows her rating without her distance');
+select is((select x -> 'miles_90d' from jsonb_array_elements(public.get_friends_board()) x where x ->> 'username' = 'fay'), '12.00'::jsonb, 'the board shows her rating with her distance');
 select is((select x -> 'miles_90d' from jsonb_array_elements(public.get_friends_board()) x where x ->> 'username' = 'ava'), '12.00'::jsonb, 'the driver always sees her own distance');
 select isnt((select x -> 'safety_rating' from jsonb_array_elements(public.list_friends() -> 'friends') x where x ->> 'username' = 'fay'), 'null'::jsonb, 'the friends list shows her rating');
 
@@ -92,16 +92,17 @@ reset role;
 select pg_temp.set('share_categories', false);
 select pg_temp.set('share_achievements', true);
 set local role authenticated;
-select is((select array[p -> 'achievements', p -> 'scores', p -> 'can_view_stats'] from (select public.get_profile('fay') as p) x), array['["first_drive"]'::jsonb, 'null'::jsonb, 'false'::jsonb],
-  'achievements on: her badges show, nothing else');
+select is((select array[p -> 'achievements', to_jsonb(jsonb_typeof(p -> 'scores')), p -> 'can_view_stats'] from (select public.get_profile('fay') as p) x), array['["first_drive"]'::jsonb, '"object"'::jsonb, 'false'::jsonb],
+  'achievements on: her badges show, and still no stats (a stored share_categories false hides nothing)');
 reset role;
 select pg_temp.set('share_achievements', false);
 select pg_temp.set('share_stats', true);
 set local role authenticated;
-select is((select array[p -> 'can_view_stats', p -> 'achievements', p -> 'scores'] from (select public.get_profile('fay') as p) x), array['true'::jsonb, '[]'::jsonb, 'null'::jsonb],
-  'driving stats on: her stats open, nothing else');
+select is((select array[p -> 'can_view_stats', p -> 'achievements'] from (select public.get_profile('fay') as p) x), array['true'::jsonb, '[]'::jsonb],
+  'driving stats on: her stats open, and still no badges');
 select is(public.get_member_stats('00000000-0000-0000-0000-000000000002') ->> 'drives', '1', 'get_member_stats reads them');
-select is((select x -> 'miles_90d' from jsonb_array_elements(public.get_friends_board()) x where x ->> 'username' = 'fay'), '12.00'::jsonb, 'and the board shows her 90-day distance');
+select is((select array[x -> 'miles_90d', x -> 'miles_total', to_jsonb(jsonb_typeof(x -> 'scores'))] from jsonb_array_elements(public.get_friends_board()) x where x ->> 'username' = 'fay'),
+  array['12.00'::jsonb, '12.00'::jsonb, '"object"'::jsonb], 'and the board shows her 90-day and total distance and her scores');
 select throws_ok($$ select public.get_heatmap('00000000-0000-0000-0000-000000000002') $$, 'P0002', 'profile not found', 'the heat map keeps its own setting');
 reset role;
 update public.profiles set heatmap_visibility = 'friends' where id = '00000000-0000-0000-0000-000000000002';
@@ -111,15 +112,15 @@ select is(public.get_profile('fay') -> 'can_view_heatmap', 'true'::jsonb, 'and t
 reset role;
 select pg_temp.set('share_rating', false);
 set local role authenticated;
-select is((select array[p -> 'safety_rating', p -> 'ranked'] from (select public.get_profile('fay') as p) x), array['null'::jsonb, 'false'::jsonb], 'Safety Rating off: her rating is gone from her profile');
-select is((select array_agg(x ->> 'username' order by x ->> 'username') from jsonb_array_elements(public.get_friends_board()) x), array['ava'], 'and she leaves the board');
-select is((select x -> 'safety_rating' from jsonb_array_elements(public.list_friends() -> 'friends') x where x ->> 'username' = 'fay'), 'null'::jsonb, 'and the friends list');
--- the rating is the weighted mean of the categories: with the rating kept back, the categories are too
+select is((select array[p ->> 'safety_rating' is not null, (p ->> 'ranked')::boolean] from (select public.get_profile('fay') as p) x), array[true, true], 'a stored share_rating false hides nothing: her rating stays on her profile');
+select is((select array_agg(x ->> 'username' order by x ->> 'username') from jsonb_array_elements(public.get_friends_board()) x), array['ava', 'fay'], 'and she stays on the board');
+select isnt((select x -> 'safety_rating' from jsonb_array_elements(public.list_friends() -> 'friends') x where x ->> 'username' = 'fay'), 'null'::jsonb, 'and in the friends list');
+-- the category scores show with them
 reset role;
 select pg_temp.set('share_categories', true);
 set local role authenticated;
-select is((select array[p -> 'scores', p -> 'safety_rating'] from (select public.get_profile('fay') as p) x), array['null'::jsonb, 'null'::jsonb],
-  'Safety Rating off, Category scores on: her category scores stay hidden too (they would give the rating away)');
+select is((select jsonb_typeof(p -> 'scores') from (select public.get_profile('fay') as p) x), 'object',
+  'her category scores show to a friend too');
 select pg_temp.as_user(2);
 select is((select jsonb_typeof(p -> 'scores') from (select public.get_profile('fay') as p) x), 'object', 'while fay still sees her own');
 select pg_temp.as_user(1);
@@ -152,13 +153,13 @@ select is((select array_agg(x ->> 'username' order by x ->> 'username') from jso
 -- ---------------------------------------------------------------------------
 select pg_temp.as_user(1);
 select is((select p - 'user_id' - 'onboarded_at' from (select public.get_my_summary() -> 'profile' as p) x),
-  '{"username": "ava", "units": "mi", "state": null, "heatmap_visibility": "only_me", "league_eligible": false, "share_rating": true, "share_categories": false, "share_achievements": false, "share_stats": false}'::jsonb,
+  '{"username": "ava", "units": "mi", "state": null, "heatmap_visibility": "only_me", "league_eligible": false, "share_rating": true, "share_categories": true, "share_achievements": false, "share_stats": false}'::jsonb,
   'the summary carries the four settings');
-select lives_ok($$ select public.update_profile(p_share_rating := false, p_share_stats := true) $$, 'ava turns her rating off and her stats on');
+select lives_ok($$ select public.update_profile(p_share_rating := false, p_share_categories := false, p_share_stats := true) $$, 'an older build asks to turn ava''s rating and scores off and her stats on');
 select is((select array[p ->> 'share_rating', p ->> 'share_categories', p ->> 'share_achievements', p ->> 'share_stats', p ->> 'units'] from (select public.get_my_summary() -> 'profile' as p) x),
-  array['false', 'false', 'false', 'true', 'mi'], 'only those two change (null is unchanged)');
+  array['true', 'true', 'false', 'true', 'mi'], 'only her stats change: the rating and the scores stay on (null is unchanged)');
 select lives_ok($$ select public.update_profile(p_units := 'km') $$, 'a units change leaves the settings alone');
-select is((select array[p ->> 'share_rating', p ->> 'share_stats', p ->> 'units'] from (select public.get_my_summary() -> 'profile' as p) x), array['false', 'true', 'km'], 'as stored');
+select is((select array[p ->> 'share_rating', p ->> 'share_stats', p ->> 'units'] from (select public.get_my_summary() -> 'profile' as p) x), array['true', 'true', 'km'], 'as stored');
 select throws_ok($$ select public.update_profile(p_heatmap_visibility := 'clan') $$, '22023', 'heatmap_visibility must be only_me or friends', 'the heat map is only me or friends');
 select set_config('request.jwt.claims', '{"role":"authenticated"}', true);
 select throws_ok($$ select public.update_profile(p_share_rating := true) $$, '42501', 'update_profile requires an authenticated user', 'a JWT without sub is refused');
