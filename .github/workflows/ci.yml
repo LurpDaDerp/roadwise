@@ -101,7 +101,10 @@ jobs:
       - run: supabase start -x realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
       # npm run db:test
       - run: supabase db reset
-      - run: supabase test db
+      # A failing test is also an annotation, so it can be read without the job log.
+      - run: |
+          set -o pipefail
+          supabase test db 2>&1 | tee pgtap.txt || { grep -E "not ok|^#|Failed|ERROR|Dubious|Parse errors" pgtap.txt | head -60 | sed 's/^/::error::/'; exit 1; }
       - uses: denoland/setup-deno@v2
         with:
           deno-version: 2.9.6
