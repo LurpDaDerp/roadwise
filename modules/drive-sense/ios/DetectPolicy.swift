@@ -119,6 +119,7 @@ enum DetectPolicy {
   static let SLOW_STEP_SLACK: Double = 1.5
   static let SLOW_STEP_PAD_M: Double = 5
   static let LINK_MIN_MPS: Double = 2.2352
+  static let LINK_NO_CAR_MPS: Double = 6.7056
   static let LINK_PACE_ROWS: Int = 2
   static let CARS_MAX: Int = 3
   static let CAR_DRIVES_KEPT: Int = 3
@@ -164,7 +165,7 @@ enum DetectPolicy {
   static let STEP_WALK_MIN: Int = 20
   static let STEP_WINDOW_MS: Double = 20_000
   static let STEP_CALM_MS: Double = 15_000
-  static let CAR_GONE_MS: Double = 10_000
+  static let CAR_GONE_MS: Double = 15_000
   static let FIXLESS_HOLD_MAX_MS: Double = 3_600_000
   static let ROW_MS: Double = 1_000
   static let MAX_DRIVE_MS: Double = 43_200_000

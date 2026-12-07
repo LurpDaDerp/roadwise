@@ -177,6 +177,8 @@ object DetectSelfTest {
   private fun link(v: JSONObject): JSONObject {
     val rows = rows(v, "rows")
     val link = flags(v, "link")
+    val carPlay = flags(v, "carPlay")
+    val car = flags(v, "car")
     val reports = objects(v.getJSONArray("reports"))
       .map { o -> SlowReport(num(o, "at"), bool(o, "automotive"), optBool(o, "stationary") ?: false, bool(o, "onFoot"), bool(o, "confident")) }
       .sortedBy { it.at }
@@ -184,7 +186,7 @@ object DetectSelfTest {
     var k = 0
     rows.forEachIndexed { i, r ->
       while (k < reports.size && reports[k].at <= r.ts) s = DetectPolicy.linkReport(s, reports[k++])
-      val st = DetectPolicy.linkStep(s, r, flag(link, i))
+      val st = DetectPolicy.linkStep(s, r, flag(link, i), flag(carPlay, i), flag(car, i))
       s = st.state
       if (st.confirmed) return JSONObject().put("confirmedAt", r.ts).put("runStartTs", nullable(s.runStartTs))
     }

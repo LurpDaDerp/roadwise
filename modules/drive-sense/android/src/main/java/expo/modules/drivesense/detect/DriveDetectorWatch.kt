@@ -306,7 +306,7 @@ internal fun DriveDetector.candidateRow(d: DetectRow, body: Map<String, Any?>) {
   }
   val slow = DetectPolicy.slowTrafficStep(slowState, d)
   slowState = slow.state
-  val link = DetectPolicy.linkStep(linkState, d, linked = carLink.linked)
+  val link = DetectPolicy.linkStep(linkState, d, linked = carLink.linked, carPlay = DetectPolicy.carPlayOn(CarLinkRules.ports(carLink.current)), carFresh = carFresh())
   linkState = link.state
   if (slow.confirmed) {
     confirm(slowState.runStartTs)

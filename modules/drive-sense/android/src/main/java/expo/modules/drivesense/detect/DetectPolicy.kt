@@ -75,10 +75,11 @@ object DetectPolicy {
   const val SLOW_STEP_PAD_M = 5.0
   /**
    * The car link start ([linkStep]): with a paired car's audio (or any CarPlay) current, two trusted
-   * rows in a row at 5 mph or more, with no confident on-foot report since the link came up (unless
-   * a confident automotive one came after it). No car-motion report is needed.
+   * rows in a row at 5 mph or more, the candidate not marked on foot, each with fresh car motion;
+   * with CarPlay current, at 15 mph or more without it too.
    */
   const val LINK_MIN_MPS = 2.2352
+  const val LINK_NO_CAR_MPS = 6.7056
   const val LINK_PACE_ROWS = 2
   /** At most this many paired cars (family cars). */
   const val CARS_MAX = 3
@@ -168,7 +169,7 @@ object DetectPolicy {
   /** …with no trusted fix over 3 mph in this long. */
   const val STEP_CALM_MS = 15_000.0
   /** The JS car-link end: the paired car gone this long, continuously, with no trusted fix over 3 mph since. */
-  const val CAR_GONE_MS = 10_000.0
+  const val CAR_GONE_MS = 15_000.0
   /** A fix-less stretch with car motion pauses the still clock, at most this long. */
   const val FIXLESS_HOLD_MAX_MS = 3_600_000.0
   const val ROW_MS = 1_000.0

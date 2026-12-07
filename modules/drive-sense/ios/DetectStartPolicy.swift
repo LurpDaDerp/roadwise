@@ -236,12 +236,11 @@ extension DetectPolicy {
     return n
   }
 
-  /// policy.ts `linkStep`: with the link up and not on foot, a trusted row at 5 mph or more extends
-  /// the run when within 2 s of the last, else begins one; any other row ends it (the mark stays).
-  /// Two in a row confirm. A row with the link down clears the on-foot mark too.
-  static func linkStep(_ s: LinkState, _ r: DetectRow, linked: Bool) -> (state: LinkState, confirmed: Bool) {
-    guard linked else { return (LinkState(), false) }
-    let ok = !s.onFoot && trusted(r) && r.speed >= LINK_MIN_MPS
+  /// policy.ts `linkStep`: with the link up and not on foot, a trusted row at 5 mph or more with fresh
+  /// car motion (with CarPlay current, at 15 mph or more without it too) extends the run when within
+  /// 2 s of the last, else begins one; any other row ends it (the mark stays). Two in a row confirm.
+  static func linkStep(_ s: LinkState, _ r: DetectRow, linked: Bool, carPlay: Bool, carFresh: Bool) -> (state: LinkState, confirmed: Bool) {
+    let ok = linked && !s.onFoot && trusted(r) && r.speed >= LINK_MIN_MPS && (carFresh || (carPlay && r.speed >= LINK_NO_CAR_MPS))
     guard ok else { return (LinkState(run: 0, runStartTs: nil, prevTs: nil, onFoot: s.onFoot), false) }
     var n = LinkState(run: 1, runStartTs: r.ts, prevTs: r.ts, onFoot: s.onFoot)
     if s.run > 0, let p = s.prevTs, r.ts - p > 0, r.ts - p <= AUTO_ROW_GAP_MAX_MS {
