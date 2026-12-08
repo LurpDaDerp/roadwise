@@ -22,6 +22,8 @@ export interface ProfileHeaderProps {
   username: string;
   safetyRating: number | null;
   ranked: boolean;
+  /** A friend's distance over every drive, shown beside the rating. Your own card has it in `own.totals`. */
+  totalMiles?: number | null;
   /** Your own card adds the week's change, the way to a rating and your totals; a friend's doesn't. */
   own?: {
     ratingTrend: number | null;
@@ -35,9 +37,9 @@ export interface ProfileHeaderProps {
  * The profile card: the avatar (initials, never a photo) and the username, then the Safety Rating.
  * Your own card adds the rating's change this week (in words, with an
  * arrow) and your all-time drives, distance and time on the road. A friend's card is the same
- * without your extras: what friends see on `/u/<username>`.
+ * without your extras, with their total distance beside the rating: what friends see on `/u/<username>`.
  */
-export function ProfileHeader({ username, safetyRating, ranked, own, testID }: ProfileHeaderProps) {
+export function ProfileHeader({ username, safetyRating, ranked, totalMiles, own, testID }: ProfileHeaderProps) {
   const th = useTheme();
   const scale = useFontScale();
   const stack = scale > 1.35;
@@ -48,6 +50,8 @@ export function ProfileHeader({ username, safetyRating, ranked, own, testID }: P
   const toRating = progress ? copy.toRating(`${progress.done} of ${progress.target} ${units}`) : null;
   const toRatingSpoken = progress ? copy.toRating(`${progress.done} of ${progress.target} ${distanceWord(units)}`) : null;
   const trend = own && rated ? ratingTrend(own.ratingTrend) : null;
+  const total = !own && totalMiles !== null && totalMiles !== undefined ? totalMiles : null;
+  const totalDigits = total !== null && distanceIn(total, units) >= 100 ? 0 : 1;
   const row = { flexDirection: stack ? 'column' : 'row', gap: th.space.lg, alignItems: stack ? 'flex-start' : 'flex-end' } as const;
 
   return (
@@ -79,6 +83,18 @@ export function ProfileHeader({ username, safetyRating, ranked, own, testID }: P
               <TrendArrow direction={trend.direction} better="up" size={20} accessible={false} />
               <Text variant="title3">{trend.word}</Text>
             </View>
+          </Stat>
+        ) : null}
+        {total !== null ? (
+          <Stat
+            stack={stack}
+            label={copy.totals.distance}
+            accessibilityLabel={`${copy.totals.distance} ${formatDistance(total, units, { digits: totalDigits, spoken: true })}`}
+            testID="profile-total-distance"
+          >
+            <Text variant="stat" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+              {formatDistance(total, units, { digits: totalDigits })}
+            </Text>
           </Stat>
         ) : null}
       </View>

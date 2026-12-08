@@ -82,7 +82,7 @@ test('the subtitle in kilometres', () => {
   expect(boardSubtitle({ rank: 1, miles_90d: null }, 'km')).toBeUndefined();
 });
 
-test('every row shows the 90-day and total distance and the category scores, the unscored ones left out', async () => {
+test('a row shows the 90-day distance and the rating only: total distance and category scores stay on the profile', async () => {
   wire({
     get_friends_board: [
       friendRow('amy', { rank: 1, value: 96.4, miles_90d: 212, miles_total: 1240.4, scores: { acceleration: 92, braking: 88, turning: 95, attention: null, phone: 81, speed: 99 } }),
@@ -91,12 +91,12 @@ test('every row shows the 90-day and total distance and the category scores, the
   });
   await renderScreen(<LeaguesScreen />);
   const amy = within(await screen.findByTestId('friend-row-amy'));
-  expect(amy.getByText('212 mi in 90 days · 1,240 mi total')).toBeOnTheScreen();
-  expect(amy.getByText('Acceleration 92 · Braking 88 · Turning 95 · Phone use 81 · Speed 99')).toBeOnTheScreen();
-  expect(screen.getByLabelText(/^Number 1, amy, 212 mi in 90 days · 1,240 mi total, Acceleration 92 · Braking 88 · Turning 95 · Phone use 81 · Speed 99, 96$/)).toBeOnTheScreen();
+  expect(amy.getByText('212 mi in 90 days')).toBeOnTheScreen();
+  expect(amy.queryByText(/total|Braking/)).toBeNull();
+  expect(screen.getByLabelText(/^Number 1, amy, 212 mi in 90 days, 96$/)).toBeOnTheScreen();
   const rookie = within(screen.getByTestId('friend-row-rookie'));
-  expect(rookie.getByText('4 of 10 mi to a rating · 4.6 mi total')).toBeOnTheScreen();
-  expect(rookie.queryByText(/Acceleration/)).toBeNull();
+  expect(rookie.getByText('4 of 10 mi to a rating')).toBeOnTheScreen();
+  expect(rookie.queryByText(/total|Acceleration/)).toBeNull();
 });
 
 test('the add-friends button beside the title opens Add friends', async () => {

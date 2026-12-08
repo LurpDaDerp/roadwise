@@ -4,7 +4,6 @@ import { useMemo } from 'react';
 import { FlatList, RefreshControl, View } from 'react-native';
 
 import { useUnits } from '@/data/queries/units';
-import { AXES } from '@/features/analytics/model';
 import { useFriends } from '@/features/social/api';
 import { distanceIn, formatDistance, formatDistanceProgress, type Units } from '@/lib/units';
 import { Card, EmptyState, useTheme } from '@/ui';
@@ -21,38 +20,18 @@ const copy = leaguesCopy.friends;
 /** A distance on the board: whole numbers from 10 up, one decimal under. */
 const boardDistance = (miles: number, units: Units): string => formatDistance(miles, units, { digits: distanceIn(miles, units) >= 10 ? 0 : 1 });
 
-/**
- * The line under a driver's name: their 90-day distance (or how far they are from a rating) and
- * their total distance, "128 mi in 90 days · 1,240 mi total". An older server may leave either out.
- */
-export function boardSubtitle(r: Pick<RankedFriendRow, 'rank' | 'miles_90d' | 'miles_total'>, units: Units): string | undefined {
-  const parts: string[] = [];
-  if (r.miles_90d !== null && r.miles_90d !== undefined) {
-    if (r.rank !== null) parts.push(copy.miles(boardDistance(r.miles_90d, units)));
-    else {
-      const p = formatDistanceProgress(r.miles_90d, RANKED_MIN_MILES, units);
-      parts.push(copy.toRating(`${p.done} of ${p.target} ${units}`));
-    }
-  }
-  if (r.miles_total !== null && r.miles_total !== undefined) parts.push(copy.total(boardDistance(r.miles_total, units)));
-  return parts.length > 0 ? parts.join(' · ') : undefined;
-}
-
-/** The driver's category scores in radar order, the unscored ones left out: "Acceleration 92 · Braking 88". Nothing with none. */
-export function boardScores(r: Pick<RankedFriendRow, 'scores'>): string | undefined {
-  const s = r.scores;
-  if (!s) return undefined;
-  const parts = AXES.flatMap((a) => {
-    const v = s[a.key];
-    return v === null || v === undefined ? [] : [copy.score(a.label, Math.round(v))];
-  });
-  return parts.length > 0 ? parts.join(' · ') : undefined;
+/** The line under a driver's name: their 90-day distance, or how far they are from a rating. An older server may leave it out. */
+export function boardSubtitle(r: Pick<RankedFriendRow, 'rank' | 'miles_90d'>, units: Units): string | undefined {
+  if (r.miles_90d === null || r.miles_90d === undefined) return undefined;
+  if (r.rank !== null) return copy.miles(boardDistance(r.miles_90d, units));
+  const p = formatDistanceProgress(r.miles_90d, RANKED_MIN_MILES, units);
+  return copy.toRating(`${p.done} of ${p.target} ${units}`);
 }
 
 /**
  * The Friends tab's board: the friend requests waiting on someone (`PendingRequests`, only when
  * there are any), then you and your friends, ranked by Safety Rating over the last 90 days, each
- * with their distance and category scores. A pull reads both again.
+ * with their 90-day distance. A row opens the driver's profile, with their total distance and category scores. A pull reads both again.
  */
 export function FriendsBoard() {
   const t = useTheme();
@@ -98,7 +77,6 @@ export function FriendsBoard() {
             rank={item.rank}
             username={item.username}
             subtitle={boardSubtitle(item, units)}
-            detail={boardScores(item)}
             value={rated ? ratingText(item.value, item.ranked) : '—'}
             valueLabel={rated ? undefined : copy.noRatingSpoken}
             me={item.is_me}

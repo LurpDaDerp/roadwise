@@ -9,6 +9,7 @@ import { passengerRidesShown, usePassengerRides } from '@/data/server/passengerR
 import { recapCopy } from '@/features/drives/copy';
 import { formatStat, STAT_LABEL } from '@/features/drives/stats';
 import { friendsCopy } from '@/features/friends/copy';
+import { useFriendsBoard } from '@/features/leagues/api';
 import { backOrHome, TopBar } from '@/features/settings/parts';
 import { useHeatmap, useMemberStats, useProfile, useServerAction, type PublicProfile, type Relationship } from '@/features/social/api';
 import { isNotFound } from '@/features/social/errors';
@@ -61,7 +62,7 @@ function confirm(title: string, body: string | undefined, yes: string, no: strin
  * `/u/<username>`: another driver's card, the friend button for where the two of you are (Add
  * friend, Requested, Friends, or for a request to you "Respond in Friends", which opens the
  * Friends tab where requests are answered), then
- * what a friend sees: their category scores (always), and the badges, 30-day stats and heat map they share,
+ * what a friend sees: their total distance and category scores (always), and the badges, 30-day stats and heat map they share,
  * each only when they turned it on. A friend's passenger rides this month show under the buttons
  * whatever they share, when there are any. Report / Block. Not found and blocked look the same.
  */
@@ -77,6 +78,9 @@ export function PublicProfileScreen({ username, added = false }: { username: str
   const p = profile.data;
   const sees = p !== undefined && (p.relationship === 'friend' || p.relationship === 'self');
   const passengerRides = passengerRidesShown(usePassengerRides(p?.user_id ?? null, { enabled: sees }));
+  // Total distance comes from the friends board, which lists you and every friend.
+  const board = useFriendsBoard();
+  const totalMiles = sees ? (board.data?.find((r) => r.user_id === p.user_id)?.miles_total ?? null) : null;
 
   const relate = async (a: RelationAction) => {
     if (!p) return;
@@ -119,7 +123,7 @@ export function PublicProfileScreen({ username, added = false }: { username: str
         title=""
         trailing={others ? <IconButton icon="ellipsis-horizontal" accessibilityLabel={copy.more} onPress={() => setMenu(true)} testID="profile-more" /> : undefined}
       />
-      <ProfileHeader username={p.username} safetyRating={p.safety_rating} ranked={p.ranked} />
+      <ProfileHeader username={p.username} safetyRating={p.safety_rating} ranked={p.ranked} totalMiles={totalMiles} />
       {/* Arrived from their invite link (`/f/<code>`): say it worked. */}
       {added && p.relationship === 'friend' ? <Banner tone="success" message={friendsCopy.invite.added(p.username)} testID="invite-added" /> : null}
       {action.error ? <Banner tone="danger" message={action.error} testID="relationship-error" /> : null}

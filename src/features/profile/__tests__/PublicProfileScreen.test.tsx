@@ -292,6 +292,21 @@ describe('what friends see', () => {
     expect(screen.queryByTestId('public-categories')).toBeNull();
   });
 
+  it("a friend's total distance sits beside the rating, read from the friends board; a stranger's doesn't", async () => {
+    const board = [{ rank: 1, user_id: 'u-fox', username: 'swift_fox', value: 91.2, ranked: true, is_me: false, miles_90d: 212, miles_total: 1240.4 }];
+    mockRpc.mockImplementation(async (fn: string) => (fn === 'get_profile' ? profile({ relationship: 'friend' }) : fn === 'get_friends_board' ? board : null));
+    const w = await appWorld();
+    await w.render(<PublicProfileScreen username="Swift_Fox" />);
+    expect(await screen.findByTestId('profile-total-distance', {}, { timeout: 3000 })).toHaveTextContent('1,240 miDistance');
+    expect(screen.getByLabelText('Distance 1,240 miles')).toBeOnTheScreen();
+    await clearQueryClients();
+    mockRpc.mockImplementation(async (fn: string) => (fn === 'get_profile' ? profile() : fn === 'get_friends_board' ? board : null));
+    const w2 = await appWorld();
+    await w2.render(<PublicProfileScreen username="Swift_Fox" />);
+    await screen.findByTestId('profile-username', {}, { timeout: 3000 });
+    expect(screen.queryByTestId('profile-total-distance')).toBeNull();
+  });
+
   it('badges show when they share them; a friend who keeps them sends none and the card stays away', async () => {
     await show(profile({ relationship: 'friend', achievements: ['first_drive', 'clean_100'] }));
     expect(await screen.findByTestId('achievement-clean_100-unlocked')).toBeOnTheScreen();
