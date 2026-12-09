@@ -1,13 +1,15 @@
 // The Live Activity / Dynamic Island for a drive in progress (plan §3.10). The lock screen: the
-// speed, coloured as the driving screen colours it when over the limit (it never pulses), the speed
-// limit in the driving screen's sign style (the US SPEED LIMIT plate in mph, the round red-ringed
-// sign in km/h), the driving screen's dangerous-weather line when it has one, and "Not driving?"
-// while that option is available. The island shows the limit as a simplified sign in both units
-// (the number alone, condensed, in a tall narrow white box with a black outline): expanded =
-// speed, that sign, and the weather line and the hint below; compact = speed | that sign;
-// minimal = speed. The lock screen
-// wears the app's sky (navy until the app sends it), the island's keyline the sky accent (gold
-// without one). A tap opens the driving screen; nothing else is interactive.
+// drive time (white, a timer iOS draws and ticks itself, so it needs no updates) and the speed limit
+// in the driving screen's sign style (the US SPEED LIMIT plate in mph, the round red-ringed sign in
+// km/h), its number coloured by how far over the limit the car is (black, amber, orange, red: the
+// `limitLevel` step, which changes only when the car crosses a line), the driving screen's
+// dangerous-weather line when it has one, and "Not driving?" while that option is available. The
+// island shows only the limit: its number alone, large, white or in the step's colour (amber,
+// orange, red), with no sign, no speed and no drive time: compact = the number on the trailing side
+// only; minimal = the number; expanded = the number with "Speed limit" under it, and the weather
+// line and the hint below. The lock screen wears the app's sky (navy until the app sends it), the
+// island's keyline the sky accent (gold without one). A tap opens the driving screen; nothing else
+// is interactive.
 import ActivityKit
 import SwiftUI
 import WidgetKit
@@ -25,11 +27,33 @@ enum Palette {
   static let signRed = Color(red: 215 / 255, green: 38 / 255, blue: 61 / 255) // #D7263D
   static let dim = Color.white.opacity(0.7)
   static let weather = Color.white.opacity(0.9)
+
+  /// The limit's number on the white sign, per step: black, amber, orange, red (each reads on white).
+  static func onSign(_ level: Int) -> Color {
+    switch level {
+    case 1: return Color(red: 184 / 255, green: 131 / 255, blue: 0 / 255) // #B88300
+    case 2: return Color(red: 232 / 255, green: 89 / 255, blue: 12 / 255) // #E8590C
+    case 3: return signRed
+    default: return .black
+    }
+  }
+
+  /// The limit's number on the island's black, per step: white, amber, orange, red.
+  static func onDark(_ level: Int) -> Color {
+    switch level {
+    case 1: return gold
+    case 2: return Color(red: 255 / 255, green: 154 / 255, blue: 69 / 255) // #FF9A45
+    case 3: return Color(red: 255 / 255, green: 77 / 255, blue: 77 / 255) // #FF4D4D
+    default: return .white
+    }
+  }
 }
 
 /// The words on the activity (the hint is the driving screen's own: `hudCopy.notDriving`).
 enum Copy {
   static let notDriving = "Not driving?"
+  static let driveTime = "Drive time"
+  static let speedLimit = "Speed limit"
   static let tapURL = URL(string: "roadwise://drive")
 }
 
@@ -48,29 +72,36 @@ extension Color {
 }
 
 enum Format {
-  /// "34", or "-" when unknown.
-  static func speed(_ v: Double?) -> String {
+  /// "35", or "-" when unknown.
+  static func number(_ v: Double?) -> String {
     guard let v = v, v.isFinite else { return "-" }
     return String(Int(v.rounded()))
   }
 
-  static func speedLabel(_ v: Double?, unit: String, speeding: Bool) -> String {
-    guard v != nil else { return "Speed unknown" }
-    let words = unit == "km/h" ? "kilometers per hour" : "miles per hour"
-    return "Speed \(speed(v)) \(words)" + (speeding ? ", over the limit" : "")
+  static func limitLabel(_ v: Double?, level: Int) -> String {
+    guard v != nil else { return "Speed limit unknown" }
+    return "Speed limit \(number(v))" + (level > 0 ? ", over the limit" : "")
   }
+}
 
-  static func limitLabel(_ v: Double?) -> String {
-    v == nil ? "Speed limit unknown" : "Speed limit \(speed(v))"
+/// The drive time runs this long at most (a drive ends well before it).
+enum DriveClock {
+  static let span: TimeInterval = 24 * 3600
+
+  /// The drive's start: the state's (the drive's own), else the activity's.
+  static func start(_ state: LiveDriveAttributes.ContentState, _ attributes: LiveDriveAttributes) -> Date {
+    Date(timeIntervalSince1970: (state.startedAt ?? attributes.startedAt) / 1000)
   }
 }
 
 /// The posted limit on the lock screen, in the driving screen's sign style for the unit: the US
 /// R2-1 plate for mph (white, a black inner border, "SPEED" / "LIMIT" when 30 pt tall or more, the
-/// number), the round sign for km/h (white disc, red ring, the number). "-" when unknown.
+/// number), the round sign for km/h (white disc, red ring, the number). The number wears the step's
+/// colour (`Palette.onSign`); "-" when unknown.
 struct LimitSign: View {
   let limit: Double?
   let unit: String
+  let level: Int
   var height: CGFloat = 56
 
   /// SF's capitals and digits stand this much of the point size and sit centred in their line
@@ -82,7 +113,7 @@ struct LimitSign: View {
       if unit == "km/h" { roundSign } else { usPlate }
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Format.limitLabel(limit))
+    .accessibilityLabel(Format.limitLabel(limit, level: level))
   }
 
   /// Each line sits by its centre inside the border's inner edge: the legend's two lines 0.4 of a
@@ -114,9 +145,10 @@ struct LimitSign: View {
         Text("LIMIT").font(.system(size: legend, weight: .bold))
           .plateLine(width: textWidth, x: w / 2, y: speedY + 1.4 * capL)
       }
-      Text(Format.speed(limit))
+      Text(Format.number(limit))
         .font(.system(size: numeral, weight: .heavy, design: .rounded))
         .monospacedDigit()
+        .foregroundColor(Palette.onSign(level))
         .plateLine(width: textWidth, x: w / 2, y: numeralY)
     }
     .foregroundColor(.black)
@@ -129,10 +161,10 @@ struct LimitSign: View {
     return ZStack {
       Circle().fill(Color.white)
       Circle().strokeBorder(Palette.signRed, lineWidth: ring)
-      Text(Format.speed(limit))
+      Text(Format.number(limit))
         .font(.system(size: height * 0.42, weight: .bold, design: .rounded))
         .monospacedDigit()
-        .foregroundColor(.black)
+        .foregroundColor(Palette.onSign(level))
         .minimumScaleFactor(0.6)
         .lineLimit(1)
         .frame(width: (height - 2 * ring) * 0.8)
@@ -152,84 +184,48 @@ private extension View {
   }
 }
 
-/// The limit in the Dynamic Island (compact and expanded), in both units: a simplified plate, the
-/// number alone (no legend) in a white box with an inset black outline (a white rim outside it, so it
-/// shows on the island's black), standing taller than it is wide like the R2-1 plate. The number is
-/// SF Pro Condensed Heavy (its proportional digits, drawn `tracking` closer together), so the box can
-/// stay narrow: it is the number's own width (at least 0.95 × the size, the width of two digits, so
-/// "-" sits centred in a box as wide as "35") plus a sixteenth of the size past the outline's inner
-/// edge a side, and a fixed 1.85 × the size tall with the number centred. About 0.8 as wide as tall
-/// for two digits; three (100 km/h and up) make it about square. The number never reaches the
-/// outline: the box grows with it, and only a box held narrower than that shrinks it (to 0.6).
-struct IslandSign: View {
+/// The limit in the Dynamic Island: the number alone, heavy, white or in the step's colour
+/// (`Palette.onDark`), on one line that shrinks (to 0.6) rather than clip.
+struct IslandLimit: View {
   let limit: Double?
-  /// The number's point size; the box follows from it.
+  let level: Int
   let size: CGFloat
 
   var body: some View {
-    Text(Format.speed(limit))
-      .font(.system(size: size, weight: .heavy).width(.condensed))
-      .tracking(tracking)
-      .foregroundColor(.black)
+    Text(Format.number(limit))
+      .font(.system(size: size, weight: .heavy, design: .rounded))
+      .monospacedDigit()
+      .foregroundColor(Palette.onDark(level))
       .lineLimit(1)
       .minimumScaleFactor(0.6)
-      .frame(minWidth: size * 0.95)
-      .padding(.horizontal, edge + size * 0.06)
-      .frame(height: size * 1.85)
-      .background { box }
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(Format.limitLabel(limit))
-  }
-
-  /// The digits are drawn this much closer together (pt; 4% of the size).
-  private var tracking: CGFloat { -size * 0.04 }
-  /// The outline's width, and the white rim outside it.
-  private var line: CGFloat { max(1.5, size * 0.08) }
-  /// The outline's inner edge, from the box's edge.
-  private var edge: CGFloat { 2 * line }
-
-  private var box: some View {
-    ZStack {
-      RoundedRectangle(cornerRadius: size * 0.2).fill(Color.white)
-      RoundedRectangle(cornerRadius: max(0, size * 0.2 - line))
-        .strokeBorder(Color.black, lineWidth: line)
-        .padding(line)
-    }
+      .accessibilityLabel(Format.limitLabel(limit, level: level))
   }
 }
 
-/// The speed, large, in the driving screen's tint over the limit (white otherwise), the unit under it.
-struct SpeedBlock: View {
-  let state: LiveDriveAttributes.ContentState
-  var size: CGFloat = 48
+/// The drive time, large and white, "Drive time" under it: iOS's own timer from the drive's start
+/// ("12:34", then "1:02:03" from the first hour), so it ticks every second with no update. It takes
+/// the room the sign leaves, left-aligned (a timer's text fills its width), and shrinks rather than
+/// reach the sign.
+struct DriveTime: View {
+  let start: Date
+  var size: CGFloat = 38
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Text(Format.speed(state.speed))
-        .font(.system(size: size, weight: .heavy, design: .rounded))
+    VStack(alignment: .leading, spacing: 2) {
+      Text(timerInterval: start...start.addingTimeInterval(DriveClock.span), countsDown: false, showsHours: true)
+        .font(.system(size: size, weight: .bold, design: .rounded))
         .monospacedDigit()
-        .foregroundColor(Color(hex: state.speedTint) ?? .white)
+        .foregroundColor(.white)
+        .multilineTextAlignment(.leading)
         .lineLimit(1)
-      Text(state.unit)
-        .font(.system(size: max(11, size * 0.28), weight: .semibold, design: .rounded))
+        .minimumScaleFactor(0.6)
+      Text(Copy.driveTime)
+        .font(.system(size: 13, weight: .semibold, design: .rounded))
         .foregroundColor(Palette.dim)
+        .lineLimit(1)
     }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Format.speedLabel(state.speed, unit: state.unit, speeding: state.speeding))
-  }
-}
-
-/// The speed alone (the compact and minimal island), tinted.
-struct SpeedNumber: View {
-  let state: LiveDriveAttributes.ContentState
-  let size: CGFloat
-
-  var body: some View {
-    Text(Format.speed(state.speed))
-      .font(.system(size: size, weight: .bold, design: .rounded))
-      .monospacedDigit()
-      .foregroundColor(Color(hex: state.speedTint) ?? .white)
-      .accessibilityLabel(Format.speedLabel(state.speed, unit: state.unit, speeding: state.speeding))
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .combine)
   }
 }
 
@@ -268,13 +264,13 @@ struct NotDrivingHint: View {
 /// The lock-screen banner (and the StandBy surfaces WidgetKit derives from it).
 struct LockScreenView: View {
   let state: LiveDriveAttributes.ContentState
+  let start: Date
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      HStack(alignment: .center, spacing: 16) {
-        SpeedBlock(state: state, size: 52)
-        Spacer(minLength: 8)
-        LimitSign(limit: state.limit, unit: state.unit, height: 56)
+      HStack(alignment: .center, spacing: 20) {
+        DriveTime(start: start)
+        LimitSign(limit: state.limit, unit: state.unit, level: stepOf(state), height: 56)
       }
       WeatherLine(state: state)
       if state.notDrivingAvailable {
@@ -300,13 +296,17 @@ struct LockScreenView: View {
   }
 }
 
-/// Past `staleDate` (no update for 2 min: the app is gone) nothing here is live: speed unknown, no
-/// tint, no hint, no weather.
+/// The state's step, 0 to 3 (none: 0).
+func stepOf(_ state: LiveDriveAttributes.ContentState) -> Int {
+  min(3, max(0, state.limitLevel ?? 0))
+}
+
+/// Past `staleDate` (no update for 2 min: the app is gone) nothing here is live: no step colour, no
+/// hint, no weather. The limit, the sky and the drive time stay.
 func displayState(_ context: ActivityViewContext<LiveDriveAttributes>) -> LiveDriveAttributes.ContentState {
   guard context.isStale else { return context.state }
   var s = context.state
-  s.speed = nil
-  s.speedTint = nil
+  s.limitLevel = 0
   s.speeding = false
   s.notDrivingAvailable = false
   s.weatherKind = nil
@@ -318,7 +318,7 @@ struct LiveDriveActivityWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: LiveDriveAttributes.self) { context in
       let state = displayState(context)
-      return LockScreenView(state: state)
+      return LockScreenView(state: state, start: DriveClock.start(state, context.attributes))
         .activityBackgroundTint(Color(hex: state.skyMid) ?? Palette.navy)
         .activitySystemActionForegroundColor(.white)
         .widgetURL(Copy.tapURL)
@@ -326,12 +326,15 @@ struct LiveDriveActivityWidget: Widget {
       let state = displayState(context)
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          SpeedBlock(state: state, size: 40)
-            .padding(.leading, 6)
-        }
-        DynamicIslandExpandedRegion(.trailing) {
-          IslandSign(limit: state.limit, size: 26)
-            .padding(.trailing, 6)
+          VStack(alignment: .leading, spacing: 0) {
+            IslandLimit(limit: state.limit, level: stepOf(state), size: 40)
+            Text(Copy.speedLimit)
+              .font(.system(size: 13, weight: .semibold, design: .rounded))
+              .foregroundColor(Palette.dim)
+              .lineLimit(1)
+              .accessibilityHidden(true)
+          }
+          .padding(.leading, 6)
         }
         DynamicIslandExpandedRegion(.bottom) {
           HStack(spacing: 8) {
@@ -342,13 +345,12 @@ struct LiveDriveActivityWidget: Widget {
           .padding(.horizontal, 6)
         }
       } compactLeading: {
-        SpeedNumber(state: state, size: 15)
-          .padding(.leading, 2)
+        EmptyView()
       } compactTrailing: {
-        IslandSign(limit: state.limit, size: 14)
+        IslandLimit(limit: state.limit, level: stepOf(state), size: 22)
           .padding(.trailing, 2)
       } minimal: {
-        SpeedNumber(state: state, size: 13)
+        IslandLimit(limit: state.limit, level: stepOf(state), size: 17)
       }
       .keylineTint(Color(hex: state.accent) ?? Palette.gold)
       .widgetURL(Copy.tapURL)

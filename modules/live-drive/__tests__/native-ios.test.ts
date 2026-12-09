@@ -45,6 +45,8 @@ const CONTENT_FIELDS = [
   'skyMid: String?',
   'skyLow: String?',
   'accent: String?',
+  'limitLevel: Int?',
+  'startedAt: Double?',
 ];
 
 describe('live-drive: the Expo module (iOS)', () => {
@@ -204,7 +206,7 @@ describe('live-drive: the Expo module (iOS)', () => {
     expect(bridge).toMatch(/Notification\.Name\("roadwise\.driveDisplay"\)/);
     expect(c).toMatch(/if info\["ended"\] as\? Bool == true \{\s*self\.end\(\)/);
     expect(bridge).toMatch(/static func postEnded\(\)[\s\S]{0,160}"ended": true/);
-    for (const k of ['speed', 'limit', 'unit', 'speeding', 'notDrivingAvailable', 'speedTint', 'weatherKind', 'weatherText', 'skyTop', 'skyMid', 'skyLow', 'accent']) {
+    for (const k of ['speed', 'limit', 'unit', 'speeding', 'notDrivingAvailable', 'speedTint', 'weatherKind', 'weatherText', 'skyTop', 'skyMid', 'skyLow', 'accent', 'limitLevel', 'startedAt']) {
       expect(c).toContain(`"${k}"`);
       expect(bridge).toContain(`"${k}"`);
     }
@@ -217,7 +219,7 @@ describe('live-drive: the Expo module (iOS)', () => {
     const record = /struct LiveDriveStateRecord: Record \{([\s\S]*?)\n {2}@available/.exec(src)?.[1] ?? '';
     const fields = [...record.matchAll(/@Field var (\w+): ([\w?]+)/g)].map((m) => `${m[1]}: ${m[2]}`);
     expect(fields).toEqual(CONTENT_FIELDS);
-    for (const k of ['speedTint', 'speeding', 'notDrivingAvailable', 'weatherKind', 'weatherText', 'skyTop', 'skyMid', 'skyLow', 'accent']) expect(src).toContain(`${k}: ${k}`);
+    for (const k of ['speedTint', 'speeding', 'notDrivingAvailable', 'weatherKind', 'weatherText', 'skyTop', 'skyMid', 'skyLow', 'accent', 'startedAt']) expect(src).toContain(`${k}: ${k}`);
   });
 
   it('the podspec links ActivityKit weakly (iOS 15.1 minimum stays)', () => {
@@ -257,26 +259,54 @@ describe('live-drive: the widget extension target', () => {
     expect(read(WIDGET_DIR, 'Info.plist')).toContain('com.apple.widgetkit-extension');
   });
 
-  it('renders the four surfaces at their sizes: lock screen, expanded island (with its bottom row), compact, minimal', () => {
+  it('renders the four surfaces: lock screen (drive time + sign), expanded island (the limit, its bottom row), compact (trailing only), minimal', () => {
     const src = widget();
     expect(src).toMatch(/@main\s*struct LiveDriveWidgetBundle: WidgetBundle/);
     expect(src).toMatch(/ActivityConfiguration\(for: LiveDriveAttributes\.self\)/);
-    for (const region of ['.leading', '.trailing', '.bottom']) expect(src).toContain(`DynamicIslandExpandedRegion(${region})`);
+    for (const region of ['.leading', '.bottom']) expect(src).toContain(`DynamicIslandExpandedRegion(${region})`);
+    expect(src).not.toContain('DynamicIslandExpandedRegion(.trailing)');
     const lock = view('LockScreenView');
-    expect(lock).toContain('SpeedBlock(state: state, size: 52)');
-    expect(lock).toContain('LimitSign(limit: state.limit, unit: state.unit, height: 56)');
+    expect(lock).toMatch(/HStack\(alignment: \.center, spacing: 20\) \{\s*DriveTime\(start: start\)\s*LimitSign\(limit: state\.limit, unit: state\.unit, level: stepOf\(state\), height: 56\)\s*\}/);
     expect(lock).toMatch(/WeatherLine\(state: state\)[\s\S]*NotDrivingHint\(state: state\)/);
-    expect(src).toContain('SpeedBlock(state: state, size: 40)');
-    expect(src).toMatch(/DynamicIslandExpandedRegion\(\.trailing\) \{\s*IslandSign\(limit: state\.limit, size: 26\)\s*\.padding\(\.trailing, 6\)/);
+    expect(src).toContain('LockScreenView(state: state, start: DriveClock.start(state, context.attributes))');
+    expect(src).toMatch(/DynamicIslandExpandedRegion\(\.leading\) \{\s*VStack\(alignment: \.leading, spacing: 0\) \{\s*IslandLimit\(limit: state\.limit, level: stepOf\(state\), size: 40\)\s*Text\(Copy\.speedLimit\)/);
     expect(src).toMatch(/DynamicIslandExpandedRegion\(\.bottom\) \{\s*HStack\(spacing: 8\) \{\s*WeatherLine\(state: state\)\s*Spacer\(minLength: 0\)\s*NotDrivingHint\(state: state\)/);
-    expect(src).toMatch(/compactLeading: \{\s*SpeedNumber\(state: state, size: 15\)/);
-    expect(src).toMatch(/compactTrailing: \{\s*IslandSign\(limit: state\.limit, size: 14\)\s*\.padding\(\.trailing, 2\)/);
-    expect(src).toMatch(/minimal: \{\s*SpeedNumber\(state: state, size: 13\)/);
-    // the full sign is the lock screen's alone; the island shows the simplified one
+    // the island takes one side: nothing leading, the limit trailing
+    expect(src).toMatch(/compactLeading: \{\s*EmptyView\(\)\s*\}/);
+    expect(src).toMatch(/compactTrailing: \{\s*IslandLimit\(limit: state\.limit, level: stepOf\(state\), size: 22\)\s*\.padding\(\.trailing, 2\)/);
+    expect(src).toMatch(/minimal: \{\s*IslandLimit\(limit: state\.limit, level: stepOf\(state\), size: 17\)/);
+    // the sign is the lock screen's alone; the island shows the number with no sign, no speed, no drive time
     expect(src.match(/LimitSign\(limit:/g)).toHaveLength(1);
-    expect(src.match(/IslandSign\(limit:/g)).toHaveLength(2);
-    // "-" for an unknown speed or limit
+    expect(src.match(/IslandLimit\(limit:/g)).toHaveLength(3);
+    expect(src.match(/DriveTime\(start:/g)).toHaveLength(1);
+    expect(src).not.toMatch(/IslandSign|SpeedBlock|SpeedNumber|state\.speed\b|speedTint/);
+    // "-" for an unknown limit
     expect(src).toMatch(/guard let v = v, v\.isFinite else \{ return "-" \}/);
+  });
+
+  it('the drive time is iOS’s own timer from the drive’s start (no updates), white, left-aligned, shrinking before the sign', () => {
+    const t = view('DriveTime');
+    expect(t).toMatch(/Text\(timerInterval: start\.\.\.start\.addingTimeInterval\(DriveClock\.span\), countsDown: false, showsHours: true\)/);
+    expect(t).toMatch(/\.monospacedDigit\(\)\s*\.foregroundColor\(\.white\)\s*\.multilineTextAlignment\(\.leading\)\s*\.lineLimit\(1\)\s*\.minimumScaleFactor\(0\.6\)/);
+    expect(t).toMatch(/Text\(Copy\.driveTime\)/);
+    expect(t).toMatch(/\.frame\(maxWidth: \.infinity, alignment: \.leading\)/);
+    expect(widget()).toContain('static let driveTime = "Drive time"');
+    // the drive's own start when the app sent it, else the activity's (a pushed one: the drive's start too)
+    expect(widget()).toMatch(/Date\(timeIntervalSince1970: \(state\.startedAt \?\? attributes\.startedAt\) \/ 1000\)/);
+    // a local activity's attribute is the drive's start as well
+    expect(code(IOS_DIR, 'LiveDriveController.swift')).toContain('LiveDriveAttributes(startedAt: state.startedAt ?? (Date().timeIntervalSince1970 * 1000).rounded())');
+  });
+
+  it('the limit wears the step’s colour: black, amber, orange, red on the sign; white, amber, orange, red in the island', () => {
+    const src = widget();
+    expect(src).toMatch(/static func onSign\(_ level: Int\) -> Color \{\s*switch level \{\s*case 1: return Color\(red: 184 \/ 255, green: 131 \/ 255, blue: 0 \/ 255\)[^\n]*\s*case 2: return Color\(red: 232 \/ 255, green: 89 \/ 255, blue: 12 \/ 255\)[^\n]*\s*case 3: return signRed\s*default: return \.black/);
+    expect(src).toMatch(/static func onDark\(_ level: Int\) -> Color \{\s*switch level \{\s*case 1: return gold\s*case 2: return Color\(red: 255 \/ 255, green: 154 \/ 255, blue: 69 \/ 255\)[^\n]*\s*case 3: return Color\(red: 255 \/ 255, green: 77 \/ 255, blue: 77 \/ 255\)[^\n]*\s*default: return \.white/);
+    expect(view('LimitSign').match(/\.foregroundColor\(Palette\.onSign\(level\)\)/g)).toHaveLength(2);
+    expect(view('IslandLimit')).toMatch(/\.font\(\.system\(size: size, weight: \.heavy, design: \.rounded\)\)\s*\.monospacedDigit\(\)\s*\.foregroundColor\(Palette\.onDark\(level\)\)\s*\.lineLimit\(1\)\s*\.minimumScaleFactor\(0\.6\)/);
+    expect(src).toMatch(/func stepOf\(_ state: LiveDriveAttributes\.ContentState\) -> Int \{\s*min\(3, max\(0, state\.limitLevel \?\? 0\)\)/);
+    expect(src).toMatch(/return "Speed limit \\\(number\(v\)\)" \+ \(level > 0 \? ", over the limit" : ""\)/);
+    expect(src).toMatch(/guard v != nil else \{ return "Speed limit unknown" \}/);
+    expect(src).not.toMatch(/withAnimation|repeatForever|\.animation\(|scaleEffect|opacity\(pulse/);
   });
 
   it('no points, no "stopped", nothing interactive; a tap anywhere opens the driving screen', () => {
@@ -302,7 +332,7 @@ describe('live-drive: the widget extension target', () => {
     expect(sign).toContain('Circle().strokeBorder(Palette.signRed, lineWidth: ring)');
     expect(sign).toMatch(/let ring = max\(2, height \* 0\.09\)/);
     expect(sign).toMatch(/size: height \* 0\.42, weight: \.bold/);
-    expect(sign).toMatch(/\.accessibilityLabel\(Format\.limitLabel\(limit\)\)/);
+    expect(sign).toMatch(/\.accessibilityLabel\(Format\.limitLabel\(limit, level: level\)\)/);
   });
 
   it('the plate lays its lines out inside the border by what shows, with even room, and holds them off its sides', () => {
@@ -331,58 +361,25 @@ describe('live-drive: the widget extension target', () => {
     expect(gap).toBeGreaterThan(4.5);
   });
 
-  it("the island's sign is simplified, in both units: the number alone, condensed, in a tall narrow white box with an inset black outline, sized from the number", () => {
-    const sign = view('IslandSign');
-    expect(sign).not.toMatch(/SPEED|LIMIT|unit/);
-    // SF Pro Condensed Heavy (Font.width is iOS 16.0, under the target's 16.2), digits drawn 4% of the size closer
-    expect(sign).toMatch(/Text\(Format\.speed\(limit\)\)\s*\.font\(\.system\(size: size, weight: \.heavy\)\.width\(\.condensed\)\)\s*\.tracking\(tracking\)\s*\.foregroundColor\(\.black\)\s*\.lineLimit\(1\)\s*\.minimumScaleFactor\(0\.6\)/);
-    expect(sign).toMatch(/private var tracking: CGFloat \{ -size \* 0\.04 \}/);
-    expect(sign).not.toMatch(/design: \.rounded|monospacedDigit/);
-    // the box hugs the number (two digits' room at least, so "-" is as wide as "35"), a sliver past
-    // the outline's inner edge a side, and stands 1.85 × the size tall: taller than wide
-    expect(sign).toMatch(/\.frame\(minWidth: size \* 0\.95\)\s*\.padding\(\.horizontal, edge \+ size \* 0\.06\)\s*\.frame\(height: size \* 1\.85\)\s*\.background \{ box \}/);
-    expect(sign).not.toMatch(/\.padding\(\.vertical/);
-    expect(sign).toMatch(/private var line: CGFloat \{ max\(1\.5, size \* 0\.08\) \}/);
-    // two condensed digits are about 0.98 of the size: the compact (14 pt) and expanded (26 pt) signs stand tall
-    for (const size of [14, 26]) {
-      const line = Math.max(1.5, size * 0.08);
-      const width = 0.98 * size + 2 * (2 * line + size * 0.06);
-      expect(width / (size * 1.85)).toBeLessThan(0.86);
-      // the outline's inner edges leave the number's line (1.19 × the size) room above and below
-      expect(size * 1.85 - 4 * line).toBeGreaterThan(1.19 * size);
-    }
-    expect(sign).toMatch(/private var edge: CGFloat \{ 2 \* line \}/);
-    expect(sign).toMatch(/RoundedRectangle\(cornerRadius: size \* 0\.2\)\.fill\(Color\.white\)/);
-    expect(sign).toMatch(/RoundedRectangle\(cornerRadius: max\(0, size \* 0\.2 - line\)\)\s*\.strokeBorder\(Color\.black, lineWidth: line\)\s*\.padding\(line\)/);
-    expect(sign).toMatch(/\.accessibilityLabel\(Format\.limitLabel\(limit\)\)/);
-  });
-
-  it('an unknown speed reads "-" on the lock screen and in the island, never "0"; a real 0 reads "0" (plan 3.10)', () => {
+  it('an unknown limit reads "-" on the sign and in the island, never "0"; the step and the drive start cross every bridge', () => {
     const src = widget();
     const format = /enum Format \{[\s\S]*?\n\}/.exec(src)?.[0] ?? '';
-    expect(format).toMatch(/static func speed\(_ v: Double\?\) -> String \{\s*guard let v = v, v\.isFinite else \{ return "-" \}\s*return String\(Int\(v\.rounded\(\)\)\)\s*\}/);
+    expect(format).toMatch(/static func number\(_ v: Double\?\) -> String \{\s*guard let v = v, v\.isFinite else \{ return "-" \}\s*return String\(Int\(v\.rounded\(\)\)\)\s*\}/);
     expect(format).not.toMatch(/\?\? 0|v \?\? /);
-    // every surface shows the state's own speed through it (the stale state blanks it to nil)
-    for (const v of ['SpeedBlock', 'SpeedNumber']) expect(view(v)).toContain('Text(Format.speed(state.speed))');
-    expect(src).not.toMatch(/state\.speed \?\?/);
-    // nil stays nil on the way in: the bridge record, the display notification, drive-sense's post
+    expect(view('IslandLimit')).toContain('Text(Format.number(limit))');
+    expect(view('LimitSign').match(/Text\(Format\.number\(limit\)\)/g)).toHaveLength(2);
+    // nil stays nil on the way in; the step is held to 0...3 at each bridge
     const c = code(IOS_DIR, 'LiveDriveController.swift');
     expect(c).toMatch(/guard let n = info\[key\] as\? NSNumber else \{ return nil \}/);
-    expect(c).toMatch(/speed: number\("speed"\),/);
-    expect(code(IOS_DIR, 'LiveDriveModule.swift')).toMatch(/@Field var speed: Double\?\n[\s\S]*speed: speed,/);
+    expect(c).toContain('limitLevel: number("limitLevel").map { min(3, max(0, Int($0))) },');
+    expect(c).toContain('startedAt: number("startedAt")');
+    const mod = code(IOS_DIR, 'LiveDriveModule.swift');
+    expect(mod).toMatch(/@Field var limitLevel: Int\?\s*@Field var startedAt: Double\?/);
+    expect(mod).toContain('limitLevel: limitLevel.map { min(3, max(0, $0)) },');
     const bridge = code(path.join(ROOT, 'modules', 'drive-sense', 'ios'), 'DriveSenseModule.swift');
-    expect(bridge).toMatch(/@Field var speed: Double\?/);
-    expect(bridge).toMatch(/if let v = s\.speed \{ info\["speed"\] = v \}/);
-  });
-
-  it("the speed takes the driving screen's tint over the limit (white otherwise) and never animates", () => {
-    const src = widget();
-    for (const v of ['SpeedBlock', 'SpeedNumber']) expect(view(v)).toContain('.foregroundColor(Color(hex: state.speedTint) ?? .white)');
-    expect(src).not.toMatch(/withAnimation|repeatForever|\.animation\(|scaleEffect|opacity\(pulse/);
-    expect(src).toMatch(/return "Speed \\\(speed\(v\)\) \\\(words\)" \+ \(speeding \? ", over the limit" : ""\)/);
-    expect(src).toMatch(/guard v != nil else \{ return "Speed unknown" \}/);
-    expect(src).toMatch(/let words = unit == "km\/h" \? "kilometers per hour" : "miles per hour"/);
-    expect(src).toMatch(/v == nil \? "Speed limit unknown" : "Speed limit \\\(speed\(v\)\)"/);
+    expect(bridge).toMatch(/@Field var limitLevel: Int = 0\s*@Field var startedAt: Double\?/);
+    expect(bridge).toContain('"limitLevel": min(3, max(0, s.limitLevel)),');
+    expect(bridge).toMatch(/if let v = s\.startedAt \{ info\["startedAt"\] = v \}/);
   });
 
   it('the hint is the driving screen\'s "Not driving?", 13 pt semibold white at 0.7, only while available', () => {
@@ -411,11 +408,12 @@ describe('live-drive: the widget extension target', () => {
     expect(Object.fromEntries(cases)).toMatchObject({ blizzard: 'wind.snow', heavy_rain: 'cloud.heavyrain', thunderstorm: 'cloud.bolt.rain', low_visibility: 'eye.slash', rain_at_night: 'cloud.moon.rain' });
   });
 
-  it('a stale activity (no update for 2 min) shows nothing live: no speed, no tint, no hint, no weather', () => {
+  it('a stale activity (no update for 2 min) shows nothing live: no step colour, no hint, no weather; the limit and the drive time stay', () => {
     const src = widget();
     expect(src).toContain('context.isStale');
     const stale = /func displayState\(_ context: ActivityViewContext<LiveDriveAttributes>\)[\s\S]*?\n\}/.exec(src)?.[0] ?? '';
-    for (const line of ['s.speed = nil', 's.speedTint = nil', 's.speeding = false', 's.notDrivingAvailable = false', 's.weatherKind = nil', 's.weatherText = nil']) expect(stale).toContain(line);
+    for (const line of ['s.limitLevel = 0', 's.speeding = false', 's.notDrivingAvailable = false', 's.weatherKind = nil', 's.weatherText = nil']) expect(stale).toContain(line);
+    expect(stale).not.toMatch(/s\.limit = |s\.startedAt/);
     expect(src.replace(stale, '')).not.toMatch(/context\.state/);
   });
 

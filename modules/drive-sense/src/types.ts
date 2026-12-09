@@ -181,18 +181,27 @@ export interface ExitInfo {
 
 /**
  * What the background surface shows (plan §6): the Android foreground notification and, on iOS,
- * the Live Activity (forwarded natively when one is running). Callers throttle to ≤ 1 update per
- * 3 s on Android and, on iOS, a new speed every 5 s at most and other changes a second apart
- * (`src/drive/display.ts`), send the drive's first known speed and
- * limit at once, send on change, and re-send an unchanged state every 60 s (the Live Activity's
- * 2-min stale date). `null` speed or limit shows "—". `points`, `pointsDelta` and `stopped` are read only by
- * the frozen Android notification (the host sends null points); the iOS Live Activity ignores them.
+ * the Live Activity (forwarded natively when one is running): the drive time (a system timer from
+ * `startedAt`), the limit coloured by `limitLevel`, the weather line and the hint. Callers send
+ * only changes, within an allowance of 3 at once and one more every 10 s, a second apart at the
+ * least (`src/drive/display.ts`), send the drive's first known limit at once, and re-send an
+ * unchanged state every 60 s (the Live Activity's 2-min stale date). A `null` limit shows "-".
+ * `speed`, `speedTint`, `points`, `pointsDelta` and `stopped` show nowhere (the display sends a
+ * null speed and tint).
  */
 export interface DriveDisplayState {
-  /** Current speed in `unit`; null shows "-". */
+  /** The current speed in `unit`. Shown nowhere: the display sends null. */
   speed: number | null;
   /** Posted limit in `unit`; null shows "-". */
   limit: number | null;
+  /**
+   * How far over the limit the car is, in steps (`src/drive/limitLevel.ts`): 0 at or under it (or
+   * no limit known), 1 over it (amber), 2 past the speeding line (orange), 3 well past it (red). The
+   * limit's number wears its colour. Absent: 0.
+   */
+  limitLevel?: 0 | 1 | 2 | 3;
+  /** The drive's start, epoch ms: the drive time counts from it. Null or absent: Android shows no drive time; iOS counts from the activity's own start. */
+  startedAt?: number | null;
   /** Also the sign's style: "mph" the US SPEED LIMIT plate, "km/h" the round red-ringed sign. */
   unit: 'mph' | 'km/h';
   /** Shown nowhere (the host sends null); kept for the contract. */
@@ -211,11 +220,11 @@ export interface DriveDisplayState {
   skyLow?: string | null;
   accent?: string | null;
   /**
-   * The iOS Live Activity and Android's drive notification alike: the speed's colour ("#RRGGBB", the
-   * driving screen's numeral at its speeding tint; null or absent = white on iOS, the plain text
-   * colour on Android), over the limit now (for VoiceOver and TalkBack), whether the "Not driving?"
-   * hint shows, and the dangerous-weather line (a `DangerKind` id and its title, e.g. "heavy_rain" /
-   * "Heavy rain"; null or absent = none; Android shows it only with both, as the widget does).
+   * The iOS Live Activity and Android's drive notification alike: the speed's tint (shown nowhere:
+   * the display sends null), over the limit now (`limitLevel` above 0; for VoiceOver and TalkBack),
+   * whether the "Not driving?" hint shows, and the dangerous-weather line (a `DangerKind` id and its
+   * title, e.g. "heavy_rain" / "Heavy rain"; null or absent = none; Android shows it only with both,
+   * as the widget does).
    */
   speedTint?: string | null;
   speeding?: boolean;

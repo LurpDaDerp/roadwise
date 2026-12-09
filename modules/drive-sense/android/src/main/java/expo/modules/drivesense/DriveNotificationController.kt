@@ -21,8 +21,8 @@ import org.json.JSONObject
  *   unchanged state every minute. One whose content equals what is posted ([DriveNotificationText.key])
  *   is not posted again: it only re-arms the stale timer.
  * - **Stale.** With no update for [DriveNotificationText.STALE_AFTER_MS] (2 min: the app is gone) it
- *   shows the stale form ([DriveDisplay.stale]: "-" for the speed, no tint, hint or weather; the
- *   limit and the sky stay), as the widget does past its stale date. One timer, re-armed by each
+ *   shows the stale form ([DriveDisplay.stale]: the limit's number plain, no hint or weather; the
+ *   limit, the sky and the drive time stay), as the widget does past its stale date. One timer, re-armed by each
  *   update; it never runs without a capture.
  * - **Swiped away.** Android 14+ lets the driver dismiss a foreground service's notification. Like a
  *   dismissed Live Activity it stays away (no update re-posts it) until RoadWise comes to the front
@@ -264,11 +264,10 @@ object DriveNotificationController {
   private fun keep(ctx: Context, d: DriveDisplay) {
     try {
       val json = JSONObject()
-        .put("speed", d.speed ?: JSONObject.NULL)
         .put("limit", d.limit ?: JSONObject.NULL)
         .put("unit", d.unit)
-        .put("speedTint", d.speedTint ?: JSONObject.NULL)
-        .put("speeding", d.speeding)
+        .put("limitLevel", d.limitLevel)
+        .put("startedAt", d.startedAt ?: JSONObject.NULL)
         .put("notDrivingAvailable", d.notDrivingAvailable)
         .put("weatherKind", d.weatherKind ?: JSONObject.NULL)
         .put("weatherText", d.weatherText ?: JSONObject.NULL)

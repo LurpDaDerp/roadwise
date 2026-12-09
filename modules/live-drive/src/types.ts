@@ -4,15 +4,15 @@
 
 /** The Live Activity's content (`LiveDriveAttributes.ContentState` in Swift, field for field). */
 export interface LiveDriveState {
-  /** current speed in `unit`; null shows "-" */
+  /** current speed in `unit`; shown nowhere (the push-to-start contract still carries it) */
   speed: number | null;
   /** posted limit in `unit`; null shows "-" */
   limit: number | null;
   /** also the sign's style: "mph" the US SPEED LIMIT plate, "km/h" the round red-ringed sign */
   unit: 'mph' | 'km/h';
-  /** the driving screen's numeral colour at its speeding tint ("#RRGGBB"); null = white */
+  /** the driving screen's numeral colour at its speeding tint ("#RRGGBB"); shown nowhere (the push-to-start contract still carries it) */
   speedTint: string | null;
-  /** over the limit now (VoiceOver only) */
+  /** over the limit now (`limitLevel` above 0) */
   speeding: boolean;
   /** the "Not driving?" hint shows */
   notDrivingAvailable: boolean;
@@ -25,6 +25,13 @@ export interface LiveDriveState {
   skyLow?: string | null;
   /** the sky accent ("#RRGGBB"): the island's keyline; null or absent: gold */
   accent?: string | null;
+  /**
+   * how far over the limit the car is, 0 to 3 (src/drive/limitLevel.ts): the limit's number is
+   * white / black, amber, orange or red; null or absent: 0 (a push-started activity's first state)
+   */
+  limitLevel?: number | null;
+  /** the drive's start, epoch ms: the drive time counts from it; null or absent: the activity's `startedAt` */
+  startedAt?: number | null;
 }
 
 export const LIVE_DRIVE_METHODS = ['isSupported', 'isRunning', 'getPushToStartToken', 'start', 'update', 'end'] as const;

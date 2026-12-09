@@ -9,15 +9,15 @@ import Foundation
 struct LiveDriveAttributes: ActivityAttributes {
   /// Mirrors `LiveDriveState` in modules/live-drive/src/types.ts, field for field.
   struct ContentState: Codable, Hashable {
-    /// current speed in `unit`; nil shows "-"
+    /// current speed in `unit`; shown nowhere (a push-to-start payload still carries it)
     var speed: Double?
     /// posted limit in `unit`; nil shows "-"
     var limit: Double?
     /// "mph" draws the US SPEED LIMIT plate, "km/h" the round red-ringed sign
     var unit: String
-    /// the driving screen's numeral colour at its speeding tint, "#RRGGBB"; nil: white
+    /// the driving screen's speed tint, "#RRGGBB"; shown nowhere (a push-to-start payload still carries it)
     var speedTint: String?
-    /// over the limit now (VoiceOver only)
+    /// over the limit now (`limitLevel` above 0)
     var speeding: Bool
     /// the "Not driving?" hint shows
     var notDrivingAvailable: Bool
@@ -30,6 +30,10 @@ struct LiveDriveAttributes: ActivityAttributes {
     var skyLow: String?
     /// the sky accent, "#RRGGBB": the island's keyline; nil: gold
     var accent: String?
+    /// how far over the limit the car is, 0 to 3: the limit's number in its colour; nil (a pushed start): 0
+    var limitLevel: Int?
+    /// the drive's start, epoch ms: the drive time counts from it; nil: the attributes' `startedAt`
+    var startedAt: Double?
   }
 
   /// When the drive started, epoch ms; fixed for the activity's life.

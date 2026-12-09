@@ -1,5 +1,6 @@
-// The speed's colour on the iOS Live Activity (modes plan §3.10): the driving screen's own numeral
-// tint, so the lock screen and the halo are one curve. Nothing pulses there; only the colour moves.
+// The speed's colour as the driving screen's numeral wears it (modes plan §3.10). The display
+// state carries it into the Live Activity's push-to-start request, whose contract has it; the lock
+// screen shows the limit's colour step instead (limitLevel.ts).
 import { numeralRamp, rampColor, speedingTint } from '@/ui/drive/halo';
 import { hudPalette } from '@/ui/drive/hudTokens';
 

@@ -101,10 +101,19 @@ export const HALO_TINT_FULL_D = Math.log(1 + (HALO_TINT_BASE - 1) / HALO_TINT_AT
  * shows "-").
  */
 export function speedingTint(ratio: number | null, limitMph: number | null): number {
-  if (ratio === null || limitMph === null || !Number.isFinite(ratio) || !(limitMph > 0) || !Number.isFinite(limitMph)) return 0;
-  const d = ((ratio - 1) * limitMph) / speedTolerance(limitMph);
-  if (!(d > 0)) return 0;
+  const d = speedingExcess(ratio, limitMph);
+  if (d === null || !(d > 0)) return 0;
   return Math.min(1, (HALO_TINT_AT_LINE * (HALO_TINT_BASE ** d - 1)) / (HALO_TINT_BASE - 1));
+}
+
+/**
+ * The speed shown over the limit the sign shows, in tolerances: d = (speed − limit) / T(limit), 0
+ * at the limit, 1 at its speeding line, `HALO_TINT_FULL_D` where the tint is full red, negative
+ * under the limit. Null with no ratio or limit (the sign shows "-").
+ */
+export function speedingExcess(ratio: number | null, limitMph: number | null): number | null {
+  if (ratio === null || limitMph === null || !Number.isFinite(ratio) || !(limitMph > 0) || !Number.isFinite(limitMph)) return null;
+  return ((ratio - 1) * limitMph) / speedTolerance(limitMph);
 }
 
 // ——— distraction ———

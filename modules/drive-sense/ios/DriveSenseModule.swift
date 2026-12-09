@@ -224,12 +224,15 @@ struct DriveDisplayRecord: Record {
   @Field var skyMid: String?
   @Field var skyLow: String?
   @Field var accent: String?
-  // The Live Activity's (plan §3.10): the speed's tint, over the limit, the hint, the weather line.
+  // The Live Activity's (plan §3.10): the speed's tint (shown nowhere), over the limit, the hint, the weather line.
   @Field var speedTint: String?
   @Field var speeding: Bool = false
   @Field var notDrivingAvailable: Bool = false
   @Field var weatherKind: String?
   @Field var weatherText: String?
+  // How far over the limit (0 to 3: the limit's colour) and the drive's start (the drive time).
+  @Field var limitLevel: Int = 0
+  @Field var startedAt: Double?
 }
 
 /// The hand-off to the Live Activity module. `modules/live-drive` observes `name` on main and
@@ -242,6 +245,7 @@ enum DriveDisplayBridge {
     var info: [String: Any] = [
       "unit": s.unit, "stopped": s.stopped, "ended": s.ended,
       "speeding": s.speeding, "notDrivingAvailable": s.notDrivingAvailable,
+      "limitLevel": min(3, max(0, s.limitLevel)),
     ]
     if let v = s.speed { info["speed"] = v }
     if let v = s.limit { info["limit"] = v }
@@ -254,6 +258,7 @@ enum DriveDisplayBridge {
     if let v = s.speedTint { info["speedTint"] = v }
     if let v = s.weatherKind { info["weatherKind"] = v }
     if let v = s.weatherText { info["weatherText"] = v }
+    if let v = s.startedAt { info["startedAt"] = v }
     NotificationCenter.default.post(name: name, object: nil, userInfo: info)
   }
 

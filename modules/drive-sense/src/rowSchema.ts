@@ -328,6 +328,8 @@ export const driveDisplaySchema: z.ZodType<DriveDisplayState> = z.strictObject({
   notDrivingAvailable: z.boolean().optional(),
   weatherKind,
   weatherText: z.string().min(1).max(60).nullable().optional(),
+  limitLevel: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  startedAt: z.number().positive().nullable().optional(),
 });
 
 export const tripReminderStatusSchema: z.ZodType<TripReminderStatus> = z.strictObject({

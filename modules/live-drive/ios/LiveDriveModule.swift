@@ -81,6 +81,8 @@ struct LiveDriveStateRecord: Record {
   @Field var skyMid: String?
   @Field var skyLow: String?
   @Field var accent: String?
+  @Field var limitLevel: Int?
+  @Field var startedAt: Double?
 
   @available(iOS 16.2, *)
   var contentState: LiveDriveAttributes.ContentState {
@@ -96,7 +98,9 @@ struct LiveDriveStateRecord: Record {
       skyTop: skyTop,
       skyMid: skyMid,
       skyLow: skyLow,
-      accent: accent
+      accent: accent,
+      limitLevel: limitLevel.map { min(3, max(0, $0)) },
+      startedAt: startedAt
     )
   }
 }

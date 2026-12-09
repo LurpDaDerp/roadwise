@@ -41,6 +41,8 @@ export const liveDriveStateSchema: z.ZodType<LiveDriveState> = z.strictObject({
   skyMid: skyHex,
   skyLow: skyHex,
   accent: skyHex,
+  limitLevel: z.number().int().min(0).max(3).nullable().optional(),
+  startedAt: z.number().positive().nullable().optional(),
 });
 
 function checked(method: string, state: LiveDriveState): LiveDriveState {

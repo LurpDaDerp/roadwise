@@ -20,21 +20,25 @@ import androidx.core.app.NotificationManagerCompat
 /**
  * The drive notification: the capture's foreground-service notification, and Android's Live
  * Activity (spec "The Live Activity"; ruling 6). It shows what the Live Activity shows
- * ([DriveNotificationText]): the speed and its unit as the title, the number in the driving screen's
- * speeding tint; the posted limit as the driving screen's sign (the large icon, [LimitSignBitmap])
- * and as "Limit 35"; the weather line while the driving screen shows its weather card; "Not
- * driving?" while that option lasts. A tap opens the driving screen (`roadwise://drive`, as the Live
- * Activity's tap does); nothing on it is a button. Its ticker is VoiceOver's words
- * ([DriveNotificationText.accessibility]), which Android announces to TalkBack once, when the
- * notification first appears (a capture's start or restart, so mostly "Speed unknown. Speed limit
- * unknown."); no update alerts, so after that TalkBack reads its title and text as shown ("34 mph",
- * "Limit 35 · Not driving?"), without "over the limit": the tint is the only sign of speeding.
+ * ([DriveNotificationText]): the posted limit as the title, "Speed limit 35", and as the driving
+ * screen's sign (the large icon, [LimitSignBitmap]), the number in both coloured by the speeding
+ * level; the drive time, the notification's chronometer counting up from the drive's start (the
+ * system ticks it, so it needs no re-posts; none until the start is known); the weather line while
+ * the driving screen shows its weather card; "Not driving?" while that option lasts. The live speed
+ * is not on it. A tap opens the driving screen (`roadwise://drive`, as the Live Activity's tap does);
+ * nothing on it is a button. Its ticker is VoiceOver's words ([DriveNotificationText.accessibility]),
+ * which Android announces to TalkBack once, when the notification first appears (a capture's start
+ * or restart, so mostly "Speed limit unknown"); no update alerts, so after that TalkBack reads its
+ * title and text as shown ("Speed limit 35", "Not driving?"), without "over the limit": the
+ * number's colour is the only sign of speeding.
  *
  * Its look: on Android 16 QPR1 and later, with Live Updates allowed for RoadWise
  * ([LiveUpdates.allowed]), it asks to be promoted to a Live Update (on the lock screen and the
- * always-on display at the top, and a status-bar chip with the speed, [DriveNotificationText.chip]):
- * the system's own colours then (a promoted notification may not be colorized), with the sky accent
- * as its colour (gold without one), as the Dynamic Island wears the accent. Everywhere else it is
+ * always-on display at the top, and a status-bar chip with the limit's number alone,
+ * [DriveNotificationText.chip], as the Dynamic Island shows it): the system's own colours then (a
+ * promoted notification may not be colorized), with the speeding level's sign colour as its colour
+ * while over the limit, else the sky accent (gold without one), as the Dynamic Island wears the
+ * accent. Everywhere else it is
  * colorized in the app's sky (its middle stop, navy until the app sends its look), as the Live
  * Activity's lock-screen banner is.
  *
@@ -78,12 +82,10 @@ object NotificationFactory {
     } catch (_: Exception) {
       // a channel a running service still posts on cannot go: it goes in a later process
     }
-    if (nm.getNotificationChannel(CHANNEL_ID) != null) {
-      channelReady = true
-      return
-    }
+    // Created, or (when it exists) its name and description brought up to date: the system keeps
+    // the driver's own settings for it.
     val channel = NotificationChannel(CHANNEL_ID, "Drive in progress", NotificationManager.IMPORTANCE_DEFAULT).apply {
-      description = "Your speed and the speed limit while RoadWise records a drive"
+      description = "The speed limit and your drive time while RoadWise records a drive"
       setSound(null, null)
       enableVibration(false)
       enableLights(false)
@@ -100,16 +102,20 @@ object NotificationFactory {
   /** The ground of the colorized look: the sky's middle stop, navy without one. */
   fun skyColor(d: DriveDisplay): Int = color(d.skyMid) ?: NAVY
 
-  /** A Live Update's colour: the sky accent, gold without one. */
+  /** The sky accent, gold without one. */
   fun accentColor(d: DriveDisplay): Int = color(d.accent) ?: GOLD
 
-  /** The title: the speed's number in the speeding tint (the plain text colour without one), then its unit. */
-  private fun title(d: DriveDisplay): CharSequence {
+  /** A Live Update's colour: the speeding level's sign colour while over the limit, else the accent. */
+  fun promotedColor(d: DriveDisplay): Int =
+    if (d.limitLevel >= 1) color(DriveNotificationText.signNumberColor(d.limitLevel)) ?: accentColor(d) else accentColor(d)
+
+  /** The title, "Speed limit 35": its number in the speeding level's colour for the ground (the plain text colour at level 0). */
+  private fun title(d: DriveDisplay, promoted: Boolean): CharSequence {
     val text = DriveNotificationText.title(d)
-    val tint = color(d.speedTint) ?: return text
-    val range = DriveNotificationText.speedRange(d)
+    val ink = color(DriveNotificationText.titleNumberColor(d.limitLevel, promoted)) ?: return text
+    val range = DriveNotificationText.limitRange(d)
     return SpannableString(text).apply {
-      setSpan(ForegroundColorSpan(tint), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+      setSpan(ForegroundColorSpan(ink), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
   }
 
@@ -122,23 +128,30 @@ object NotificationFactory {
     ensureChannel(context)
     val builder = NotificationCompat.Builder(context, CHANNEL_ID)
       .setSmallIcon(smallIcon(context))
-      .setContentTitle(title(d))
-      .setContentText(DriveNotificationText.text(d))
+      .setContentTitle(title(d, promoted))
       .setTicker(DriveNotificationText.accessibility(d))
       .setOngoing(true)
       .setOnlyAlertOnce(true)
-      .setShowWhen(false)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setCategory(NotificationCompat.CATEGORY_SERVICE)
       .setPriority(NotificationCompat.PRIORITY_DEFAULT)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-    LimitSignBitmap.of(context, DriveNotificationText.number(d.limit), d.unit)?.let { builder.setLargeIcon(it) }
+    // The drive time: the system's chronometer, counting up from the drive's start.
+    val startedAt = d.startedAt
+    if (startedAt != null) {
+      builder.setShowWhen(true).setUsesChronometer(true).setWhen(startedAt)
+    } else {
+      builder.setShowWhen(false)
+    }
+    DriveNotificationText.text(d)?.let { builder.setContentText(it) }
+    val signInk = color(DriveNotificationText.signNumberColor(d.limitLevel)) ?: Color.BLACK
+    LimitSignBitmap.of(context, DriveNotificationText.number(d.limit), d.unit, signInk)?.let { builder.setLargeIcon(it) }
     DriveNotificationText.bigText(d)?.let { builder.setStyle(NotificationCompat.BigTextStyle().bigText(it)) }
     if (promoted) {
       builder
         .setRequestPromotedOngoing(true)
         .setShortCriticalText(DriveNotificationText.chip(d))
-        .setColor(accentColor(d))
+        .setColor(promotedColor(d))
     } else {
       // A foreground service's notification may be colorized: it wears the app's sky.
       builder.setColor(skyColor(d)).setColorized(true)

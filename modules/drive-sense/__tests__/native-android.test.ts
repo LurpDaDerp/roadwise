@@ -882,25 +882,34 @@ describe("native-android: the drive notification, Android's Live Activity (plan 
     }
   });
 
-  it("shows the Live Activity's content: the tinted speed and its unit, the limit, the weather line, \"Not driving?\"", () => {
+  it("shows the Live Activity's content: the limit coloured by speeding level, the drive time, the weather line, \"Not driving?\"; no speed", () => {
     const text = TEXT();
-    expect(text).toMatch(/fun title\(d: DriveDisplay\): String = "\$\{number\(d\.speed\)\} \$\{d\.unit\}"/);
-    expect(text).toMatch(/fun limitLine\(d: DriveDisplay\): String = "Limit \$\{number\(d\.limit\)\}"/);
+    expect(text).toMatch(/const val LIMIT_PREFIX = "Speed limit "/);
+    expect(text).toMatch(/fun title\(d: DriveDisplay\): String = "\$LIMIT_PREFIX\$\{number\(d\.limit\)\}"/);
+    expect(text).toMatch(/fun chip\(d: DriveDisplay\): String = number\(d\.limit\)/);
     expect(text).toMatch(/const val NOT_DRIVING = "Not driving\?"/);
     expect(text).toMatch(/if \(v == null \|\| !v\.isFinite\(\)\) return "-"/);
     expect(text).toMatch(/"\$\{WeatherSymbol\.of\(kind\)\} \$text"/);
-    // VoiceOver's words, the ticker
-    expect(text).toContain('"Speed unknown"');
-    expect(text).toContain('"kilometers per hour" else "miles per hour"');
+    // the number's colours: on the white sign, and on the dark sky (none at level 0)
+    expect(text).toMatch(/1 -> "#B88300"\s*2 -> "#E8590C"\s*3 -> "#D7263D"\s*else -> "#000000"/);
+    expect(text).toMatch(/1 -> "#FFC300"\s*2 -> "#FF9A45"\s*3 -> "#FF4D4D"\s*else -> null/);
+    // VoiceOver's words, the ticker: the limit only
     expect(text).toContain('", over the limit"');
     expect(text).toContain('"Speed limit unknown"');
+    expect(text).not.toMatch(/d\.speed\b|speedTint|"Speed unknown"|miles per hour|"Limit /);
     const f = FACTORY();
-    expect(f).toMatch(/setContentTitle\(title\(d\)\)/);
-    expect(f).toMatch(/ForegroundColorSpan\(tint\)/);
-    expect(f).toMatch(/setContentText\(DriveNotificationText\.text\(d\)\)/);
+    expect(f).toMatch(/setContentTitle\(title\(d, promoted\)\)/);
+    expect(f).toMatch(/ForegroundColorSpan\(ink\)/);
+    expect(f).toMatch(/DriveNotificationText\.titleNumberColor\(d\.limitLevel, promoted\)/);
+    expect(f).toMatch(/DriveNotificationText\.text\(d\)\?\.let \{ builder\.setContentText\(it\) \}/);
     expect(f).toMatch(/setTicker\(DriveNotificationText\.accessibility\(d\)\)/);
     expect(f).toMatch(/NotificationCompat\.BigTextStyle\(\)\.bigText\(it\)/);
-    expect(f).toMatch(/LimitSignBitmap\.of\(context, DriveNotificationText\.number\(d\.limit\), d\.unit\)\?\.let \{ builder\.setLargeIcon\(it\) \}/);
+    expect(f).toMatch(/LimitSignBitmap\.of\(context, DriveNotificationText\.number\(d\.limit\), d\.unit, signInk\)\?\.let \{ builder\.setLargeIcon\(it\) \}/);
+    expect(f).toMatch(/val signInk = color\(DriveNotificationText\.signNumberColor\(d\.limitLevel\)\)/);
+    // the drive time: the system's chronometer from the drive's start, none without one
+    expect(f).toMatch(/if \(startedAt != null\) \{\s*builder\.setShowWhen\(true\)\.setUsesChronometer\(true\)\.setWhen\(startedAt\)\s*\} else \{\s*builder\.setShowWhen\(false\)\s*\}/);
+    expect(f).not.toMatch(/speedTint|d\.speed\b/);
+    expect(code(kt('LimitSignBitmap'))).toMatch(/fun of\(context: Context, limitText: String, unit: String, numberColor: Int = Color\.BLACK\): Bitmap\?/);
     // nothing about points, scores or spots
     expect(f + text).not.toMatch(/points|pts|setSubText|score/i);
   });
@@ -914,17 +923,23 @@ describe("native-android: the drive notification, Android's Live Activity (plan 
 
   it('the parsed display takes the Live Activity keys, validated as liveDriveStateSchema validates them; no points', () => {
     const types = code(kt('Types'));
-    for (const k of ['speedTint', 'skyTop', 'skyMid', 'skyLow', 'accent']) expect(types).toContain(`${k} = hex(m["${k}"])`);
+    for (const k of ['skyTop', 'skyMid', 'skyLow', 'accent']) expect(types).toContain(`${k} = hex(m["${k}"])`);
     expect(types).toContain('notDrivingAvailable = m["notDrivingAvailable"] as? Boolean ?: false');
-    expect(types).toContain('speeding = m["speeding"] as? Boolean ?: false');
+    expect(types).toContain('limitLevel = level(m["limitLevel"])');
+    expect(types).toContain('startedAt = epoch(m["startedAt"])');
+    expect(types).not.toMatch(/speedTint|speeding|m\["speed"\]/);
     expect(types).toContain('Regex("^#[0-9A-Fa-f]{6}$")');
     expect(types).toContain('Regex("^[a-z][a-z_]{0,31}$")');
     expect(types).toMatch(/WEATHER_TEXT_MAX = 60/);
     expect(types).not.toMatch(/points|pointsDelta|stopped/);
-    // the stale form keeps the limit, the unit and the sky
+    // the stale form keeps the limit, the unit, the sky and the drive's start
     const stale = /fun stale\(\): DriveDisplay = copy\([\s\S]*?\)/.exec(types)?.[0] ?? '';
-    for (const k of ['speed = null', 'speedTint = null', 'speeding = false', 'notDrivingAvailable = false', 'weatherKind = null', 'weatherText = null']) expect(stale).toContain(k);
-    expect(stale).not.toMatch(/limit|unit|sky|accent/);
+    for (const k of ['limitLevel = 0', 'notDrivingAvailable = false', 'weatherKind = null', 'weatherText = null']) expect(stale).toContain(k);
+    expect(stale).not.toMatch(/limit =|unit|sky|accent|startedAt/);
+    // a restart shows the level and the drive time too
+    const c = CONTROLLER();
+    expect(c).toContain('.put("limitLevel", d.limitLevel)');
+    expect(c).toContain('.put("startedAt", d.startedAt ?: JSONObject.NULL)');
   });
 
   it('no button: a tap opens the driving screen (roadwise://drive) through an immutable PendingIntent', () => {
@@ -946,7 +961,8 @@ describe("native-android: the drive notification, Android's Live Activity (plan 
     const promoted = /if \(promoted\) \{([\s\S]*?)\} else \{([\s\S]*?)\}/.exec(f);
     expect(promoted?.[1]).toMatch(/setRequestPromotedOngoing\(true\)/);
     expect(promoted?.[1]).toMatch(/setShortCriticalText\(DriveNotificationText\.chip\(d\)\)/);
-    expect(promoted?.[1]).toMatch(/setColor\(accentColor\(d\)\)/);
+    expect(promoted?.[1]).toMatch(/setColor\(promotedColor\(d\)\)/);
+    expect(f).toMatch(/if \(d\.limitLevel >= 1\) color\(DriveNotificationText\.signNumberColor\(d\.limitLevel\)\) \?: accentColor\(d\) else accentColor\(d\)/);
     expect(promoted?.[1]).not.toMatch(/setColorized/);
     expect(promoted?.[2]).toMatch(/setColor\(skyColor\(d\)\)\.setColorized\(true\)/);
     expect(f).toMatch(/NAVY = 0xFF001D3D/);

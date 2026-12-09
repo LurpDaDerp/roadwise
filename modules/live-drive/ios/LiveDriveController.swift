@@ -6,8 +6,9 @@
 // adopted too. `start` updates a running activity instead of ending and requesting another; one the
 // driver dismissed (or iOS ended) is no longer running, so `start` requests a new one.
 // Updated by `update` or drive-sense's `setDriveDisplay` (the `roadwise.driveDisplay` notification;
-// paced by src/drive/display.ts: with RoadWise behind, a new speed at most every 5 s and other
-// changes within a second; in front, only the minute keepalive), each update handed to ActivityKit
+// paced by src/drive/display.ts: with RoadWise behind, only changes (the limit, its colour step,
+// the weather, the hint, the sky), 3 at once and one more every 10 s at most; in front, only the
+// minute keepalive; the drive time is a timer the widget draws itself), each update handed to ActivityKit
 // as it comes, in send order (`Task { @MainActor in await a.update(content) }`), and logged with a
 // running count at notice level (Console.app shows it by default: subsystem app.roadwise, category
 // LiveDrive);
@@ -104,7 +105,9 @@ final class LiveDriveController {
       skyTop: text("skyTop"),
       skyMid: text("skyMid"),
       skyLow: text("skyLow"),
-      accent: text("accent")
+      accent: text("accent"),
+      limitLevel: number("limitLevel").map { min(3, max(0, Int($0))) },
+      startedAt: number("startedAt")
     )
   }
 
@@ -176,7 +179,7 @@ final class LiveDriveController {
     guard LiveDriveController.isSupported else { return false }
     do {
       activity = try Activity.request(
-        attributes: LiveDriveAttributes(startedAt: (Date().timeIntervalSince1970 * 1000).rounded()),
+        attributes: LiveDriveAttributes(startedAt: state.startedAt ?? (Date().timeIntervalSince1970 * 1000).rounded()),
         content: LiveDriveController.content(state),
         pushType: nil
       )

@@ -13,44 +13,55 @@ import org.junit.Test
  */
 class DriveNotificationTextTest {
   private fun display(
-    speed: Double? = 34.4,
     limit: Double? = 35.0,
     unit: String = "mph",
-    tint: String? = null,
-    speeding: Boolean = false,
+    level: Int = 0,
+    startedAt: Long? = null,
     hint: Boolean = false,
     kind: String? = null,
     text: String? = null
   ) = DriveDisplay(
-    speed = speed,
     limit = limit,
     unit = unit,
-    speedTint = tint,
-    speeding = speeding,
+    limitLevel = level,
+    startedAt = startedAt,
     notDrivingAvailable = hint,
     weatherKind = kind,
     weatherText = text
   )
 
   @Test
-  fun `the title is the speed and its unit, "-" until the first fix, the tint covers the number only`() {
-    assertEquals("34 mph", DriveNotificationText.title(display()))
-    assertEquals("35 mph", DriveNotificationText.title(display(speed = 34.5)))
-    assertEquals("- mph", DriveNotificationText.title(display(speed = null)))
-    assertEquals("102 km/h", DriveNotificationText.title(display(speed = 101.6, unit = "km/h")))
-    assertEquals(0 until 2, DriveNotificationText.speedRange(display()))
-    assertEquals(0 until 1, DriveNotificationText.speedRange(display(speed = null)))
+  fun `the title is the limit, "-" when unknown, the colour covers the number only`() {
+    assertEquals("Speed limit 35", DriveNotificationText.title(display()))
+    assertEquals("Speed limit 36", DriveNotificationText.title(display(limit = 35.5)))
+    assertEquals("Speed limit -", DriveNotificationText.title(display(limit = null)))
+    assertEquals("Speed limit 100", DriveNotificationText.title(display(limit = 100.0, unit = "km/h")))
+    assertEquals(12 until 14, DriveNotificationText.limitRange(display()))
+    assertEquals(12 until 13, DriveNotificationText.limitRange(display(limit = null)))
+    assertEquals("35", DriveNotificationText.title(display()).substring(DriveNotificationText.limitRange(display())))
   }
 
   @Test
-  fun `the text - the limit, then the weather line and "Not driving?" while they show`() {
-    assertEquals("Limit 35", DriveNotificationText.text(display()))
-    assertEquals("Limit -", DriveNotificationText.text(display(limit = null)))
+  fun `the number's colour by speeding level, on the white sign and on a dark ground`() {
+    assertEquals(listOf("#000000", "#B88300", "#E8590C", "#D7263D"), (0..3).map { DriveNotificationText.signNumberColor(it) })
+    assertEquals(listOf(null, "#FFC300", "#FF9A45", "#FF4D4D"), (0..3).map { DriveNotificationText.darkNumberColor(it) })
+    // colorized in the sky: the dark ground's colours; promoted: the sign's; level 0 never spans
+    assertNull(DriveNotificationText.titleNumberColor(0, false))
+    assertNull(DriveNotificationText.titleNumberColor(0, true))
+    assertEquals("#FF9A45", DriveNotificationText.titleNumberColor(2, false))
+    assertEquals("#E8590C", DriveNotificationText.titleNumberColor(2, true))
+    assertNull(DriveNotificationText.titleNumberColor(4, true))
+  }
+
+  @Test
+  fun `the text - the weather line and "Not driving?" while they show, none without them`() {
+    assertNull(DriveNotificationText.text(display()))
     assertNull(DriveNotificationText.bigText(display()))
+    assertEquals("Not driving?", DriveNotificationText.text(display(hint = true)))
+    assertNull(DriveNotificationText.bigText(display(hint = true)))
     val full = display(hint = true, kind = "heavy_rain", text = "Heavy rain")
-    assertEquals("Limit 35 · 🌧️ Heavy rain · Not driving?", DriveNotificationText.text(full))
-    assertEquals("Limit 35\n🌧️ Heavy rain\nNot driving?", DriveNotificationText.bigText(full))
-    assertEquals("Limit 35\nNot driving?", DriveNotificationText.bigText(display(hint = true)))
+    assertEquals("🌧️ Heavy rain · Not driving?", DriveNotificationText.text(full))
+    assertEquals("🌧️ Heavy rain\nNot driving?", DriveNotificationText.bigText(full))
   }
 
   @Test
@@ -65,38 +76,36 @@ class DriveNotificationTextTest {
   }
 
   @Test
-  fun `the chip is "34 mph", or the number alone past 7 characters`() {
-    assertEquals("34 mph", DriveNotificationText.chip(display()))
-    assertEquals("34 km/h", DriveNotificationText.chip(display(unit = "km/h")))
-    assertEquals("120", DriveNotificationText.chip(display(speed = 120.0, unit = "km/h")))
-    assertEquals("- mph", DriveNotificationText.chip(display(speed = null)))
+  fun `the chip is the limit's number alone`() {
+    assertEquals("35", DriveNotificationText.chip(display()))
+    assertEquals("120", DriveNotificationText.chip(display(limit = 120.0, unit = "km/h")))
+    assertEquals("-", DriveNotificationText.chip(display(limit = null)))
   }
 
   @Test
   fun `TalkBack reads VoiceOver's words`() {
-    assertEquals("Speed 34 miles per hour. Speed limit 35", DriveNotificationText.accessibility(display()))
+    assertEquals("Speed limit 35", DriveNotificationText.accessibility(display()))
     assertEquals(
-      "Speed 60 kilometers per hour, over the limit. Speed limit 50. Heavy rain. Not driving?",
-      DriveNotificationText.accessibility(display(speed = 60.0, limit = 50.0, unit = "km/h", speeding = true, hint = true, kind = "heavy_rain", text = "Heavy rain"))
+      "Speed limit 50, over the limit. Heavy rain. Not driving?",
+      DriveNotificationText.accessibility(display(limit = 50.0, unit = "km/h", level = 2, hint = true, kind = "heavy_rain", text = "Heavy rain"))
     )
-    assertEquals("Speed unknown. Speed limit unknown", DriveNotificationText.accessibility(display(speed = null, limit = null)))
+    assertEquals("Speed limit unknown", DriveNotificationText.accessibility(display(limit = null)))
   }
 
   @Test
-  fun `stale - no speed, tint, hint or weather, the limit, unit and sky stay`() {
-    val live = display(tint = "#FF0000", speeding = true, hint = true, kind = "hail", text = "Hail").copy(skyMid = "#102030", accent = "#FFC300")
+  fun `stale - level 0, no hint or weather, the limit, unit, sky and drive start stay`() {
+    val live = display(level = 3, startedAt = 1_700_000_000_000L, hint = true, kind = "hail", text = "Hail").copy(skyMid = "#102030", accent = "#FFC300")
     val s = live.stale()
-    assertNull(s.speed)
-    assertNull(s.speedTint)
-    assertFalse(s.speeding)
+    assertEquals(0, s.limitLevel)
     assertFalse(s.notDrivingAvailable)
     assertNull(s.weatherKind)
     assertNull(s.weatherText)
     assertEquals(35.0, s.limit!!, 0.0)
     assertEquals("mph", s.unit)
     assertEquals("#102030", s.skyMid)
-    assertEquals("- mph", DriveNotificationText.title(s))
-    assertEquals("Limit 35", DriveNotificationText.text(s))
+    assertEquals(1_700_000_000_000L, s.startedAt)
+    assertEquals("Speed limit 35", DriveNotificationText.title(s))
+    assertNull(DriveNotificationText.text(s))
     assertEquals(120_000L, DriveNotificationText.STALE_AFTER_MS)
   }
 
@@ -104,16 +113,18 @@ class DriveNotificationTextTest {
   fun `the content key changes with what shows and only with it`() {
     val a = display()
     assertEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(skyTop = "#000000"), false))
-    assertEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(speed = 34.2), false))
-    assertNotEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(speed = 35.0), false))
+    assertEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(limit = 35.2), false))
+    assertEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(DriveDisplay.from(mapOf("limit" to 35, "speed" to 50, "speedTint" to "#FF0000", "speeding" to true)), false))
     assertNotEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a, true))
-    assertNotEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(speedTint = "#FF0000"), false))
+    assertNotEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(limitLevel = 1), false))
+    assertNotEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(startedAt = 1_700_000_000_000L), false))
     assertNotEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(notDrivingAvailable = true), false))
+    assertNotEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(weatherKind = "hail", weatherText = "Hail"), false))
     assertNotEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(limit = 40.0), false))
     assertNotEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(unit = "km/h"), false))
     assertNotEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(skyMid = "#000000"), false))
     assertNotEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.copy(accent = "#000000"), false))
-    assertNotEquals(DriveNotificationText.key(a, false), DriveNotificationText.key(a.stale(), false))
+    assertNotEquals(DriveNotificationText.key(a.copy(limitLevel = 2), false), DriveNotificationText.key(a.copy(limitLevel = 2).stale(), false))
   }
 
   @Test
@@ -121,21 +132,31 @@ class DriveNotificationTextTest {
     val d = DriveDisplay.from(
       mapOf(
         "speed" to 34, "limit" to Double.NaN, "unit" to "km/h", "points" to 1240, "stopped" to true,
-        "speedTint" to "#ff0000", "speeding" to true, "notDrivingAvailable" to true,
-        "weatherKind" to "heavy_rain", "weatherText" to "Heavy rain", "skyMid" to "navy", "accent" to "#FFC300"
+        "speedTint" to "#ff0000", "speeding" to true, "notDrivingAvailable" to true, "limitLevel" to 2.0,
+        "startedAt" to 1_700_000_000_123.0, "weatherKind" to "heavy_rain", "weatherText" to "Heavy rain",
+        "skyMid" to "navy", "accent" to "#FFC300"
       )
     )
-    assertEquals(34.0, d.speed!!, 0.0)
     assertNull(d.limit)
     assertEquals("km/h", d.unit)
-    assertEquals("#ff0000", d.speedTint)
-    assertTrue(d.speeding)
+    assertEquals(2, d.limitLevel)
+    assertEquals(1_700_000_000_123L, d.startedAt)
     assertTrue(d.notDrivingAvailable)
     assertEquals("heavy_rain", d.weatherKind)
     assertEquals("Heavy rain", d.weatherText)
     assertNull(d.skyMid)
     assertEquals("#FFC300", d.accent)
     assertFalse(d.ended)
+    // A level is a whole number 0 to 3; anything else is 0.
+    for (bad in listOf<Any?>(4, -1, 1.5, "2", Double.NaN, true, null)) {
+      assertEquals(bad.toString(), 0, DriveDisplay.from(mapOf("limitLevel" to bad)).limitLevel)
+    }
+    assertEquals(3, DriveDisplay.from(mapOf("limitLevel" to 3)).limitLevel)
+    // A drive's start is a finite epoch after 1970.
+    for (bad in listOf<Any?>(0, -5, Double.POSITIVE_INFINITY, "1700000000000", null)) {
+      assertNull(bad.toString(), DriveDisplay.from(mapOf("startedAt" to bad)).startedAt)
+    }
+    assertEquals(1_700_000_000_000L, DriveDisplay.from(mapOf("startedAt" to 1_700_000_000_000L)).startedAt)
     // A weather line is its symbol and its words: half of one is none.
     val half = DriveDisplay.from(mapOf("unit" to "mph", "weatherKind" to "Heavy Rain!", "weatherText" to "Heavy rain"))
     assertNull(half.weatherKind)

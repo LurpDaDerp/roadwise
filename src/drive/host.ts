@@ -83,6 +83,7 @@ import { breakDecision, breakMarkFor, createBreakWatch, writeBreakMark, type Bre
 import { toLive, type DriveDisplay, type DriveDisplayState } from './display';
 import { displayLook } from './displayLook';
 import { speedTintOf } from './displayTint';
+import { speedingExcess } from '@/ui/drive/halo';
 import { clearDropNotice, writeDropNotice } from './dropNotice';
 import { clearCancelMarker, readCancelMarker, writeCancelMarker } from './cancel';
 import { createCarTally, nativeCarTag, type CarTag, type CarTally } from './carTally';
@@ -1251,15 +1252,17 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
   }
 
   /**
-   * What the background surfaces show for `s`: the speed (null until the drive's first fix: the
-   * Live Activity and the Android notification both show "-" then, where the driving screen shows
-   * 0), the limit, its tint, the hint and the weather.
+   * What the background surfaces are given for `s`: the drive's start (the drive time counts from
+   * it), the limit, the hint and the weather; display.ts adds the limit's colour step. The speed
+   * (null until the drive's first fix) and its tint show on neither surface: they go only into the
+   * push-to-start request, whose contract carries them.
    */
   function displayState(s: EngineSnapshot): DriveDisplayState {
     const w = shownLine(shownCard());
     return {
       speed: s.speedKnown && s.speedAt !== null ? inDisplayUnit(mpsToMph(s.speedMps), displayUnit) : null,
       limit: limitInDisplayUnit(s.limitMph, displayUnit),
+      startedAt: s.startedAt,
       unit: displayUnit,
       points: null,
       pointsDelta: null,
@@ -1273,14 +1276,21 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
   }
 
   /**
+   * The speed the halo shows over the limit its sign shows, in tolerances (`speedingExcess`), for
+   * the limit's colour step on the lock screen (display.ts); null with no limit or speed.
+   */
+  function excessOf(s: EngineSnapshot): number | null {
+    return speedingExcess(s.speedingRatio, s.judgedLimitMph);
+  }
+
+  /**
    * Never throws: a display that fails must not keep a change from being published, nor a drive from
-   * closing. The halo's speed goes along, so the Live Activity's number is the halo's (display.ts).
+   * closing. How far over the limit the halo's speed is goes along, for the limit's colour (display.ts).
    */
   function display(s: EngineSnapshot): void {
     if (!deps.display || !surfaces || s.status !== 'recording') return;
     try {
-      const carry = s.speedKnown && s.speedAt !== null ? { mps: s.speedMps, accel: s.speedAccelMps2, at: s.speedAt } : null;
-      deps.display.update(displayState(s), carry);
+      deps.display.update(displayState(s), excessOf(s));
     } catch (e) {
       report(e, 'display');
     }
@@ -1304,8 +1314,8 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
     if (!deps.display || !surfaces || s.status !== 'recording') return;
     try {
       const state = displayState(s);
-      if (deps.display.refresh) deps.display.refresh(state);
-      else deps.display.update(state);
+      if (deps.display.refresh) deps.display.refresh(state, excessOf(s));
+      else deps.display.update(state, excessOf(s));
     } catch (e) {
       report(e, 'display');
     }
@@ -1462,7 +1472,7 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
     // Nothing from here on is the drive itself: a surface that fails is reported, and the drive records on.
     if (deps.display) {
       try {
-        if (!pushStarts || appActive()) deps.display.start({ ...displayState(s), stopped: s.lastRowTs === null || s.stopped });
+        if (!pushStarts || appActive()) deps.display.start({ ...displayState(s), stopped: s.lastRowTs === null || s.stopped }, excessOf(s));
         // iOS cannot start an activity from the background: the server push-starts it, for an
         // automatic drive and a Start-card drive that confirmed behind (navigation open) alike, once
         // the rows that confirmed it are in (`flushPush`).
@@ -1685,8 +1695,12 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
       }
       if (push !== p) return;
       const look = displayLook();
+      // The server's contract (live-activity-start) has no limit step or drive start: the pushed
+      // activity counts from its `startedAt` attribute (the drive's start) and shows the step with
+      // the first update after it appears.
+      const { limitLevel: _step, startedAt: _start, ...shown } = toLive(displayState(engine.snapshot()));
       const state: LiveDriveState = {
-        ...toLive(displayState(engine.snapshot())),
+        ...shown,
         weatherKind: null,
         weatherText: null,
         skyTop: look?.skyTop ?? null,
@@ -2496,7 +2510,7 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
             const s = engine.snapshot();
             if (s.status === 'recording' && surfaces && deps.display) {
               clearPush();
-              deps.display.start({ ...displayState(s), stopped: s.lastRowTs === null || s.stopped });
+              deps.display.start({ ...displayState(s), stopped: s.lastRowTs === null || s.stopped }, excessOf(s));
             }
             if (s.status === 'recording') await rereadCarLink();
             await evaluateWaiting();

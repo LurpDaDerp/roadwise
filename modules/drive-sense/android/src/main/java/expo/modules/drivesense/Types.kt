@@ -33,22 +33,24 @@ data class PhoneSample(val locked: Boolean, val screenOn: Boolean, val appForegr
 /**
  * `setDriveDisplay`'s argument (plan §6): what the drive notification shows, the Live Activity's
  * content field for field (`LiveDriveAttributes.ContentState`, validated as `liveDriveStateSchema`
- * validates it in JS: a value that does not fit is left out, never guessed at). The points and the
- * stopped flag JS still sends are not read: nothing on the notification shows them.
+ * validates it in JS: a value that does not fit is left out, never guessed at). The speed, its
+ * tint, the speeding flag, the points and the stopped flag JS may send are not read: nothing on the
+ * notification shows them.
  */
 data class DriveDisplay(
-  /** Current speed in [unit]; null shows "-". */
-  val speed: Double?,
   /** Posted limit in [unit]; null shows "-". */
   val limit: Double?,
   /** "mph" draws the US SPEED LIMIT plate, "km/h" the round red-ringed sign. */
   val unit: String,
   /** The drive is over (JS's last call before `stopCapture`): nothing more is posted for it. */
   val ended: Boolean = false,
-  /** The driving screen's numeral colour at its speeding tint ("#RRGGBB"); null: the plain text colour. */
-  val speedTint: String? = null,
-  /** Over the limit now (the ticker's words only). */
-  val speeding: Boolean = false,
+  /**
+   * How far over the limit the driver is, the colour of the limit's number: 0 at or under it (or
+   * unknown), 1 over it, 2 past the speeding line, 3 well past it.
+   */
+  val limitLevel: Int = 0,
+  /** When the drive started (epoch ms): the drive time counts from it; null shows no drive time. */
+  val startedAt: Long? = null,
   /** The "Not driving?" hint shows. */
   val notDrivingAvailable: Boolean = false,
   /** The driving screen's dangerous-weather alert: its kind (a DangerKind id) and its title; both or neither. */
@@ -62,21 +64,19 @@ data class DriveDisplay(
 ) {
   /**
    * What shows once no update has come for [DriveNotificationText.STALE_AFTER_MS] (the app is gone),
-   * as the widget's `displayState` does past its stale date: speed unknown, no tint, no hint, no
-   * weather; the limit, the unit and the sky stay.
+   * as the widget's `displayState` does past its stale date: level 0, no hint, no weather; the
+   * limit, the unit, the sky and the drive's start stay (the drive time keeps counting).
    */
   fun stale(): DriveDisplay = copy(
-    speed = null,
-    speedTint = null,
-    speeding = false,
+    limitLevel = 0,
     notDrivingAvailable = false,
     weatherKind = null,
     weatherText = null
   )
 
   companion object {
-    /** Before JS has sent anything: "- mph", "Limit -", navy. */
-    val EMPTY = DriveDisplay(null, null, "mph")
+    /** Before JS has sent anything: "Speed limit -", no drive time, navy. */
+    val EMPTY = DriveDisplay(limit = null, unit = "mph")
 
     private fun num(v: Any?): Double? = (v as? Number)?.toDouble()?.takeIf { it.isFinite() }
 
@@ -88,11 +88,20 @@ data class DriveDisplay(
     /** The weather title's longest (`liveDriveStateSchema`: 1 to 60 characters). */
     private const val WEATHER_TEXT_MAX = 60
 
+    /** The highest speeding level. */
+    private const val LEVEL_MAX = 3
+
     private fun hex(v: Any?): String? = (v as? String)?.takeIf { HEX.matches(it) }
 
     private fun kind(v: Any?): String? = (v as? String)?.takeIf { KIND.matches(it) }
 
     private fun title(v: Any?): String? = (v as? String)?.takeIf { it.isNotEmpty() && it.length <= WEATHER_TEXT_MAX }
+
+    /** A whole number 0 to 3; anything else is 0. */
+    private fun level(v: Any?): Int = num(v)?.takeIf { it % 1.0 == 0.0 && it in 0.0..LEVEL_MAX.toDouble() }?.toInt() ?: 0
+
+    /** An epoch ms after 1970; anything else is null. */
+    private fun epoch(v: Any?): Long? = num(v)?.takeIf { it > 0 && it < Long.MAX_VALUE.toDouble() }?.toLong()
 
     fun from(m: Map<String, Any?>): DriveDisplay {
       // The weather line shows its symbol and its words, so it is both or nothing (the widget's WeatherLine).
@@ -100,12 +109,11 @@ data class DriveDisplay(
       val text = title(m["weatherText"])
       val weather = kind != null && text != null
       return DriveDisplay(
-        speed = num(m["speed"]),
         limit = num(m["limit"]),
         unit = if (m["unit"] == "km/h") "km/h" else "mph",
         ended = m["ended"] as? Boolean ?: false,
-        speedTint = hex(m["speedTint"]),
-        speeding = m["speeding"] as? Boolean ?: false,
+        limitLevel = level(m["limitLevel"]),
+        startedAt = epoch(m["startedAt"]),
         notDrivingAvailable = m["notDrivingAvailable"] as? Boolean ?: false,
         weatherKind = if (weather) kind else null,
         weatherText = if (weather) text else null,

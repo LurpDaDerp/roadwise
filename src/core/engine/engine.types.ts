@@ -307,7 +307,7 @@ export interface EngineSnapshot {
    * numbers the driver reads from the first row, with no warm-up and no gate past the sign's own (a
    * class default, a sign-only match and a held limit tint like a posted one), so it starts to move
    * the moment the speed passes the sign, or the tightened limit on a slippery road or in fog. The
-   * driving screen's halo and the Live Activity's speed colour tint from it; speeding itself is
+   * driving screen's halo tints from it, and the lock screen's limit colour steps by it; speeding itself is
    * judged by the detector.
    */
   speedingRatio: number | null;

@@ -13,8 +13,9 @@ import type { SpeedLimitClient } from '@/core/speedLimits/client';
 import type { WatchSpot } from '@/core/spots/types';
 import { createSqlJsDb } from '@/data/db/__fixtures__/sqljsDriver';
 import { createEventsRepo, createQueueRepo, createSamplesRepo, createSettingsRepo, createTripsRepo, migrate, type Db } from '@/data/db';
-import type { DriveDisplay, DriveDisplayState, SpeedCarry } from '@/drive/display';
+import type { DriveDisplay, DriveDisplayState } from '@/drive/display';
 import { speedTintOf } from '@/drive/displayTint';
+import { speedingExcess } from '@/ui/drive/halo';
 import { isManualDrop, readDropNotice, writeDropNotice } from '@/drive/dropNotice';
 import {
   createDriveHost,
@@ -101,15 +102,15 @@ function fakePlayer(): AlertPlayer & { delivered: AlertDecision[]; releases: str
   return self;
 }
 
-function fakeDisplay(running = false): DriveDisplay & { log: string[]; states: DriveDisplayState[]; carries: (SpeedCarry | null | undefined)[]; fronts: boolean[]; running: boolean } {
+function fakeDisplay(running = false): DriveDisplay & { log: string[]; states: DriveDisplayState[]; excesses: (number | null | undefined)[]; fronts: boolean[]; running: boolean } {
   const log: string[] = [];
   const states: DriveDisplayState[] = [];
-  const carries: (SpeedCarry | null | undefined)[] = [];
+  const excesses: (number | null | undefined)[] = [];
   const fronts: boolean[] = [];
   const d = {
     log,
     states,
-    carries,
+    excesses,
     fronts,
     running,
     setFront: (f: boolean) => void fronts.push(f),
@@ -117,9 +118,9 @@ function fakeDisplay(running = false): DriveDisplay & { log: string[]; states: D
       states.push(s);
       log.push(`start ${s.speed}/${s.limit}${s.stopped ? ' stopped' : ''}`);
     },
-    update: (s: DriveDisplayState, carry?: SpeedCarry | null) => {
+    update: (s: DriveDisplayState, excess?: number | null) => {
       states.push(s);
-      carries.push(carry);
+      excesses.push(excess);
       log.push(`update ${s.speed}/${s.limit}`);
     },
     refresh: (s: DriveDisplayState) => {
@@ -447,7 +448,7 @@ describe('a Start-card drive is on screen from the tap', () => {
 });
 
 describe('a drive', () => {
-  test('rows publish, the display wears the tint, the hint and the speed; the end finalizes and queues the upload, due at once', async () => {
+  test('rows publish, the display gets the drive start, the hint and how far over the limit; the end finalizes and queues the upload, due at once', async () => {
     const h = build();
     await h.host.boot();
     const published: number[] = [];
@@ -458,9 +459,12 @@ describe('a drive', () => {
     expect(update).toMatchObject({ unit: 'mph', points: null, pointsDelta: null, speeding: true, notDrivingAvailable: true, weatherKind: null, weatherText: null });
     expect(update.speedTint).toBe(speedTintOf(h.host.snapshot().speedingRatio, h.host.snapshot().limitMph, false));
     expect(update.speedTint).toMatch(/^#[0-9A-F]{6}$/);
-    // the halo's speed goes along, for the Live Activity to carry as the halo does
+    // how far over the limit the halo's speed is goes along, for the limit's colour step; the drive time counts from the drive's start
     const snap = h.host.snapshot();
-    expect(h.display.carries.at(-1)).toEqual({ mps: snap.speedMps, accel: snap.speedAccelMps2, at: snap.speedAt });
+    expect(h.display.excesses.at(-1)).toBe(speedingExcess(snap.speedingRatio, snap.judgedLimitMph));
+    expect(h.display.excesses.at(-1)).toBeGreaterThan(1);
+    expect(update.startedAt).toBe(snap.startedAt);
+    expect(typeof update.startedAt).toBe('number');
     expect(snap.speedMps).toBeCloseTo(25, 0);
     expect(h.display.log[0]).toMatch(/^start /);
     clock = T0 + 121_000;
@@ -2231,6 +2235,10 @@ describe('iOS: the push-to-start once the confirming rows are in (plan decision 
     await flush(h);
     expect(p.pushed).toHaveLength(1);
     expect(p.pushed[0]).toMatchObject({ clientTripId: NATIVE, leg: 0, startedAt: T0, state: { speed: 34, limit: 35, unit: 'mph', weatherKind: null } });
+    // exactly the server's strict contract (live-activity-start): no limit step, no drive start in the state
+    expect(Object.keys(p.pushed[0]!.state).sort()).toEqual(
+      ['accent', 'limit', 'notDrivingAvailable', 'skyLow', 'skyMid', 'skyTop', 'speed', 'speedTint', 'speeding', 'unit', 'weatherKind', 'weatherText']
+    );
     expect(h.scheduler.delays()).not.toContain(PUSH_START_WAIT_MS);
     await h.host.stop({ endOpenTrip: false });
   });
