@@ -267,7 +267,7 @@ struct LockScreenView: View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(alignment: .center, spacing: 20) {
         DriveTime(start: start)
-        LimitSign(limit: state.limit, unit: state.unit, level: stepOf(state), height: 56)
+        LimitSign(limit: state.limit, unit: state.unit, level: stepOf(state), height: 72)
       }
       WeatherLine(state: state)
       if state.notDrivingAvailable {

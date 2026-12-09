@@ -266,7 +266,10 @@ describe('live-drive: the widget extension target', () => {
     for (const region of ['.leading', '.bottom']) expect(src).toContain(`DynamicIslandExpandedRegion(${region})`);
     expect(src).not.toContain('DynamicIslandExpandedRegion(.trailing)');
     const lock = view('LockScreenView');
-    expect(lock).toMatch(/HStack\(alignment: \.center, spacing: 20\) \{\s*DriveTime\(start: start\)\s*LimitSign\(limit: state\.limit, unit: state\.unit, level: stepOf\(state\), height: 56\)\s*\}/);
+    expect(lock).toMatch(/HStack\(alignment: \.center, spacing: 20\) \{\s*DriveTime\(start: start\)\s*LimitSign\(limit: state\.limit, unit: state\.unit, level: stepOf\(state\), height: 72\)\s*\}/);
+    // the tallest banner (sign row, weather line and hint, 6 pt apart, 14 pt padding) stays inside
+    // iOS's 160 pt lock-screen Live Activity
+    expect(14 + 72 + 6 + 13 * 1.193 + 6 + 13 * 1.193 + 14).toBeLessThanOrEqual(160);
     expect(lock).toMatch(/WeatherLine\(state: state\)[\s\S]*NotDrivingHint\(state: state\)/);
     expect(src).toContain('LockScreenView(state: state, start: DriveClock.start(state, context.attributes))');
     expect(src).toMatch(/DynamicIslandExpandedRegion\(\.leading\) \{\s*VStack\(alignment: \.leading, spacing: 0\) \{\s*IslandLimit\(limit: state\.limit, level: stepOf\(state\), size: 40\)\s*Text\(Copy\.speedLimit\)/);
@@ -355,12 +358,12 @@ describe('live-drive: the widget extension target', () => {
     // the round sign's number is held inside the ring
     expect(sign).toMatch(/\.frame\(width: \(height - 2 \* ring\) \* 0\.8\)/);
 
-    // with these numbers the lock screen's 56 pt plate leaves 5 pt between the border and the
+    // with these numbers the lock screen's 72 pt plate leaves over 6 pt between the border and the
     // legend's top, above the number and under it
-    const w = 56 * 0.8;
+    const w = 72 * 0.8;
     const edge = 2 + Math.max(1.5, w * 0.025);
-    const gap = (56 - 2 * edge - 2.4 * 56 * 0.167 * 0.705 - 56 * 0.46 * 0.705) / 3;
-    expect(gap).toBeGreaterThan(4.5);
+    const gap = (72 - 2 * edge - 2.4 * 72 * 0.167 * 0.705 - 72 * 0.46 * 0.705) / 3;
+    expect(gap).toBeGreaterThan(6);
   });
 
   it('an unknown limit reads "-" on the sign and in the island, never "0"; the step and the drive start cross every bridge', () => {
