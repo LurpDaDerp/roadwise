@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useState, type ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -73,9 +73,14 @@ export function FloatingTabBar({ state, descriptors, navigation, insets }: Float
   // transition that fails to run lands the disc at once rather than leaving that icon on the pill.
   const spring = t.motion.spring.snappy;
   const slide = t.reduceMotion ? undefined : LinearTransition.springify().damping(spring.damping).stiffness(spring.stiffness).mass(spring.mass);
-  // The pill keeps clear of a side safe area (an iPhone Duo's outer camera) and, on a large
-  // window, keeps to the page's centred column. Both are 0 on a phone held upright.
+  // Held upright, the pill keeps clear of a side safe area (an iPhone Duo's outer camera; 0 on
+  // every other upright phone); a phone turned sideways keeps its old 24 pt sides. On a large window
+  // it keeps to the page's centred column (0 on a phone either way up).
   const safe = useSafeAreaInsets();
+  const win = useWindowDimensions();
+  const upright = win.height > win.width;
+  const sideL = upright ? safe.left : 0;
+  const sideR = upright ? safe.right : 0;
   const { margin } = useReadableLayout();
 
   return (
@@ -83,8 +88,8 @@ export function FloatingTabBar({ state, descriptors, navigation, insets }: Float
       style={{
         paddingBottom: Math.max(insets.bottom, t.space.md),
         paddingTop: t.space.sm,
-        paddingLeft: SIDE + safe.left + margin,
-        paddingRight: SIDE + safe.right + margin,
+        paddingLeft: SIDE + sideL + margin,
+        paddingRight: SIDE + sideR + margin,
       }}
     >
       {/* A short fade so content scrolling under the band dissolves instead of being cut. */}

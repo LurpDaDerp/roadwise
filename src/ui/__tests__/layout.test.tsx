@@ -136,7 +136,9 @@ describe('phones look exactly as before', () => {
     expect(StyleSheet.flatten(screen.getByTestId('page').props.style)).toMatchObject({ paddingHorizontal: 0 });
   });
 
-  test.each(upright.filter((p) => p.ins.left === 0 && p.ins.right === 0))('$name: the tab bar keeps its 24 pt sides', async (win) => {
+  // Every phone either way up, sideways ones with their 48 to 59 pt side insets included (only the
+  // Duo's upright outer screen, with its side column, steps in: the test at the end).
+  test.each(PHONES.filter((p) => !(p.h > p.w && (p.ins.left > 0 || p.ins.right > 0))))('$name: the tab bar keeps its 24 pt sides', async (win) => {
     await at(win, <FloatingTabBar {...tabProps()} />);
     const band = StyleSheet.flatten(screen.getByTestId('tab-bar').parent!.props.style);
     expect(band).toMatchObject({ paddingLeft: 24, paddingRight: 24 });
