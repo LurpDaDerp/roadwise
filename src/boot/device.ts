@@ -34,7 +34,7 @@ import { cancelCommuteHeadsUpsLazily } from '@/features/weather/cancelHeadsUps';
 import { COMMUTE_HEADS_UP_KEY } from '@/features/weather/commuteSetting';
 import { sweepShareImages } from '@/lib/shareImages';
 
-import { autoDetectOff } from './autoDetect';
+import { autoDetectOff, CAR_ONLY_KEY } from './autoDetect';
 
 /** Where the owner is remembered. The wipe clears it too, and it is rewritten straight after. */
 export const LAST_USER_KEY = 'device.lastUserId';
@@ -121,6 +121,8 @@ export const SIGN_OUT_SETTINGS: readonly string[] = [
   SPOTS_META_KEY,
   RESTORED_AT_KEY,
   RESTORE_CURSOR_KEY,
+  // "Only with my car" (Settings › Your car): it goes with the paired cars, which native's wipe takes.
+  CAR_ONLY_KEY,
 ];
 
 /** How long a wipe waits for the drive summaries to be cancelled before going on without it. */

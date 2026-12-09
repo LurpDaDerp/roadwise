@@ -41,9 +41,11 @@ object DetectSelfTest {
       val current = objects(v.getJSONArray("current")).map { o -> CarPort(o.getString("uid"), o.getString("type")) }
       val pairedList = v.getJSONArray("paired")
       val paired = (0 until pairedList.length()).map { pairedList.getString(it) }
+      val linked = DetectPolicy.carLinked(current, paired)
       JSONObject()
-        .put("linked", DetectPolicy.carLinked(current, paired))
+        .put("linked", linked)
         .put("most", DetectPolicy.carMostOfDrive(int(v, "withRows"), int(v, "rows")))
+        .put("gate", DetectPolicy.carGate(v.optBoolean("carOnly", false), paired.size, linked))
     }
     "start" -> start(v)
     "summary" -> {

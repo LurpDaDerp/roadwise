@@ -297,6 +297,13 @@ fun DetectPolicy.carLinked(current: List<CarPort>, paired: List<String>): Boolea
 /** CarPlay (`carAudio`) is among the current outputs: a car for certain, which a paired Bluetooth output is not. */
 fun DetectPolicy.carPlayOn(current: List<CarPort>): Boolean = current.any { o -> o.type == "carAudio" }
 
+/**
+ * "Only with my car" (`carOnly`): on, with a car paired, an automatic drive may start (by any path)
+ * only while the car link is up; with no paired car it is ignored. Start drives never pass here.
+ */
+fun DetectPolicy.carGate(carOnly: Boolean, pairedCars: Int, linked: Boolean): Boolean =
+  !carOnly || pairedCars <= 0 || linked
+
 /** "Most of the drive": an output current for more than half the rows of a drive of 2 min or more. */
 fun DetectPolicy.carMostOfDrive(withRows: Int, rows: Int): Boolean =
   rows >= CAR_DRIVE_MIN_ROWS && withRows > rows * CAR_DRIVE_SHARE_MIN

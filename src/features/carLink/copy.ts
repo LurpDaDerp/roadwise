@@ -43,6 +43,12 @@ export const carCopy = {
     forgetLabel: (name: string) => `Forget ${name}`,
     note: 'With your car paired, drives start and end on time, passenger rides are spotted, and RoadWise remembers where you parked. Your audio isn’t affected.',
     failed: 'That didn’t work. Try again.',
+    /** "Only with my car": automatic drives start only with the paired car connected. */
+    carOnly: {
+      title: 'Only with my car',
+      hint: 'Automatic drives need your car connected',
+      noCar: 'Pair your car first',
+    },
   },
   /** "Are you driving?": the note on an automatic drive whose route never held the car (`src/drive/passengerCheck.ts`). */
   passenger: {

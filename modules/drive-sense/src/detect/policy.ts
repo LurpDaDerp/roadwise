@@ -534,6 +534,16 @@ export function carPlayOn(current: readonly CarPort[]): boolean {
   return current.some((o) => o.type === 'carAudio');
 }
 
+/**
+ * "Only with my car" (Settings › Your car, `carOnly`): an automatic drive may start (any of its
+ * paths: the speed evidence, slow traffic, the car link) only while the car link is up. With no
+ * paired car the setting is ignored, so automatic drives keep working as before. Start-card drives
+ * never pass through it.
+ */
+export function carGate(carOnly: boolean, pairedCars: number, linked: boolean): boolean {
+  return !carOnly || pairedCars <= 0 || linked;
+}
+
 /** "Most of the drive": an output current for more than half the rows of a drive of 2 min or more. */
 export function carMostOfDrive(withRows: number, rows: number): boolean {
   return rows >= DETECT.CAR_DRIVE_MIN_ROWS && withRows > rows * DETECT.CAR_DRIVE_SHARE_MIN;

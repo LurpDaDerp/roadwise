@@ -218,6 +218,9 @@ extension DetectPolicy {
     current.contains { $0.type == "carAudio" }
   }
 
+  /// policy.ts `carGate`: "Only with my car" on and a car paired, an automatic start needs the link.
+  static func carGate(carOnly: Bool, pairedCars: Int, linked: Bool) -> Bool { !carOnly || pairedCars <= 0 || linked }
+
   /// policy.ts `carMostOfDrive`: current for more than half the rows of a drive of 2 min or more.
   static func carMostOfDrive(_ withRows: Int, _ rows: Int) -> Bool {
     rows >= CAR_DRIVE_MIN_ROWS && Double(withRows) > Double(rows) * CAR_DRIVE_SHARE_MIN

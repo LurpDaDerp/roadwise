@@ -3,7 +3,7 @@
  * Settings › Your car, the pairing screen and Home's card, over the fake detector's car link
  * (Android's words and its Nearby devices ask: carLinkAndroid.test.tsx).
  */
-import { act, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { createFakeDriveDetect, type CarLinkState, type CarOutput } from '@drive-sense';
 import { appWorld, clearQueryClients, tap } from '@/features/permissions/__fixtures__/harness';
@@ -16,11 +16,20 @@ import { CAR_CARD_DISMISSED_KEY, carRowLine, carSuggestion, looksLikeHeadphones,
 import { HomeCarCard } from '../PairCarCard';
 
 let mockDetect = createFakeDriveDetect();
+/** "Only with my car" as stored, each choice handed over, and the Automatic drives switch. */
+let mockCarOnly = { stored: false, handed: [] as boolean[], autoEnabled: true };
+const mockSetAutoDrives = jest.fn(async (_on: boolean) => ({ state: 'on' }));
 jest.mock('../port', () => ({
   readCarLink: () => mockDetect.carLinkState().catch(() => null),
   pairCar: (uid: string) => mockDetect.pairCar(uid),
   forgetCar: (uid: string) => mockDetect.forgetCar(uid),
   notMyCar: (uid: string) => mockDetect.notMyCar(uid),
+  readCarOnly: async () => mockCarOnly.stored,
+  setCarOnlyStart: async (_db: unknown, on: boolean) => {
+    mockCarOnly.stored = on;
+    mockCarOnly.handed.push(on);
+  },
+  readAutoDetectEnabled: async () => mockCarOnly.autoEnabled,
   onCarLink: (fn: (s: CarLinkState) => void) => {
     const sub = mockDetect.addListener('carLink', fn);
     return () => sub.remove();
@@ -32,6 +41,7 @@ let mockAuto: { state: string } = { state: 'on' };
 jest.mock('@/features/autoDrives/useAutoDrives', () => ({
   useAutoDrives: () => mockAuto,
   autoDrivesOn: (a: { state: string }) => a.state === 'on',
+  setAutoDrivesEnabled: (on: boolean) => mockSetAutoDrives(on),
 }));
 const mockPush = jest.fn();
 jest.mock('@/data/supabase/client', () => ({ supabase: {} }));
@@ -52,6 +62,8 @@ const drive = (outputs: CarOutput[], i: number) => ({ driveId: `0f8fad5b-d9cb-46
 
 beforeEach(() => {
   mockDetect = createFakeDriveDetect();
+  mockCarOnly = { stored: false, handed: [], autoEnabled: true };
+  mockSetAutoDrives.mockClear();
   mockAuto = { state: 'on' };
   mockPush.mockClear();
   mockAskBluetooth.mockReset();
@@ -235,6 +247,87 @@ describe('the pairing screen', () => {
     await waitFor(() => expect(screen.getByText(carCopy.screen.full)).toBeTruthy());
     expect(screen.getByTestId('car-use')).toBeDisabled();
     expect(screen.getByTestId('car-note')).toHaveTextContent(carCopy.screen.note);
+  });
+});
+
+describe('Only with my car', () => {
+  const flip = async (on: boolean) => {
+    const sw = await screen.findByTestId('car-only-switch');
+    await act(async () => {
+      fireEvent(sw, 'valueChange', on);
+    });
+  };
+
+  it('is grayed out, off and read as disabled with no car paired; flipping it does nothing', async () => {
+    mockCarOnly.stored = true;
+    const w = await appWorld();
+    await w.render(<CarScreen />);
+    const sw = await screen.findByTestId('car-only-switch');
+    expect(sw).toBeDisabled();
+    expect(sw.props.accessibilityState).toEqual(expect.objectContaining({ disabled: true }));
+    expect(sw.props.value).toBe(false);
+    expect(screen.getByText(carCopy.screen.carOnly.noCar, { includeHiddenElements: true })).toBeTruthy();
+    expect(sw.props.accessibilityLabel).toBe(`${carCopy.screen.carOnly.title}, ${carCopy.screen.carOnly.noCar}`);
+    const before = mockCarOnly.handed.length;
+    await flip(true);
+    expect(mockCarOnly.handed.slice(before)).not.toContain(true);
+    expect(mockSetAutoDrives).not.toHaveBeenCalled();
+  });
+
+  it('with a car paired: turning it on stores it and turns automatic drives on; turning it off leaves them on', async () => {
+    mockDetect.setCarRoute([civic]);
+    await mockDetect.pairCar(civic.uid);
+    mockCarOnly.autoEnabled = false;
+    const w = await appWorld();
+    await w.render(<CarScreen />);
+    await waitFor(() => expect(screen.getByTestId('car-only-switch')).not.toBeDisabled());
+    expect(screen.getByText(carCopy.screen.carOnly.hint, { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByTestId('car-only-switch').props.value).toBe(false);
+    await flip(true);
+    await waitFor(() => expect(mockSetAutoDrives).toHaveBeenCalledWith(true));
+    expect(mockCarOnly.handed).toEqual([true]);
+    expect(screen.getByTestId('car-only-switch').props.value).toBe(true);
+    mockCarOnly.autoEnabled = true;
+    await flip(false);
+    await waitFor(() => expect(mockCarOnly.handed).toEqual([true, false]));
+    expect(mockSetAutoDrives).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('car-only-switch').props.value).toBe(false);
+  });
+
+  it('turning it on with automatic drives already on leaves them alone', async () => {
+    mockDetect.setCarRoute([civic]);
+    await mockDetect.pairCar(civic.uid);
+    const w = await appWorld();
+    await w.render(<CarScreen />);
+    await waitFor(() => expect(screen.getByTestId('car-only-switch')).not.toBeDisabled());
+    await flip(true);
+    await waitFor(() => expect(mockCarOnly.handed).toEqual([true]));
+    expect(mockSetAutoDrives).not.toHaveBeenCalled();
+  });
+
+  it('forgetting the last car turns it off (pairing a car later does not bring it back)', async () => {
+    mockDetect.setCarRoute([civic]);
+    await mockDetect.pairCar(civic.uid);
+    mockCarOnly.stored = true;
+    const w = await appWorld();
+    await w.render(<CarScreen />);
+    await waitFor(() => expect(screen.getByTestId('car-only-switch').props.value).toBe(true));
+    await tap('car-forget-0');
+    await waitFor(() => expect(screen.getByTestId('car-only-switch')).toBeDisabled());
+    expect(screen.getByTestId('car-only-switch').props.value).toBe(false);
+    await waitFor(() => expect(mockCarOnly.handed).toEqual([false]));
+    expect(mockCarOnly.stored).toBe(false);
+    await tap('car-use');
+    await waitFor(() => expect(screen.getByTestId('car-only-switch')).not.toBeDisabled());
+    expect(screen.getByTestId('car-only-switch').props.value).toBe(false);
+  });
+
+  it('is not shown where automatic drives can’t run', async () => {
+    mockAuto = { state: 'unsupported' };
+    const w = await appWorld();
+    await w.render(<CarScreen />);
+    await waitFor(() => expect(screen.getByTestId('car-nothing')).toBeTruthy());
+    expect(screen.queryByTestId('car-only-switch')).toBeNull();
   });
 });
 

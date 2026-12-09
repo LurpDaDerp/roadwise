@@ -291,7 +291,8 @@ internal fun DriveDetector.candidateTick(r: DriveDetectRecord, now: Double) {
  * One watch row: into the buffer; a trusted row at 10 mph or more with no fresh walk, run or ride
  * report is a vehicle sign; then the speed evidence, slow traffic and the car link (a paired car or
  * Android Auto connected: two trusted rows at 5 mph or more with fresh car motion; Android Auto at
- * 15 mph or more without it too), each confirming on its own.
+ * 15 mph or more without it too), each confirming on its own, and none while "Only with my car"
+ * holds the start ([CarLink.autoStartAllowed]).
  */
 internal fun DriveDetector.candidateRow(d: DetectRow, body: Map<String, Any?>) {
   buffer.append(d, body)
@@ -300,7 +301,10 @@ internal fun DriveDetector.candidateRow(d: DetectRow, body: Map<String, Any?>) {
   if (DetectPolicy.moving(d) && !veto) lastVehicleTs = d.ts
   val step = DetectPolicy.confirmStep(confirmState, d, TriggerKind.AUTO, veto = veto, carFresh = carFresh())
   confirmState = step.state
-  if (step.confirmed) {
+  // "Only with my car": a drive starts only while the paired car is connected. The evidence keeps
+  // building meanwhile, so the car connecting mid-watch starts it on the next row.
+  val carOk = carLink.autoStartAllowed()
+  if (step.confirmed && carOk) {
     confirm(confirmState.runStartTs)
     return
   }
@@ -308,6 +312,7 @@ internal fun DriveDetector.candidateRow(d: DetectRow, body: Map<String, Any?>) {
   slowState = slow.state
   val link = DetectPolicy.linkStep(linkState, d, linked = carLink.linked)
   linkState = link.state
+  if (!carOk) return
   if (slow.confirmed) {
     confirm(slowState.runStartTs)
   } else if (link.confirmed) {

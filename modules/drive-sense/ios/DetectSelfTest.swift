@@ -59,7 +59,9 @@ enum DetectSelfTest {
       }
       let paired = pairedList.compactMap { $0 as? String }
       guard current.count == list.count, paired.count == pairedList.count else { return nil }
-      return ["linked": DetectPolicy.carLinked(current, paired: paired), "most": DetectPolicy.carMostOfDrive(Int(withRows), Int(rows))]
+      let linked = DetectPolicy.carLinked(current, paired: paired)
+      let gate = DetectPolicy.carGate(carOnly: (v["carOnly"] as? Bool) ?? false, pairedCars: paired.count, linked: linked)
+      return ["linked": linked, "most": DetectPolicy.carMostOfDrive(Int(withRows), Int(rows)), "gate": gate]
     case "summary":
       guard let list = v["activities"] as? [Any], let now = jsonNumber(v["now"]) else { return nil }
       let acts = list.compactMap { activityOf($0) }

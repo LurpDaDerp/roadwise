@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { MISMATCH_CAP, type Mismatch, type SelfTestDiff, type VectorDiff } from '../selfTest';
 import {
   candidateDue,
+  carGate,
   carLinked,
   carMostOfDrive,
   CONFIRM_START,
@@ -128,8 +129,10 @@ export function runDetectRow(v: DetectRowInputs): DetectActual {
       }
       return { confirmedAt: null, runStartTs: null };
     }
-    case 'car':
-      return { linked: carLinked(v.current, v.paired), most: carMostOfDrive(v.withRows, v.rows) };
+    case 'car': {
+      const linked = carLinked(v.current, v.paired);
+      return { linked, most: carMostOfDrive(v.withRows, v.rows), gate: carGate(v.carOnly === true, v.paired.length, linked) };
+    }
     case 'start': {
       const hit = runConfirm({ trigger: v.trigger, rows: v.rows, car: v.car });
       if (hit === null) return { confirmedAt: null, start: null };

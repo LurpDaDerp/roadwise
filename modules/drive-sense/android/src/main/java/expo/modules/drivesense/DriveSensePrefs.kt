@@ -37,6 +37,8 @@ object DriveSensePrefs {
   private const val STEPS_BOOT = "stepsBoot"
   /** Settings › Notifications › "Drive started" switched off ([DriveStartNote]); absent is on. */
   private const val DRIVE_START_NOTE_OFF = "driveStartNoteOff"
+  /** Settings › Your car › "Only with my car" ([expo.modules.drivesense.detect.CarLink.autoStartAllowed]); absent is off. */
+  private const val CAR_ONLY = "carOnly"
 
   @Volatile
   private var prefs: SharedPreferences? = null
@@ -102,6 +104,13 @@ object DriveSensePrefs {
     get() = p.getBoolean(DRIVE_START_NOTE_OFF, false)
     set(v) {
       p.edit().putBoolean(DRIVE_START_NOTE_OFF, v).commit()
+    }
+
+  /** "Only with my car" is on (JS `setCarOnly(true)`); a drive may start in a new process, so commit. */
+  var carOnly: Boolean
+    get() = p.getBoolean(CAR_ONLY, false)
+    set(v) {
+      p.edit().putBoolean(CAR_ONLY, v).commit()
     }
 
   /** What the retired forgot-to-start reminder left on file goes (detector thread, once per process). */

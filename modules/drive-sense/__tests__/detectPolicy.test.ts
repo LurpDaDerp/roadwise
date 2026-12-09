@@ -8,6 +8,7 @@ import {
   AUTO_TRIGGER,
   autoHoldMs,
   candidateDue,
+  carGate,
   CONFIRM_START,
   confirmStep,
   DETECT,
@@ -489,5 +490,33 @@ describe('properties', () => {
 
   test('distances: 150 m north is 150 m', () => {
     expect(distanceM({ lat: 47.6, lng: -122.33 }, { lat: 47.6 + 150 / ((DETECT.EARTH_RADIUS_M * Math.PI) / 180), lng: -122.33 })).toBeCloseTo(150, 6);
+  });
+});
+
+describe('Only with my car (carGate)', () => {
+  test('holds an automatic start until the car is connected, and is ignored with no car paired', () => {
+    expect(carGate(false, 1, false)).toBe(true);
+    expect(carGate(true, 1, false)).toBe(false);
+    expect(carGate(true, 2, true)).toBe(true);
+    expect(carGate(true, 0, false)).toBe(true);
+  });
+
+  test('the speed evidence keeps building while held, so the car connecting starts the drive on the next row', () => {
+    let s = CONFIRM_START;
+    let held = 0;
+    let startedAt = -1;
+    for (let i = 0; i <= 40; i++) {
+      const r = { ts: 1_760_000_000_000 + i * 1000, lat: 47.6, lng: -122.33, hAcc: 5, speed: 40 * MPS_PER_MPH, speedAcc: 0.5, gnssValid: true };
+      const step = confirmStep(s, r, 'auto');
+      s = step.state;
+      const open = carGate(true, 1, i >= 20);
+      if (step.confirmed && !open) held++;
+      if (step.confirmed && open) {
+        startedAt = i;
+        break;
+      }
+    }
+    expect(held).toBeGreaterThan(0);
+    expect(startedAt).toBe(20);
   });
 });

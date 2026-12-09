@@ -125,7 +125,8 @@ export function LinkRow({
 /**
  * A switch row with the leading mark of the rows around it (`ToggleRow`'s behaviour: a tap anywhere
  * on the row flips it, and the switch is the one accessible element, named with the line under the
- * title). The test ID is the switch's.
+ * title). `disabled`: grayed out, nothing flips it, and screen readers read the switch as dimmed.
+ * The test ID is the switch's.
  */
 export function SwitchRow({
   icon,
@@ -133,6 +134,7 @@ export function SwitchRow({
   subtitle,
   value,
   onValueChange,
+  disabled = false,
   testID,
 }: {
   icon: IconName;
@@ -140,14 +142,17 @@ export function SwitchRow({
   subtitle?: string;
   value: boolean;
   onValueChange: (next: boolean) => void;
+  disabled?: boolean;
   testID?: string;
 }) {
   const th = useTheme();
   return (
     <Pressable
       accessible={false}
+      disabled={disabled}
       onPress={() => onValueChange(!value)}
       style={({ pressed }) => ({
+        opacity: disabled ? 0.5 : 1,
         minHeight: 56,
         flexDirection: 'row',
         alignItems: 'center',
@@ -173,6 +178,8 @@ export function SwitchRow({
         accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
         value={value}
         onValueChange={onValueChange}
+        disabled={disabled}
+        accessibilityState={disabled ? { disabled: true } : undefined}
         trackColor={{ true: th.colors.accent, false: th.colors.border }}
         ios_backgroundColor={th.colors.border}
         thumbColor="#FFFFFF"

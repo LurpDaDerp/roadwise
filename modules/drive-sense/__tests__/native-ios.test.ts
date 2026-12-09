@@ -1018,11 +1018,33 @@ describe('iOS drive detector: the policy and the journal (text)', () => {
   });
 });
 
+// "Only with my car": an automatic drive starts only while the paired car is connected.
+describe('iOS drive detector: Only with my car (text)', () => {
+  it('holds every automatic start path on the gate, after each path has taken the row, and never a Start drive', () => {
+    const row = fn(detector(), 'func onRow(');
+    expect(row).toMatch(/let carOk = kind != "auto" \|\| CarLink\.shared\.autoStartAllowed/);
+    // the speed evidence keeps building while held; slow traffic and the link step too, then the gate
+    expect(row).toMatch(/confirmState = step\.state\s*let carOk/);
+    expect(row).toMatch(/linkState = link\.state\s*guard carOk else \{ return \}\s*if slowStep\.confirmed/);
+    // the gate is the shared policy over the switch, the paired cars and the link
+    expect(code('CarLink.swift')).toMatch(/var autoStartAllowed: Bool \{ DetectPolicy\.carGate\(carOnly: Self\.carOnly, pairedCars: rec\.cars\.count, linked: linked\) \}/);
+    expect(code('DetectStartPolicy.swift')).toMatch(/static func carGate\(carOnly: Bool, pairedCars: Int, linked: Bool\) -> Bool \{ !carOnly \|\| pairedCars <= 0 \|\| linked \}/);
+  });
+
+  it('keeps the switch natively (stored only when on), set from JS on main, and turns it off at the wipe', () => {
+    const link = code('CarLink.swift');
+    expect(link).toMatch(/static let carOnlyKey = "drivesense\.carOnly"/);
+    expect(link).toMatch(/static var carOnly: Bool \{ UserDefaults\.standard\.bool\(forKey: carOnlyKey\) \}/);
+    expect(fn(link, 'func wipe(')).toMatch(/Self\.setCarOnly\(false\)/);
+    expect(detectCode()).toMatch(/AsyncFunction\("setCarOnly"\) \{ \(on: Bool, promise: Promise\) in\s*CarLink\.setCarOnly\(on\)\s*promise\.resolve\(nil\)\s*\}\.runOnQueue\(\.main\)/);
+  });
+});
+
 // Round 11: the slow-traffic path, the car link start and the car link itself.
 describe('iOS drive detector: slow traffic and the car link (text)', () => {
   it('a candidate row runs the speed evidence, then slow traffic and the car link (auto only), each confirming from its own run start', () => {
     const row = fn(detector(), 'func onRow(');
-    expect(row).toMatch(/if step\.confirmed \{\s*confirm\(kind, from: confirmState\.runStartTs\)\s*return\s*\}\s*guard kind == "auto" else \{ return \}/);
+    expect(row).toMatch(/if step\.confirmed && carOk \{\s*confirm\(kind, from: confirmState\.runStartTs\)\s*return\s*\}\s*guard kind == "auto" else \{ return \}/);
     expect(row).toMatch(/let slowStep = DetectPolicy\.slowTrafficStep\(slowState, d\)\s*slowState = slowStep\.state/);
     expect(row).toMatch(/let link = DetectPolicy\.linkStep\(linkState, d, linked: CarLink\.shared\.linked\)\s*linkState = link\.state/);
     // the link's on-foot mark: every live report while a candidate watches

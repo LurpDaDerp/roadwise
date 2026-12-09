@@ -112,6 +112,12 @@ public final class DriveDetectModule: Module, DriveSenseEventSink {
       promise.resolve(nil)
     }.runOnQueue(.main)
 
+    // Settings › Your car › "Only with my car": automatic drives start only with the car connected.
+    AsyncFunction("setCarOnly") { (on: Bool, promise: Promise) in
+      CarLink.setCarOnly(on)
+      promise.resolve(nil)
+    }.runOnQueue(.main)
+
     // The car link (round 11): the audio route's Bluetooth and CarPlay outputs, read only; the
     // paired cars live natively, so the detector reads them with no JS. Each answers the state.
     AsyncFunction("carLinkState") { (promise: Promise) in

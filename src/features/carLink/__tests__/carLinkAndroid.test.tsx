@@ -3,7 +3,7 @@
  * iPhone (carLink.test.tsx), with Android's words (this phone, Android Auto) and Nearby devices asked
  * before Use this car (ruling 14), never after.
  */
-import { act, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { createFakeDriveDetect, type CarLinkState, type CarOutput } from '@drive-sense';
 import { appWorld, clearQueryClients, tap } from '@/features/permissions/__fixtures__/harness';
@@ -15,11 +15,20 @@ import { CarSettingRow } from '../CarSettingRow';
 import { HomeCarCard } from '../PairCarCard';
 
 let mockDetect = createFakeDriveDetect();
+/** "Only with my car" as stored, each choice handed over, and the Automatic drives switch. */
+let mockCarOnly = { stored: false, handed: [] as boolean[], autoEnabled: true };
+const mockSetAutoDrives = jest.fn(async (_on: boolean) => ({ state: 'on' }));
 jest.mock('../port', () => ({
   readCarLink: () => mockDetect.carLinkState().catch(() => null),
   pairCar: (uid: string) => mockDetect.pairCar(uid),
   forgetCar: (uid: string) => mockDetect.forgetCar(uid),
   notMyCar: (uid: string) => mockDetect.notMyCar(uid),
+  readCarOnly: async () => mockCarOnly.stored,
+  setCarOnlyStart: async (_db: unknown, on: boolean) => {
+    mockCarOnly.stored = on;
+    mockCarOnly.handed.push(on);
+  },
+  readAutoDetectEnabled: async () => mockCarOnly.autoEnabled,
   onCarLink: (fn: (s: CarLinkState) => void) => {
     const sub = mockDetect.addListener('carLink', fn);
     return () => sub.remove();
@@ -32,6 +41,7 @@ let mockAuto: { state: string } = { state: 'on' };
 jest.mock('@/features/autoDrives/useAutoDrives', () => ({
   useAutoDrives: () => mockAuto,
   autoDrivesOn: (a: { state: string }) => a.state === 'on',
+  setAutoDrivesEnabled: (on: boolean) => mockSetAutoDrives(on),
 }));
 const mockPush = jest.fn();
 jest.mock('@/data/supabase/client', () => ({ supabase: {} }));
@@ -47,6 +57,8 @@ jest.mock('expo-router', () => ({
 
 beforeEach(() => {
   mockDetect = createFakeDriveDetect();
+  mockCarOnly = { stored: false, handed: [], autoEnabled: true };
+  mockSetAutoDrives.mockClear();
   mockAuto = { state: 'on' };
   mockPush.mockClear();
   mockAskBluetooth.mockReset();
@@ -60,6 +72,26 @@ describe('on Android (the same screens; Android Auto in CarPlay’s place, Nearb
   runAs('android');
   const auto: CarOutput = { uid: 'android-auto', name: 'Android Auto', type: 'carAudio' };
   const civicAndroid: CarOutput = { uid: '00:11:22:33:44:55', name: 'Civic', type: 'bluetoothA2DP' };
+
+  it('Only with my car works as on iPhone: grayed out until a car is paired, then on turns automatic drives on, and forgetting the car turns it off', async () => {
+    mockDetect.setCarRoute([civicAndroid]);
+    mockCarOnly.autoEnabled = false;
+    const w = await appWorld();
+    await w.render(<CarScreen />);
+    expect(await screen.findByTestId('car-only-switch')).toBeDisabled();
+    await tap('car-use');
+    await waitFor(() => expect(screen.getByTestId('car-only-switch')).not.toBeDisabled());
+    await act(async () => {
+      fireEvent(screen.getByTestId('car-only-switch'), 'valueChange', true);
+    });
+    await waitFor(() => expect(mockSetAutoDrives).toHaveBeenCalledWith(true));
+    expect(mockCarOnly.handed).toEqual([true]);
+    await tap('car-forget-0');
+    await waitFor(() => expect(screen.getByTestId('car-only-switch')).toBeDisabled());
+    // Android's switch carries its state as `on`.
+    expect(screen.getByTestId('car-only-switch').props.on).toBe(false);
+    await waitFor(() => expect(mockCarOnly.handed).toEqual([true, false]));
+  });
 
   it('says this phone and Android Auto; Use this car asks Nearby devices first, then pairs, and asks nothing after', async () => {
     mockDetect.setCarRoute([civicAndroid]);

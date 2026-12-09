@@ -21,7 +21,10 @@ extension DriveDetector {
       if kind == "auto" && DetectPolicy.moving(d) && !veto { lastVehicleTs = d.ts }
       let step = DetectPolicy.confirmStep(confirmState, d, kind, veto: veto, carFresh: kind == "auto" && carFresh())
       confirmState = step.state
-      if step.confirmed {
+      // "Only with my car": an automatic drive starts only while the paired car is connected. The
+      // evidence keeps building meanwhile, so the car connecting mid-watch starts it on the next row.
+      let carOk = kind != "auto" || CarLink.shared.autoStartAllowed
+      if step.confirmed && carOk {
         confirm(kind, from: confirmState.runStartTs)
         return
       }
@@ -31,6 +34,7 @@ extension DriveDetector {
       slowState = slowStep.state
       let link = DetectPolicy.linkStep(linkState, d, linked: CarLink.shared.linked)
       linkState = link.state
+      guard carOk else { return }
       if slowStep.confirmed {
         confirm(kind, from: slowState.runStartTs)
       } else if link.confirmed {

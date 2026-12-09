@@ -2,18 +2,22 @@
 // connected now (up to 3, family cars), see the paired ones and forget any. The output connected now
 // is offered first; with several connected, each can be chosen. A name that reads like headphones
 // or a hearing aid can't be paired (CarPlay and Android Auto always can). Nothing pairs without the
-// tap; on Android 12+ the tap asks for Nearby devices first (`useCarLink`).
+// tap; on Android 12+ the tap asks for Nearby devices first (`useCarLink`). "Only with my car"
+// holds automatic drives until the paired car is connected (`useCarOnly`); it shows where the phone
+// runs automatic drives, grayed out until a car is paired.
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import type { CarLinkState, CarOutput } from '@drive-sense';
-import { Section, TopBar } from '@/features/settings/parts';
+import { useAutoDrives } from '@/features/autoDrives/useAutoDrives';
+import { Section, SwitchRow, TopBar } from '@/features/settings/parts';
 import { Banner, Button, ListRow, Screen, Skeleton, Text, useTheme } from '@/ui';
 
 import { carCopy } from './copy';
 import { canPair, CARS_MAX, isPaired, outputKind, outputName, preselect } from './model';
 import { useCarLink } from './useCarLink';
+import { useCarOnly } from './useCarOnly';
 
 const copy = carCopy.screen;
 
@@ -107,10 +111,30 @@ function CarLinkBody({ state, failed, onPair, onForget }: { state: CarLinkState;
   );
 }
 
+/** "Only with my car": grayed out, and off, until a car is paired. */
+function CarOnlyRow({ pairedCars }: { pairedCars: number | null }) {
+  const carOnly = useCarOnly(pairedCars);
+  return (
+    <Section testID="car-only">
+      <SwitchRow
+        icon="link-outline"
+        title={copy.carOnly.title}
+        subtitle={carOnly.disabled ? copy.carOnly.noCar : copy.carOnly.hint}
+        value={carOnly.value}
+        onValueChange={carOnly.flip}
+        disabled={carOnly.disabled}
+        testID="car-only-switch"
+      />
+    </Section>
+  );
+}
+
 /** `/settings/car`: Your car. */
 export function CarScreen() {
   const link = useCarLink({ askIfPaired: true });
   const { view } = link;
+  // A phone that can't run automatic drives (no detector, Android without Play services) has nothing to hold.
+  const auto = useAutoDrives();
   return (
     <Screen scroll testID="car-screen">
       <TopBar title={copy.title} />
@@ -119,6 +143,7 @@ export function CarScreen() {
       </Text>
       {view.status === 'loading' ? <Skeleton width="100%" height={56} /> : null}
       {view.status === 'ready' ? <CarLinkBody state={view.state} failed={link.failed} onPair={link.pair} onForget={link.forget} /> : null}
+      {view.status === 'ready' && auto.state !== 'unsupported' ? <CarOnlyRow pairedCars={view.state.cars.length} /> : null}
       <Text variant="footnote" tone="muted" testID="car-note">
         {copy.note}
       </Text>

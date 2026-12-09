@@ -75,6 +75,36 @@ class DetectPolicyTest {
   }
 
   @Test
+  fun `Only with my car holds an automatic start until the car is connected, and is ignored with no car paired`() {
+    // off: as before, whatever is connected
+    assertTrue(DetectPolicy.carGate(carOnly = false, pairedCars = 1, linked = false))
+    // on, a car paired: only with the link up
+    assertFalse(DetectPolicy.carGate(carOnly = true, pairedCars = 1, linked = false))
+    assertTrue(DetectPolicy.carGate(carOnly = true, pairedCars = 2, linked = true))
+    // on, no car paired (the last one forgotten): ignored
+    assertTrue(DetectPolicy.carGate(carOnly = true, pairedCars = 0, linked = false))
+  }
+
+  @Test
+  fun `the speed evidence keeps building while Only with my car holds it, so the car connecting starts the drive on the next row`() {
+    var s = ConfirmState()
+    var held = 0
+    var startedAt = -1
+    for (i in 0..40) {
+      val step = DetectPolicy.confirmStep(s, row(i.toDouble(), 40.0), TriggerKind.AUTO)
+      s = step.state
+      val linked = i >= 20
+      if (step.confirmed && !DetectPolicy.carGate(carOnly = true, pairedCars = 1, linked = linked)) held++
+      if (step.confirmed && DetectPolicy.carGate(carOnly = true, pairedCars = 1, linked = linked)) {
+        startedAt = i
+        break
+      }
+    }
+    assertTrue(held > 0)
+    assertEquals(20, startedAt)
+  }
+
+  @Test
   fun `the enums carry the reference's spellings`() {
     assertEquals(listOf("off", "noOwner", "permission", "busy", "resting", "capped"), WakeGate.entries.drop(1).map { it.wire })
     assertEquals(listOf("locationAlways", "locationPrecise", "motion", "backgroundRefresh", "liveActivities"), DetectMissing.entries.map { it.wire })

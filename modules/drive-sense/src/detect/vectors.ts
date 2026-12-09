@@ -120,7 +120,8 @@ export type DetectVector =
       expected: { confirmedAt: number | null; runStartTs: number | null };
     }
   /** The link's match over the route's outputs, and "most of the drive" for an output current `withRows` of `rows`. */
-  | { name: string; kind: 'car'; current: CarPort[]; paired: string[]; withRows: number; rows: number; expected: { linked: boolean; most: boolean } }
+  /** …and "Only with my car" (`carOnly`, off when missing): whether an automatic drive may start (`carGate`). */
+  | { name: string; kind: 'car'; current: CarPort[]; paired: string[]; carOnly?: boolean; withRows: number; rows: number; expected: { linked: boolean; most: boolean; gate: boolean } }
   | {
       name: string;
       kind: 'start';
@@ -698,9 +699,9 @@ export const DETECT_VECTORS: readonly DetectVector[] = [
     paired: ['AA:BB:CC:DD:EE:FF-tacl'],
     withRows: 61,
     rows: 120,
-    expected: { linked: true, most: true },
+    expected: { linked: true, most: true, gate: true },
   },
-  { name: 'car: CarPlay links unpaired; half the rows is not most', kind: 'car', current: [{ uid: 'carplay-1', type: 'carAudio' }], paired: [], withRows: 60, rows: 120, expected: { linked: true, most: false } },
+  { name: 'car: CarPlay links unpaired; half the rows is not most', kind: 'car', current: [{ uid: 'carplay-1', type: 'carAudio' }], paired: [], withRows: 60, rows: 120, expected: { linked: true, most: false, gate: true } },
   {
     name: 'car: an unpaired Bluetooth output does not link; a drive under 2 min has no outputs',
     kind: 'car',
@@ -708,9 +709,31 @@ export const DETECT_VECTORS: readonly DetectVector[] = [
     paired: ['y'],
     withRows: 119,
     rows: 119,
-    expected: { linked: false, most: false },
+    expected: { linked: false, most: false, gate: true },
   },
-  { name: 'car: nothing connected does not link', kind: 'car', current: [], paired: ['y'], withRows: 0, rows: 0, expected: { linked: false, most: false } },
+  { name: 'car: nothing connected does not link', kind: 'car', current: [], paired: ['y'], withRows: 0, rows: 0, expected: { linked: false, most: false, gate: true } },
+  {
+    name: 'car: Only with my car and the paired car connected: an automatic drive may start',
+    kind: 'car',
+    current: [{ uid: '00:11:22:33:44:55-tacl', type: 'bluetoothA2DP' }],
+    paired: ['00:11:22:33:44:55-tacl'],
+    carOnly: true,
+    withRows: 0,
+    rows: 0,
+    expected: { linked: true, most: false, gate: true },
+  },
+  {
+    name: 'car: Only with my car and the car not connected: no automatic start (other Bluetooth audio is no car)',
+    kind: 'car',
+    current: [{ uid: 'x', type: 'bluetoothA2DP' }],
+    paired: ['y'],
+    carOnly: true,
+    withRows: 0,
+    rows: 0,
+    expected: { linked: false, most: false, gate: false },
+  },
+  { name: 'car: Only with my car counts CarPlay as the car', kind: 'car', current: [{ uid: 'carplay-1', type: 'carAudio' }], paired: ['y'], carOnly: true, withRows: 0, rows: 0, expected: { linked: true, most: false, gate: true } },
+  { name: 'car: Only with my car with no paired car is ignored', kind: 'car', current: [], paired: [], carOnly: true, withRows: 0, rows: 0, expected: { linked: false, most: false, gate: true } },
 
   // ——— the motion history and the wake ———
   { name: 'summary: car motion until now', kind: 'summary', activities: [act(at(-600), { automotive: true })], now: at(0), expected: { lastAutomotiveAt: at(0), automotiveSince: at(-600), onFootNow: false } },

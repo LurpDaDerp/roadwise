@@ -17,6 +17,9 @@
 // - the "Drive started" note (Settings › Notifications, `setDriveStartNote`): native posts it, so
 //   native keeps the switch too; it is handed over at every change and again at every arming, so a
 //   phone whose native copy was lost (a reinstall keeps neither) or wiped agrees with the setting;
+// - "Only with my car" (Settings › Your car, `setCarOnlyStart`): automatic drives start only while
+//   the paired car is connected. Native's detector gates the start, so native keeps the switch too;
+//   it is handed over at every change and again at every arming, as the "Drive started" note is;
 // - `autoDetectOff()` disarms it at every session end; the device wipes (sign-out with nothing
 //   owed, an account switch, the account's deletion) also wipe native's drive state
 //   (`DriveDetect.wipe()`: every journal, the last end, the parked spot and a rest), so nothing of
@@ -34,6 +37,11 @@ import { DRIVE_STARTED_KEY, readSwitch, writeSwitch } from '@/features/settings/
 export const AUTO_DETECT_ONBOARDED_KEY = 'autoDetect.onboarded';
 /** The Automatic drives switch on this phone: only a stored `false` is off (settings; the device wipe takes it). */
 export const AUTO_DETECT_ENABLED_KEY = 'autoDetect.enabled';
+/**
+ * "Only with my car" on this phone: only a stored `true` is on (settings; cleared at sign-out with
+ * the paired cars, which native's wipe takes, and by the device wipe). Ignored while no car is paired.
+ */
+export const CAR_ONLY_KEY = 'autoDetect.carOnly';
 /** The owner id to disarm with when neither native nor the session knows one (the wrapper refuses an empty one). */
 const NO_OWNER = 'none';
 
@@ -161,6 +169,7 @@ async function syncNow(opts: { onboarded?: boolean }): Promise<AutoDetectResult>
     }
     const armed = resultOf(await detect.setArmed(true, uid));
     await handStartNote(detect, settings);
+    await handCarOnly(detect, settings);
     return armed;
   } catch (e) {
     report(e, 'autoDetect');
@@ -187,6 +196,39 @@ export async function setDriveStartNote(db: Db, on: boolean): Promise<void> {
   await writeSwitch(settings, DRIVE_STARTED_KEY, on);
   const detect = detector();
   if (detect !== null) await handStartNote(detect, settings);
+}
+
+const carOnlyIn = async (settings: ReturnType<typeof createSettingsRepo>): Promise<boolean> => (await settings.get<unknown>(CAR_ONLY_KEY)) === true;
+
+/** Whether "Only with my car" is stored on (off when unreadable). */
+export async function readCarOnly(db: Db): Promise<boolean> {
+  try {
+    return await carOnlyIn(createSettingsRepo(db));
+  } catch {
+    return false;
+  }
+}
+
+/** "Only with my car" as stored, handed to native (a native build without the method has no gate). Never rejects. */
+async function handCarOnly(detect: DriveDetectApi, settings: ReturnType<typeof createSettingsRepo>): Promise<void> {
+  if (typeof detect.setCarOnly !== 'function') return;
+  try {
+    await detect.setCarOnly(await carOnlyIn(settings));
+  } catch (e) {
+    report(e, 'carOnly');
+  }
+}
+
+/**
+ * Settings › Your car › "Only with my car": stores the choice and hands it to native, whose detector
+ * starts an automatic drive only while the paired car is connected. Start drives never wait on it.
+ * Rejects only when the choice can't be stored.
+ */
+export async function setCarOnlyStart(db: Db, on: boolean): Promise<void> {
+  const settings = createSettingsRepo(db);
+  await settings.set(CAR_ONLY_KEY, on);
+  const detect = detector();
+  if (detect !== null) await handCarOnly(detect, settings);
 }
 
 /**

@@ -195,6 +195,12 @@ class DriveDetectModule : Module() {
       promise.resolve(null)
     }
 
+    // Settings › Your car › "Only with my car": automatic drives start only with the car connected.
+    AsyncFunction("setCarOnly") { on: Boolean, promise: Promise ->
+      DriveSensePrefs.init(context).carOnly = on
+      promise.resolve(null)
+    }
+
     // The car link: the connected Bluetooth audio outputs and Android Auto, read only; the paired
     // cars live natively, so the detector reads them with no JS. Each answers the state.
     AsyncFunction("carLinkState") { promise: Promise ->

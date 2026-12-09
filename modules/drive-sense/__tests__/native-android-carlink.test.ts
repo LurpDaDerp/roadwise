@@ -120,6 +120,22 @@ describe('native-android: the car link reads, never changes, the audio', () => {
   });
 });
 
+describe('native-android: Only with my car', () => {
+  it('holds every automatic start path on the gate, after each path has taken the row, as iOS does', () => {
+    const row = fn(det('DriveDetectorWatch'), 'internal fun DriveDetector.candidateRow(');
+    expect(row).toMatch(/val carOk = carLink\.autoStartAllowed\(\)\s*if \(step\.confirmed && carOk\) \{\s*confirm\(confirmState\.runStartTs\)\s*return\s*\}/);
+    expect(row).toMatch(/linkState = link\.state\s*if \(!carOk\) return\s*if \(slow\.confirmed\)/);
+    expect(det('CarLink')).toMatch(/fun autoStartAllowed\(\): Boolean = DetectPolicy\.carGate\(DriveSensePrefs\.init\(app\)\.carOnly, rec\.cars\.size, linked\)/);
+    expect(det('DetectStartPolicy')).toMatch(/fun DetectPolicy\.carGate\(carOnly: Boolean, pairedCars: Int, linked: Boolean\): Boolean =\s*!carOnly \|\| pairedCars <= 0 \|\| linked/);
+  });
+
+  it('keeps the switch natively (absent is off, committed), set from JS, and turns it off at the wipe', () => {
+    expect(kt('DriveSensePrefs')).toMatch(/var carOnly: Boolean\s*get\(\) = p\.getBoolean\(CAR_ONLY, false\)\s*set\(v\) \{\s*p\.edit\(\)\.putBoolean\(CAR_ONLY, v\)\.commit\(\)/);
+    expect(fn(kt('DriveDetectModule'), 'AsyncFunction("setCarOnly")', 4)).toMatch(/DriveSensePrefs\.init\(context\)\.carOnly = on/);
+    expect(fn(det('CarLink'), 'fun wipe(', 2)).toMatch(/DriveSensePrefs\.init\(app\)\.carOnly = false/);
+  });
+});
+
 describe('native-android: the detector uses the car link as iOS does', () => {
   const drive = () => det('DriveDetectorDrive');
   const watch = () => det('DriveDetectorWatch');

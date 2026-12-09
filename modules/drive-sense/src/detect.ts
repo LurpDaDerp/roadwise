@@ -232,6 +232,8 @@ export const DriveDetect: DriveDetectApi = {
   appForeground: () => (native && typeof native.appForeground === 'function' ? call('appForeground', [], true, voidResult) : Promise.resolve()),
   setStartNote: (on) =>
     native && typeof native.setStartNote === 'function' ? call('setStartNote', [on], typeof on === 'boolean', voidResult) : Promise.resolve(),
+  setCarOnly: (on) =>
+    native && typeof native.setCarOnly === 'function' ? call('setCarOnly', [on], typeof on === 'boolean', voidResult) : Promise.resolve(),
   carLinkState: () => call('carLinkState', [], true, carLinkStateSchema, true),
   pairCar: (uid) => call('pairCar', [uid], isCarUid(uid), carLinkStateSchema, true),
   forgetCar: (uid) => call('forgetCar', [uid], isCarUid(uid), carLinkStateSchema, true),

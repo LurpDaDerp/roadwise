@@ -26,6 +26,7 @@ export const DRIVE_DETECT_METHODS = [
   'wipe',
   'appForeground',
   'setStartNote',
+  'setCarOnly',
   'carLinkState',
   'pairCar',
   'forgetCar',
@@ -327,6 +328,14 @@ export interface DriveDetectApi {
    * native module (or a native build without it), a no-op that resolves.
    */
   setStartNote(on: boolean): Promise<void>;
+  /**
+   * Settings › Your car › "Only with my car": with it on and a car paired, an automatic drive starts
+   * (by any path) only while a paired car or CarPlay (Android Auto) is connected (`carGate`); a
+   * Start drive never waits on it. Kept natively, so a drive that starts with no JS running reads
+   * it; off until switched on; `wipe` turns it off. With no native module (or a native build
+   * without it), a no-op that resolves.
+   */
+  setCarOnly(on: boolean): Promise<void>;
   /** The car link now (the outputs read afresh). Rejects in a native build without it. */
   carLinkState(): Promise<CarLinkState>;
   /**

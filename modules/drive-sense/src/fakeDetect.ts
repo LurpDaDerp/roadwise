@@ -421,6 +421,10 @@ export function createFakeDriveDetect(opts: FakeDetectOptions = {}): DriveDetect
       calls.push(`setStartNote:${String(on)}`);
       return resolve(undefined);
     },
+    setCarOnly(on) {
+      calls.push(`setCarOnly:${String(on)}`);
+      return resolve(undefined);
+    },
     carLinkState() {
       calls.push('carLinkState');
       if (!available) return absent('carLinkState');

@@ -21,6 +21,7 @@ import android.os.Build
 import android.os.Handler
 import android.util.Log
 import androidx.core.content.ContextCompat
+import expo.modules.drivesense.DriveSensePrefs
 
 /**
  * The car link on Android (the iOS `CarLink.swift`; the rules and the record are
@@ -331,6 +332,14 @@ internal class CarLink(context: Context, private val handler: Handler, private v
 
   fun hasCars(): Boolean = rec.cars.isNotEmpty()
 
+  /**
+   * Whether an automatic drive may start now ([DetectPolicy.carGate]): always, unless Settings › Your
+   * car › "Only with my car" is on (JS `DriveDetect.setCarOnly`, kept in [DriveSensePrefs] so a drive
+   * that starts with no JS running reads it) and a car is paired; then only while a paired car or
+   * Android Auto is connected.
+   */
+  fun autoStartAllowed(): Boolean = DetectPolicy.carGate(DriveSensePrefs.init(app).carOnly, rec.cars.size, linked)
+
   // ——— drives ———
 
   /** A drive begins (or resumes in a new process): its tally starts empty. */
@@ -390,10 +399,14 @@ internal class CarLink(context: Context, private val handler: Handler, private v
     return json()
   }
 
-  /** The sign-out and account-switch wipe: no paired car, drive seen or "not my car" stays. */
+  /**
+   * The sign-out and account-switch wipe: no paired car, drive seen or "not my car" stays, and "Only
+   * with my car" goes off (JS hands the next driver's choice over at the next arming).
+   */
   fun wipe() {
     rec = CarLinkRecord()
     store.edit().remove(KEY).apply()
+    DriveSensePrefs.init(app).carOnly = false
     driving = false
     tally = CarTally()
     linkedThisDrive = false

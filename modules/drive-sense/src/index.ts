@@ -70,6 +70,7 @@ export {
   AUTO_TRIGGER,
   autoHoldMs,
   candidateDue,
+  carGate,
   carLinked,
   carMostOfDrive,
   CONFIRM_START,

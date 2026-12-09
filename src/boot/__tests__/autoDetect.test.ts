@@ -7,15 +7,18 @@ import {
   autoDetectForeground,
   autoDetectOff,
   autoDetectSync,
+  CAR_ONLY_KEY,
   forgetCar,
   notMyCar,
   onCarLink,
   pairCar,
   readAutoDetectEnabled,
   readCarLink,
+  readCarOnly,
   readAutoDetectStatus,
   setAutoDetectEnabled,
   setAutoDetectRuntime,
+  setCarOnlyStart,
   setDriveStartNote,
 } from '@/boot/autoDetect';
 import { SIGN_OUT_SETTINGS, wipeDevice, wipeForSignOut } from '@/boot/device';
@@ -447,5 +450,53 @@ describe('the "Drive started" note switch', () => {
 
   test('the switches for the notifications the phone posts itself leave at sign-out', () => {
     for (const key of [DRIVE_STARTED_KEY, DRIVE_RECAPS_KEY, ARE_YOU_DRIVING_KEY]) expect(SIGN_OUT_SETTINGS).toContain(key);
+  });
+});
+
+describe('"Only with my car"', () => {
+  test('off until switched on; a change is stored and handed to native at once', async () => {
+    const detect = rig({ onboarded: true });
+    expect(await readCarOnly(db)).toBe(false);
+    await setCarOnlyStart(db, true);
+    expect(await createSettingsRepo(db).get(CAR_ONLY_KEY)).toBe(true);
+    expect(await readCarOnly(db)).toBe(true);
+    expect(detect.calls.at(-1)).toBe('setCarOnly:true');
+    await setCarOnlyStart(db, false);
+    expect(detect.calls.at(-1)).toBe('setCarOnly:false');
+    expect(await readCarOnly(db)).toBe(false);
+  });
+
+  test('each arming hands native the stored choice (so a wiped or reinstalled native copy agrees); a disarm sends nothing', async () => {
+    const detect = rig({ onboarded: true });
+    expect(await autoDetectSync()).toBe('on');
+    expect(detect.calls.filter((c) => c.startsWith('setCarOnly'))).toEqual(['setCarOnly:false']);
+    await createSettingsRepo(db).set(CAR_ONLY_KEY, true);
+    await autoDetectSync();
+    expect(detect.calls.filter((c) => c.startsWith('setCarOnly'))).toEqual(['setCarOnly:false', 'setCarOnly:true']);
+
+    setAutoDetectRuntime(null);
+    const off = rig({ uid: null });
+    await autoDetectSync();
+    expect(off.calls.filter((c) => c.startsWith('setCarOnly'))).toEqual([]);
+  });
+
+  test('a native build without the method only stores it, and arming still works', async () => {
+    const detect = rig({ onboarded: true });
+    const bare = { ...detect, setCarOnly: undefined } as unknown as typeof detect;
+    setAutoDetectRuntime({ db, detect: bare, uid: async () => 'user-1', onboarded: () => true });
+    await setCarOnlyStart(db, true);
+    expect(await autoDetectSync()).toBe('on');
+    expect(await readCarOnly(db)).toBe(true);
+  });
+
+  test('a Start drive never waits on it: the tap opens a drive with it on and no car connected', async () => {
+    const detect = rig({ onboarded: true });
+    await autoDetectSync();
+    await setCarOnlyStart(db, true);
+    await expect(detect.startWaiting()).resolves.toMatchObject({ ok: true });
+  });
+
+  test('it leaves at sign-out with the paired cars, which native wipes', () => {
+    expect(SIGN_OUT_SETTINGS).toContain(CAR_ONLY_KEY);
   });
 });

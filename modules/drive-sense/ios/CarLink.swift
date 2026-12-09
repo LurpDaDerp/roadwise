@@ -132,6 +132,26 @@ final class CarLink {
     if changed || was != linked { onChange?() }
   }
 
+  // MARK: - "Only with my car"
+
+  /// Settings › Your car › "Only with my car" (JS `DriveDetect.setCarOnly`), stored only when on, so
+  /// a phone that never chose has it off. Kept here so a drive that starts with no JS running reads it.
+  static let carOnlyKey = "drivesense.carOnly"
+
+  static func setCarOnly(_ on: Bool) {
+    if on {
+      UserDefaults.standard.set(true, forKey: carOnlyKey)
+    } else {
+      UserDefaults.standard.removeObject(forKey: carOnlyKey)
+    }
+  }
+
+  static var carOnly: Bool { UserDefaults.standard.bool(forKey: carOnlyKey) }
+
+  /// Whether an automatic drive may start now (`DetectPolicy.carGate`): always, unless "Only with my
+  /// car" is on and a car is paired; then only while a paired car or CarPlay is current.
+  var autoStartAllowed: Bool { DetectPolicy.carGate(carOnly: Self.carOnly, pairedCars: rec.cars.count, linked: linked) }
+
   /// For the car-link end (round 11 E): since when the link has been gone, continuously, during a
   /// drive that had it; nil while a paired car or CarPlay is current, outside a drive, or when the
   /// link was never up during this one. A flap (gone, back within seconds) clears it, so an end rule
@@ -210,10 +230,12 @@ final class CarLink {
     return json()
   }
 
-  /// The sign-out and account-switch wipe: no paired car, drive seen or "not my car" stays.
+  /// The sign-out and account-switch wipe: no paired car, drive seen or "not my car" stays, and
+  /// "Only with my car" goes off (JS hands the next driver's choice over at the next arming).
   func wipe() {
     rec = CarLinkRecord()
     UserDefaults.standard.removeObject(forKey: CarLinkRecord.key)
+    Self.setCarOnly(false)
     driving = false
     rows = 0
     seen = [:]
