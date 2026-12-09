@@ -135,6 +135,11 @@ public final class DriveDetectModule: Module, DriveSenseEventSink {
     AsyncFunction("notMyCar") { (uid: String, promise: Promise) in
       promise.resolve(CarLink.shared.notMine(uid))
     }.runOnQueue(.main)
+
+    // An account's own pairings handed back as it signs in again on this phone (its copy, as JSON).
+    AsyncFunction("restoreCarLink") { (record: String, promise: Promise) in
+      promise.resolve(CarLink.shared.restore(record))
+    }.runOnQueue(.main)
   }
 
   /// A drive id names a file: a lowercase UUID and nothing else.

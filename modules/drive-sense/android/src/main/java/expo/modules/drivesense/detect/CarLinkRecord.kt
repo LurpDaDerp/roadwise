@@ -301,6 +301,28 @@ object CarLinkRules {
   fun notMine(rec: CarLinkRecord, uid: String): CarLinkRecord =
     if (rec.notMine.contains(uid)) rec else rec.copy(notMine = (rec.notMine + uid).takeLast(DetectPolicy.CAR_NOT_MINE_MAX))
 
+  /**
+   * An account's own pairings handed back as it signs in again on this phone (JS keeps a copy per
+   * account while it is away; [saved] is that copy, read with [CarLinkRecord.fromJson]). Its cars
+   * join the ones paired now (at most CARS_MAX, each once) and its "Not my car" uids join that list
+   * (the newest CAR_NOT_MINE_MAX, none a paired car). The drives seen stay as they are. Never a new
+   * pairing: only what this account paired before.
+   */
+  fun restore(rec: CarLinkRecord, saved: CarLinkRecord): CarLinkRecord {
+    val cars = rec.cars.toMutableList()
+    for (c in saved.cars) {
+      if (cars.size >= DetectPolicy.CARS_MAX) break
+      val uid = CarOutputs.capped(CarUids.normalize(c.uid), CarOutputs.UID_MAX)
+      if (uid.isEmpty() || cars.any { CarUids.same(it.uid, uid) }) continue
+      cars.add(c.copy(uid = uid, name = CarOutputs.capped(c.name, CarOutputs.NAME_MAX)))
+    }
+    val notMine = (saved.notMine + rec.notMine)
+      .filter { u -> u.isNotEmpty() && u.length <= CarOutputs.UID_MAX && cars.none { CarUids.same(it.uid, u) } }
+      .distinct()
+      .takeLast(DetectPolicy.CAR_NOT_MINE_MAX)
+    return rec.copy(cars = cars, notMine = notMine)
+  }
+
   /** A drive that reached driving speed and ran 2 min or more keeps the outputs of most of it (the newest CAR_DRIVES_KEPT). */
   fun endDrive(rec: CarLinkRecord, driveId: String, endedAt: Double, tally: CarTally, drove: Boolean): CarLinkRecord? {
     if (!drove || tally.rows < DetectPolicy.CAR_DRIVE_MIN_ROWS) return null

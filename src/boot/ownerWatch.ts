@@ -18,7 +18,7 @@ import type { Db } from '@/data/db';
 
 import { createSettingsRepo } from '@/data/db';
 
-import { hasDriverData, PENDING_OWNER_KEY, readDeviceOwner, rememberDeviceOwner } from './device';
+import { hasDriverData, PENDING_OWNER_KEY, readDeviceOwner, rememberDeviceOwner, restoreForOwner } from './device';
 
 /** The slice of the Supabase client this needs. Structural: the real client is assignable. */
 export interface AuthWatchable {
@@ -39,7 +39,8 @@ export interface OwnerWatchDeps {
   /**
    * A sign-in (`SIGNED_IN`) by this device's owner, or the first sign-in on an empty device once it
    * is recorded as the owner's. The runtime stays; what a sign-in owes the driver runs now (their
-   * drives restored from the server, uploads that waited for a session sent).
+   * drives restored from the server, uploads that waited for a session sent). Their own settings
+   * and car pairings, if the phone kept a copy at their sign-out, are back before this is called.
    */
   onOwnerSignIn?: (uid: string) => void;
   onError?: (error: unknown, context: string) => void;
@@ -62,12 +63,15 @@ export function watchDeviceOwner(db: Db, deps: OwnerWatchDeps): () => void {
 
   const check = async (event: string, uid: string | null): Promise<void> => {
     if (uid === null) return;
-    const signIn = (): void => {
-      if (live && event === 'SIGNED_IN') deps.onOwnerSignIn?.(uid);
+    const signIn = async (): Promise<void> => {
+      if (!live || event !== 'SIGNED_IN') return;
+      // The owner's own settings come back first (only ever theirs: the owner is `uid`).
+      await restoreForOwner(db, uid, { onError: deps.onError });
+      if (live) deps.onOwnerSignIn?.(uid);
     };
     const owner = await readDeviceOwner(db);
     if (owner === uid) {
-      signIn();
+      await signIn();
       return;
     }
     // An unowned device is adopted only when it is empty (security review C-1): a database with
@@ -75,7 +79,7 @@ export function watchDeviceOwner(db: Db, deps: OwnerWatchDeps): () => void {
     // else's drives, not a fresh one. Raise the handover and let the rebuild empty it.
     if (owner === null && !(await hasDriverData(db))) {
       await rememberDeviceOwner(db, uid);
-      signIn();
+      await signIn();
       return;
     }
     if (!live) return;

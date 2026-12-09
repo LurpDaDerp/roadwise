@@ -218,5 +218,10 @@ class DriveDetectModule : Module() {
     AsyncFunction("notMyCar") { uid: String, promise: Promise ->
       detector().notMyCar(uid) { promise.resolve(it) }
     }
+
+    // An account's own pairings handed back as it signs in again on this phone (its copy, as JSON).
+    AsyncFunction("restoreCarLink") { record: String, promise: Promise ->
+      detector().restoreCarLink(record) { promise.resolve(it) }
+    }
   }
 }

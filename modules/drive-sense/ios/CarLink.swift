@@ -230,6 +230,30 @@ final class CarLink {
     return json()
   }
 
+  /// An account's own pairings handed back as it signs in again on this phone (JS keeps a copy per
+  /// account while it is away; `record` is that copy in this record's own JSON, no drives). Its cars
+  /// join the ones paired now (at most CARS_MAX, each once; a car type JS doesn't know is skipped)
+  /// and its "not my car" uids join that list (the newest CAR_NOT_MINE_MAX, none a paired car). The
+  /// drives seen stay as they are. Never a new pairing: only what this account paired before.
+  func restore(_ record: String) -> [String: Any] {
+    if let r = CarLinkRecord.load() { rec = r }
+    guard let data = record.data(using: .utf8), let saved = try? JSONDecoder().decode(CarLinkRecord.self, from: data) else { return state() }
+    let types: Set<String> = ["bluetoothA2DP", "bluetoothHFP", "carAudio"]
+    for c in saved.cars where rec.cars.count < DetectPolicy.CARS_MAX {
+      let uid = Self.capped(c.uid, 256)
+      guard !uid.isEmpty, types.contains(c.type), !rec.cars.contains(where: { $0.uid == uid }) else { continue }
+      rec.cars.append(PairedCar(uid: uid, name: Self.capped(c.name, 128), type: c.type, pairedAt: c.pairedAt))
+    }
+    var notMine: [String] = []
+    for u in saved.notMine + rec.notMine where !u.isEmpty && u.utf16.count <= 256 && !notMine.contains(u) && !rec.cars.contains(where: { $0.uid == u }) {
+      notMine.append(u)
+    }
+    rec.notMine = Array(notMine.suffix(DetectPolicy.CAR_NOT_MINE_MAX))
+    rec.save()
+    refresh(force: true)
+    return json()
+  }
+
   /// The sign-out and account-switch wipe: no paired car, drive seen or "not my car" stays, and
   /// "Only with my car" goes off (JS hands the next driver's choice over at the next arming).
   func wipe() {

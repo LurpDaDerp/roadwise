@@ -27,6 +27,11 @@ const DRIVE_ROOTS: readonly string[] = QUERY_ROOTS;
  */
 export async function invalidateAfterSync(queryClient: QueryClient, change?: DataChange): Promise<void> {
   if (change?.cacheRefreshed === true) return;
+  // An account's settings came back (its sign-in): only the settings-backed caches read again.
+  if (change?.source === 'settings') {
+    await queryClient.resetQueries({ predicate: (q) => WIPE_RESET_ROOTS.includes(String(q.queryKey[0])) }).catch(ignore);
+    return;
+  }
   if (change?.source === 'wipe') {
     await queryClient.resetQueries({ predicate: (q) => WIPE_RESET_ROOTS.includes(String(q.queryKey[0])) }).catch(ignore);
     queryClient.removeQueries({ predicate: (q) => DRIVE_ROOTS.includes(String(q.queryKey[0])) && q.getObserversCount() === 0 });

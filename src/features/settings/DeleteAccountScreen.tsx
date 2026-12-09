@@ -91,10 +91,12 @@ export function DeleteAccountScreen({ deps = {} }: { deps?: DeleteAccountDeps })
       if (answer.kind === 'code') appleCode = answer.code;
     }
     const remove = deps.remove ?? ((code?: string) => deleteMyAccount(deps.account, code));
+    // The account being deleted, read before the sign-out ends its session: its copy leaves too.
+    const deletedUid = session?.user.id ?? null;
     const result = await runAccountDeletion({
       remove: () => remove(appleCode),
       signOut: () => signOut({ force: true }),
-      wipe: deps.wipe ?? (() => wipeThisPhone(db)),
+      wipe: deps.wipe ?? (() => wipeThisPhone(db, deletedUid)),
     });
     // Deleted or signed out, the session is over and the gate is already moving the app on.
     setWorking(false);

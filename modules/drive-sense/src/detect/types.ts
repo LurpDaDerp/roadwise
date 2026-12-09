@@ -31,6 +31,7 @@ export const DRIVE_DETECT_METHODS = [
   'pairCar',
   'forgetCar',
   'notMyCar',
+  'restoreCarLink',
 ] as const;
 
 /** `discardDrive` on the live drive. Every other method never rejects. */
@@ -346,6 +347,14 @@ export interface DriveDetectApi {
   forgetCar(uid: string): Promise<CarLinkState>;
   /** Never suggested again (the newest 20 are kept). */
   notMyCar(uid: string): Promise<CarLinkState>;
+  /**
+   * An account's own pairings handed back as it signs in again on this phone (JS keeps a copy of
+   * them per account while it is away: `src/boot/accountCopies.ts`): its cars join the ones paired
+   * now (at most 3, each once) and its "Not my car" uids join that list (the newest 20, none a paired
+   * car). The drives seen stay as they are. Only for the account's own copy, never a new pairing.
+   * Null with no native module or in a native build without it.
+   */
+  restoreCarLink(cars: PairedCar[], notMine: string[]): Promise<CarLinkState | null>;
   /** A payload that fails validation is dropped (counted by `droppedDetectEvents`), never passed on. */
   addListener<E extends DriveDetectEvent>(event: E, fn: (p: DriveDetectEvents[E]) => void): DetectSubscription;
 }

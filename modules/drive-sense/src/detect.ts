@@ -148,6 +148,37 @@ export const carLinkStateSchema: z.ZodType<CarLinkState> = z.strictObject({
   notMine: z.array(carUid).max(DETECT.CAR_NOT_MINE_MAX),
 });
 
+/**
+ * `restoreCarLink`'s argument: the pairings as native's record stores them (cars' `pairedAt` in
+ * epoch seconds, no drives), one JSON string, so each platform reads it with its record's own
+ * reader. Null when the pairings are not a valid copy (nothing is sent then).
+ */
+export function carLinkRestoreRecord(cars: unknown, notMine: unknown): string | null {
+  if (!Array.isArray(cars) || !Array.isArray(notMine) || cars.length > DETECT.CARS_MAX || notMine.length > DETECT.CAR_NOT_MINE_MAX) return null;
+  const carsOk = cars.every(
+    (c: unknown) =>
+      typeof c === 'object' &&
+      c !== null &&
+      isCarUid((c as Record<string, unknown>).uid) &&
+      typeof (c as Record<string, unknown>).name === 'string' &&
+      (CAR_PORT_TYPES as readonly unknown[]).includes((c as Record<string, unknown>).type) &&
+      epoch.safeParse((c as Record<string, unknown>).pairedAt).success
+  );
+  if (!carsOk || !notMine.every(isCarUid)) return null;
+  const record = {
+    v: 1,
+    cars: (cars as { uid: string; name: string; type: CarPortType; pairedAt: number }[]).map((c) => ({
+      uid: c.uid,
+      name: c.name.slice(0, CAR_NAME_MAX),
+      type: c.type,
+      pairedAt: c.pairedAt / 1000,
+    })),
+    notMine: [...(notMine as string[])],
+    drives: [],
+  };
+  return JSON.stringify(record);
+}
+
 const alwaysAnswerSchema = z.enum(['always', 'whenInUse', 'denied']);
 const voidResult = z.union([z.undefined(), z.null()]).transform(() => undefined);
 
@@ -238,6 +269,12 @@ export const DriveDetect: DriveDetectApi = {
   pairCar: (uid) => call('pairCar', [uid], isCarUid(uid), carLinkStateSchema, true),
   forgetCar: (uid) => call('forgetCar', [uid], isCarUid(uid), carLinkStateSchema, true),
   notMyCar: (uid) => call('notMyCar', [uid], isCarUid(uid), carLinkStateSchema, true),
+  restoreCarLink: (cars, notMine) => {
+    // Nothing to hand back to with no native module, nor in a native build from before the method.
+    if (!native || typeof native.restoreCarLink !== 'function') return Promise.resolve(null);
+    const record = carLinkRestoreRecord(cars, notMine);
+    return call('restoreCarLink', [record], record !== null, carLinkStateSchema, true);
+  },
   addListener<E extends DriveDetectEvent>(event: E, fn: (p: DriveDetectEvents[E]) => void): DetectSubscription {
     if (!native) return { remove() {} };
     const schema = EVENT_SCHEMAS[event] as z.ZodType<DriveDetectEvents[E]>;

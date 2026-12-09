@@ -8,6 +8,10 @@
  *     unowned device that *does* hold drives is wiped;
  *   - **a different user** takes everything — every table but the schema's own — before anything
  *     else in the launch touches a row. The install id and the phone's DashPal pairing stay.
+ *
+ * Before a sign-out's wipe or a handover's, the leaving account's phone-kept settings and car
+ * pairings are copied under its uid (`accountCopies.ts`), and when that account signs in on this
+ * phone again they come back. Deleting the account drops its copy.
  */
 import type { DriveDetectApi } from '@drive-sense';
 
@@ -34,6 +38,7 @@ import { cancelCommuteHeadsUpsLazily } from '@/features/weather/cancelHeadsUps';
 import { COMMUTE_HEADS_UP_KEY } from '@/features/weather/commuteSetting';
 import { sweepShareImages } from '@/lib/shareImages';
 
+import { ACCOUNT_COPIES_KEY, forgetAccountCopy, restoreAccountCopy, saveAccountCopy } from './accountCopies';
 import { autoDetectOff, CAR_ONLY_KEY } from './autoDetect';
 
 /** Where the owner is remembered. The wipe clears it too, and it is rewritten straight after. */
@@ -69,6 +74,8 @@ export const WIPE_KEEPS_SETTINGS: readonly string[] = [
   'device.installId',
   // The phone answered the Bluetooth prompt (a fact about the phone, not a driver's; `carBluetooth.ts`).
   BLUETOOTH_ANSWERED_KEY,
+  // Each account's own copy of its settings (`accountCopies.ts`): only that account's sign-in reads it.
+  ACCOUNT_COPIES_KEY,
 ];
 
 /**
@@ -114,6 +121,8 @@ export const SIGN_OUT_SETTINGS: readonly string[] = [
   // The weather heads-up switch, and this phone's copy of the driver's quiet hours.
   COMMUTE_HEADS_UP_KEY,
   QUIET_HOURS_KEY,
+  // "Only with my car" (Settings › Your car): it goes with the paired cars, which native's wipe takes.
+  CAR_ONLY_KEY,
   // The switches for the notifications this phone posts itself (Settings › Notifications).
   DRIVE_STARTED_KEY,
   DRIVE_RECAPS_KEY,
@@ -121,8 +130,6 @@ export const SIGN_OUT_SETTINGS: readonly string[] = [
   SPOTS_META_KEY,
   RESTORED_AT_KEY,
   RESTORE_CURSOR_KEY,
-  // "Only with my car" (Settings › Your car): it goes with the paired cars, which native's wipe takes.
-  CAR_ONLY_KEY,
 ];
 
 /** How long a wipe waits for the drive summaries to be cancelled before going on without it. */
@@ -167,10 +174,30 @@ export interface DeviceOwnerDeps {
   onError?: (error: unknown, context: string) => void;
   /** iPhone: the drive detector to disarm and wipe (the launch's); default the registered runtime's. */
   detect?: DriveDetectApi | null;
+  /**
+   * The leaving owner's copy of their settings (`accountCopies.ts`): `save` (default: a handover)
+   * copies them before the wipe; `forget` (the account was deleted) drops any copy of theirs.
+   */
+  account?: 'save' | 'forget';
+  /** With `forget`: the deleted account, when it may not be the recorded owner. */
+  forgetUid?: string | null;
+}
+
+/** The copy step of a wipe, before anything is removed. Never rejects. */
+async function copyStep(db: Db, deps: DeviceOwnerDeps): Promise<void> {
+  const onError = deps.onError;
+  const owner = await readDeviceOwner(db).catch(() => null);
+  if (deps.account === 'forget') {
+    for (const uid of new Set([owner, deps.forgetUid ?? null])) if (uid) await forgetAccountCopy(db, uid, { onError });
+    return;
+  }
+  if (owner) await saveAccountCopy(db, owner, { ...(deps.detect !== undefined ? { detect: deps.detect } : {}), ...(onError ? { onError } : {}) });
 }
 
 /** Empty the device: every table in `DEVICE_TABLES` in one transaction. */
 export async function wipeDevice(db: Db, deps: DeviceOwnerDeps = {}): Promise<void> {
+  // First, while native still holds the car pairings: the leaving owner's copy (or its removal).
+  await copyStep(db, deps);
   await cancelSummariesBounded();
   // Automatic drives stop with the account (iPhone): the next driver arms them again. Native's
   // journals, last end and parked spot go too, so none of them reaches the next driver.
@@ -206,12 +233,14 @@ export async function wipeDevice(db: Db, deps: DeviceOwnerDeps = {}): Promise<vo
 /**
  * A plain sign-out with nothing left to upload: the driver's drives (rows, events, samples, their
  * from/to labels and routes) and privacy zones leave the phone now rather than at the next sign-in.
- * The owner record, install id and other settings stay.
+ * The owner record, install id and other settings stay. What leaves (and the car pairings native's
+ * wipe takes) is first copied for the driver (`accountCopies.ts`), so their sign-in brings it back.
  */
-export async function wipeForSignOut(db: Db): Promise<void> {
+export async function wipeForSignOut(db: Db, deps: Pick<DeviceOwnerDeps, 'detect' | 'onError'> = {}): Promise<void> {
+  await copyStep(db, deps);
   await cancelSummariesBounded();
   // Signed out, no drive starts on its own (iPhone), and native's journals and parked spot leave with the drives.
-  await autoDetectOff({ wipe: true });
+  await autoDetectOff({ ...(deps.detect !== undefined ? { detect: deps.detect } : {}), wipe: true });
   await db.transaction(async (tx) => {
     for (const table of SIGN_OUT_TABLES) await tx.execute(`DELETE FROM ${table}`);
     for (const key of SIGN_OUT_SETTINGS) await tx.execute('DELETE FROM settings WHERE key = ?', [key]);
@@ -252,6 +281,8 @@ export async function ensureDeviceOwner(db: Db, uid: string | null, deps: Device
   const lastUserId = await readDeviceOwner(db);
   if (lastUserId === uid) {
     await rememberDeviceOwner(db, uid);
+    // A sign-in whose settings came back was cut short (the process died): they come back now.
+    await restoreForOwner(db, uid, deps);
     return 'same';
   }
   const adopt = lastUserId === null && !(await hasDriverData(db));
@@ -263,7 +294,17 @@ export async function ensureDeviceOwner(db: Db, uid: string | null, deps: Device
     if (terms !== null) await createSettingsRepo(db).set(PENDING_TERMS_KEY, terms);
   }
   await rememberDeviceOwner(db, uid);
+  // The incoming driver's own settings and car pairings, if this phone kept a copy of them.
+  await restoreForOwner(db, uid, deps);
   return adopt ? 'first' : 'wiped';
+}
+
+/**
+ * `uid` is this phone's owner now: its copy of its settings (if any) comes back, before anything
+ * reads them. Only ever the owner's own copy. Never rejects.
+ */
+export async function restoreForOwner(db: Db, uid: string, deps: Pick<DeviceOwnerDeps, 'detect' | 'onError'> = {}): Promise<boolean> {
+  return restoreAccountCopy(db, uid, { ...(deps.detect !== undefined ? { detect: deps.detect } : {}), ...(deps.onError ? { onError: deps.onError } : {}) });
 }
 
 /** The pending Terms tick if it is `uid`'s (bound to them, or still waiting for its sign-in) and unsent. */

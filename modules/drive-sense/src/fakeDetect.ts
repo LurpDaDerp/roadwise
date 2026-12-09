@@ -460,6 +460,18 @@ export function createFakeDriveDetect(opts: FakeDetectOptions = {}): DriveDetect
       carChanged();
       return resolve(carLink());
     },
+    restoreCarLink(saved, savedNotMine) {
+      calls.push('restoreCarLink');
+      // As the wrapper: nothing to hand back to without the module or the car link.
+      if (!available || !carLinkOn) return resolve(null);
+      for (const c of saved) {
+        if (cars.length >= DETECT.CARS_MAX) break;
+        if (!cars.some((p) => p.uid === c.uid)) cars = [...cars, { uid: c.uid, name: c.name, type: c.type, pairedAt: c.pairedAt }];
+      }
+      notMine = [...new Set([...savedNotMine, ...notMine])].filter((u) => !cars.some((c) => c.uid === u)).slice(-DETECT.CAR_NOT_MINE_MAX);
+      carChanged();
+      return resolve(carLink());
+    },
     addListener<E extends DriveDetectEvent>(event: E, fn: (p: DriveDetectEvents[E]) => void): DetectSubscription {
       if (!available) return { remove() {} };
       // A build without the car link has no such event.

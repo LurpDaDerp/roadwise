@@ -1115,6 +1115,7 @@ describe('iOS drive detector: slow traffic and the car link (text)', () => {
       ['pairCar', 'CarLink.shared.pair(uid)'],
       ['forgetCar', 'CarLink.shared.forget(uid)'],
       ['notMyCar', 'CarLink.shared.notMine(uid)'],
+      ['restoreCarLink', 'CarLink.shared.restore(record)'],
     ] as const) {
       expect(m).toContain(`AsyncFunction("${method}")`);
       expect(m).toContain(`promise.resolve(${body})`);

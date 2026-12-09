@@ -399,6 +399,18 @@ internal class CarLink(context: Context, private val handler: Handler, private v
     return json()
   }
 
+  /** An account's own pairings handed back as it signs in again ([CarLinkRules.restore]); a copy that can't be read changes nothing. */
+  fun restore(record: String): Map<String, Any?> {
+    val saved = CarLinkRecord.fromJson(record) ?: return state()
+    val next = CarLinkRules.restore(rec, saved)
+    if (next != rec) {
+      rec = next
+      save()
+      refresh(force = true)
+    }
+    return json()
+  }
+
   /**
    * The sign-out and account-switch wipe: no paired car, drive seen or "not my car" stays, and "Only
    * with my car" goes off (JS hands the next driver's choice over at the next arming).

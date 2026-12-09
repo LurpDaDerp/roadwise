@@ -80,6 +80,30 @@ class CarLinkRecordTest {
   }
 
   @Test
+  fun restore_anAccountsOwnPairingsJoinTheOnesNow_threeCarsEachOnce_drivesKept() {
+    val seen = listOf(CarDriveSeen(id(1), 1.0, listOf(volvo)))
+    // What native's wipe left (nothing), and the account's copy as JS hands it over.
+    val copy = CarLinkRecord.fromJson(
+      """{"v":1,"cars":[{"uid":"00:11:22:33:44:55","name":"Civic","type":"bluetoothA2DP","pairedAt":5},""" +
+        """{"uid":"x","name":"Odd","type":"usbAudio","pairedAt":6}],"notMine":["u1","00:11:22:33:44:55"],"drives":[]}"""
+    )!!
+    var r = CarLinkRules.restore(CarLinkRecord(drives = seen), copy)
+    assertEquals(listOf(PairedCar(civic.uid, "Civic", "bluetoothA2DP", 5.0)), r.cars)
+    // "Not my car" never names a paired car; the drives seen stay.
+    assertEquals(listOf("u1"), r.notMine)
+    assertEquals(seen, r.drives)
+    // Each car once (its hidden form is the same car), and at most three.
+    assertEquals(r, CarLinkRules.restore(r, CarLinkRecord(cars = listOf(PairedCar(civicHidden.uid, "Civic", "bluetoothA2DP", 9.0)))))
+    r = CarLinkRules.restore(
+      r,
+      CarLinkRecord(cars = listOf(PairedCar(volvo.uid, volvo.name, volvo.type, 7.0), PairedCar(auto.uid, auto.name, auto.type, 8.0), PairedCar("u4", "Car 4", "bluetoothA2DP", 9.0)))
+    )
+    assertEquals(listOf(civic.uid, volvo.uid, auto.uid), r.cars.map { it.uid })
+    // A damaged copy reads as none, so nothing changes.
+    assertNull(CarLinkRecord.fromJson("not json"))
+  }
+
+  @Test
   fun notMine_newestTwentyEachOnce() {
     var r = CarLinkRecord()
     for (i in 0 until 25) r = CarLinkRules.notMine(r, "u$i")

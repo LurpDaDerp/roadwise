@@ -247,7 +247,8 @@ export function startSpotJobs(deps: SpotJobDeps): SpotJobs {
   }
 
   const offData = onDataChanged((e) => {
-    if (e.source === 'spots') return;
+    // Settings coming back at a sign-in move no drive: nothing to recompute.
+    if (e.source === 'spots' || e.source === 'settings') return;
     if (e.source === 'wipe') {
       generation += 1;
       last = null;

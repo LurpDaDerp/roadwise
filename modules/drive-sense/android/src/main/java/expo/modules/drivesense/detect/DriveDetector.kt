@@ -584,6 +584,15 @@ class DriveDetector private constructor(context: Context) {
     handler.post { done(carLink.notMine(uid)) }
   }
 
+  /** `restoreCarLink`: an account's own pairings handed back at its sign-in. A first car turns its connecting into a wake, as a pairing does. */
+  fun restoreCarLink(record: String, done: (Map<String, Any?>) -> Unit) {
+    handler.post {
+      val out = carLink.restore(record)
+      syncCarWake()
+      done(out)
+    }
+  }
+
   // ——— the clock ———
 
   internal fun startClock() {

@@ -67,7 +67,7 @@ type Native = Record<string, jest.Mock> & { state: DetectState; listeners: Map<s
 const native = (jest.requireMock('expo-modules-core') as { __detect: Native }).__detect;
 
 describe('the contract lists', () => {
-  test('four events, eighteen methods, one error code', () => {
+  test('four events, nineteen methods, one error code', () => {
     expect([...DRIVE_DETECT_EVENTS]).toEqual(['detectState', 'driveStarted', 'driveEnded', 'carLink']);
     expect([...DRIVE_DETECT_METHODS]).toEqual([
       'setArmed',
@@ -88,6 +88,7 @@ describe('the contract lists', () => {
       'pairCar',
       'forgetCar',
       'notMyCar',
+      'restoreCarLink',
     ]);
     expect([...DRIVE_DETECT_ERROR_CODES]).toEqual(['E_BUSY']);
     for (const m of DRIVE_DETECT_METHODS) expect(typeof DriveDetect[m]).toBe('function');
@@ -163,6 +164,28 @@ describe('with the native module', () => {
     } finally {
       delete (native as Record<string, unknown>).carLinkState;
       delete (native as Record<string, unknown>).notMyCar;
+    }
+  });
+
+  test('restoreCarLink: null in a build without it; the record crosses in native units; a bad copy never crosses', async () => {
+    const car = { uid: 'C0:FF:EE:00:11:22', name: 'Civic', type: 'bluetoothA2DP' as const, pairedAt: 1_700_000_000_000 };
+    await expect(DriveDetect.restoreCarLink([car], [])).resolves.toBeNull();
+    const state = { current: [], cars: [car], linked: false, goneSince: null, drives: [], notMine: ['AA:BB:CC:DD:EE:FF'] };
+    const fn = jest.fn(async (_record: string) => state);
+    Object.assign(native, { restoreCarLink: fn });
+    try {
+      await expect(DriveDetect.restoreCarLink([car], ['AA:BB:CC:DD:EE:FF'])).resolves.toEqual(state);
+      expect(JSON.parse(fn.mock.calls[0]![0])).toEqual({
+        v: 1,
+        cars: [{ uid: car.uid, name: 'Civic', type: 'bluetoothA2DP', pairedAt: 1_700_000_000 }],
+        notMine: ['AA:BB:CC:DD:EE:FF'],
+        drives: [],
+      });
+      await expect(DriveDetect.restoreCarLink([{ ...car, type: 'usbAudio' as never }], [])).rejects.toThrow(/^DriveDetect\.restoreCarLink: invalid arguments$/);
+      await expect(DriveDetect.restoreCarLink([car, car, car, car], [])).rejects.toThrow('invalid arguments');
+      expect(fn).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (native as Record<string, unknown>).restoreCarLink;
     }
   });
 

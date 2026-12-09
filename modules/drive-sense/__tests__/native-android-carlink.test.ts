@@ -107,6 +107,9 @@ describe('native-android: the car link reads, never changes, the audio', () => {
     // Its record in its own preferences file, emptied by the wipe.
     expect(link()).toMatch(/private const val PREFS = "expo\.modules\.drivesense\.carLink"/);
     expect(fn(d, '  fun wipe(', 2)).toMatch(/carLink\.wipe\(\)/);
+    // An account's own pairings come back at its sign-in through the record's reader and rules, then the car wake.
+    expect(fn(link(), '  fun restore(', 2)).toMatch(/CarLinkRecord\.fromJson\(record\)[\s\S]*CarLinkRules\.restore\(rec, saved\)/);
+    expect(fn(d, '  fun restoreCarLink(', 2)).toMatch(/carLink\.restore\(record\)\s*syncCarWake\(\)/);
   });
 
   it('a hidden address (Android 14+ without Nearby devices) and a full one are one car; JVM-tested', () => {
@@ -114,7 +117,7 @@ describe('native-android: the car link reads, never changes, the audio', () => {
     expect(det('CarLinkRecord')).toMatch(/private val HIDDEN = Regex\("\^XX:XX:XX:XX:\[0-9A-F\]\{2\}:\[0-9A-F\]\{2\}\$"\)/);
     expect(existsSync(join(TEST_DIR, 'detect', 'CarLinkRecordTest.kt'))).toBe(true);
     const t = read(join(TEST_DIR, 'detect', 'CarLinkRecordTest.kt'));
-    for (const name of ['tally_mostOfTwoMinutesOrMore', 'pairing_connectedOrSeen_threeCarsEachOnce_leavesNotMine', 'notMine_newestTwentyEachOnce', 'hiddenAddresses_oneUidPerCar', 'state_hasTheContractsKeysAndIntegerTimes', 'wakeGate_aPairedCarConnectingSkipsTheRestButMeetsTheCap']) {
+    for (const name of ['tally_mostOfTwoMinutesOrMore', 'pairing_connectedOrSeen_threeCarsEachOnce_leavesNotMine', 'notMine_newestTwentyEachOnce', 'hiddenAddresses_oneUidPerCar', 'state_hasTheContractsKeysAndIntegerTimes', 'wakeGate_aPairedCarConnectingSkipsTheRestButMeetsTheCap', 'restore_anAccountsOwnPairingsJoinTheOnesNow_threeCarsEachOnce_drivesKept']) {
       expect({ name, tested: t.includes(`fun ${name}(`) }).toEqual({ name, tested: true });
     }
   });
