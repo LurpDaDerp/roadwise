@@ -458,7 +458,7 @@ class CaptureService : Service() {
   private var imuRunning = false
   private var nextTickAt = 0L
   private var droppedSamples = 0
-  /** The last `setDriveDisplay` of this capture (null before any: "— mph · limit —"). */
+  /** The last `setDriveDisplay` of this capture (null before any: "Speed limit -"). */
   private var display: DriveDisplay? = null
 
   /** The latest start command delivered (main thread). */
