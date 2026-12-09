@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ALERT_GLOW_MS } from '@/core/alerts/policy';
 import type { AppStateLike } from '@/data/foreground';
-import { Banner, useTheme } from '@/ui';
+import { Banner, useReadableLayout, useTheme } from '@/ui';
 
 import type { DashcamVisual } from '../alerts';
 import { dashpalCopy } from '../copy';
@@ -37,6 +37,8 @@ export function DashpalPromptHost({ deps = {} }: { deps?: PromptHostDeps }) {
 function PromptHostInner({ deps }: { deps: PromptHostDeps }) {
   const th = useTheme();
   const insets = useSafeAreaInsets();
+  // 0 on a phone; a large window keeps the prompts to the page's centred column.
+  const { margin } = useReadableLayout();
   const pathname = usePathname() ?? '';
   const visual = useDashcamSelector(selectVisual);
   const [expiredVisual, setExpiredVisual] = useState<string | null>(null);
@@ -54,7 +56,7 @@ function PromptHostInner({ deps }: { deps: PromptHostDeps }) {
   if (onDriveRoute(pathname) || !shownVisual) return null;
 
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + th.space.sm, left: th.space.lg, right: th.space.lg, gap: th.space.sm }}>
+    <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + th.space.sm, left: th.space.lg + margin, right: th.space.lg + margin, gap: th.space.sm }}>
       <Banner tone={shownVisual.tier >= 3 ? 'danger' : 'warning'} message={`${dashpalCopy.name}: ${dashpalCopy.alert[shownVisual.sound] ?? dashpalCopy.name}`} testID="dashpal-alert-banner" />
     </View>
   );

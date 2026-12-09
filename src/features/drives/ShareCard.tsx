@@ -3,7 +3,7 @@ import type { MeritTier } from '@scoring';
 import * as Sharing from 'expo-sharing';
 import { LinearGradient } from 'expo-linear-gradient';
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PixelRatio, Platform, Text as RNText, StyleSheet, View, type TextStyle } from 'react-native';
+import { PixelRatio, Platform, Text as RNText, StyleSheet, useWindowDimensions, View, type TextStyle } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 
 import { CARD_GIF, cardGif, gifTier } from '@/lib/gif';
@@ -200,6 +200,30 @@ export function gifCaptureSize(os: string = Platform.OS, ratio: number = PixelRa
 const twoFrames = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 
 /**
+ * The preview's scale in the share sheet: 1 on every window 352 pt wide and up, where the 320 pt card
+ * fits the sheet (overhanging its 24 pt padding by at most 16 pt); on a narrower one (a foldable's
+ * cover screen, a small Android phone at a large display size) it shrinks to keep 8 pt clear of the
+ * panel's edges. Only the preview shrinks: the shared image is drawn at the card's own size.
+ */
+export function shareCardScale(windowWidth: number): number {
+  if (!Number.isFinite(windowWidth) || windowWidth <= 0) return 1;
+  return Math.min(1, Math.max(0.5, (windowWidth - 32) / W));
+}
+
+/**
+ * The preview's box: the card at its own size (fit 1: a plain box), or scaled down by `fit` into a
+ * box of the scaled size.
+ */
+function FitPreview({ fit, children }: { fit: number; children: React.ReactNode }) {
+  if (fit >= 1) return <View>{children}</View>;
+  return (
+    <View style={{ width: W * fit, height: H * fit }} testID="share-preview-fit">
+      <View style={{ width: W, height: H, marginLeft: (W * fit - W) / 2, marginTop: (H * fit - H) / 2, transform: [{ scale: fit }] }}>{children}</View>
+    </View>
+  );
+}
+
+/**
  * Preview the card, then hand the image to the system share sheet. "Show map" puts the map of the
  * route's area behind the card (Apple's on iPhone, Google's on Android with a maps key); it is off
  * each time the sheet opens. With it on, Share waits for the map, and says so if the map can't load
@@ -207,6 +231,7 @@ const twoFrames = () => new Promise<void>((resolve) => requestAnimationFrame(() 
  */
 export function ShareSheet({ visible, data, onClose }: { visible: boolean; data: ShareCardData; onClose: () => void }) {
   const t = useTheme();
+  const fit = shareCardScale(useWindowDimensions().width);
   const card = useRef<View>(null);
   const [state, setState] = useState<'idle' | 'busy' | 'error' | 'mapError'>('idle');
   const offered = useMemo(() => mapOffered(data.runs, W, H, MAP_BOX), [data.runs]);
@@ -420,7 +445,7 @@ export function ShareSheet({ visible, data, onClose }: { visible: boolean; data:
       testID="share-sheet"
     >
       <View style={{ gap: t.space.lg, alignItems: 'center' }}>
-        <View>
+        <FitPreview fit={fit}>
           {/* The GIF's still, covered by the preview: a capture draws only the card it is given. */}
           {stillFor > 0 ? (
             <View
@@ -434,7 +459,7 @@ export function ShareSheet({ visible, data, onClose }: { visible: boolean; data:
             </View>
           ) : null}
           <ShareCard ref={card} data={data} map={map ? { attempt, onStatus: onMapStatus } : null} shine={visible && !holdShine ? 'loop' : 'still'} />
-        </View>
+        </FitPreview>
         {offered ? (
           <View style={{ alignSelf: 'stretch' }}>
             <ToggleRow

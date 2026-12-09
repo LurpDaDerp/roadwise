@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { type GestureResponderEvent, Pressable, useWindowDimensions, View } from 'react-native';
+import { type GestureResponderEvent, Pressable, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Polygon, Stop } from 'react-native-svg';
 
-import { Card, Sheet, Text, tokens, useFontScale, useTheme, withAlpha } from '@/ui';
+import { Card, Sheet, Text, tokens, useFontScale, useReadableLayout, useTheme, withAlpha } from '@/ui';
 
 import { analyticsCopy } from './copy';
 import { AXES, DASHPAL_AXIS, type AxisKey, type AxisScores } from './model';
@@ -179,10 +179,11 @@ export function RadarCard({
 }) {
   const t = useTheme();
   const [how, setHow] = useState(false);
-  const { width: windowWidth } = useWindowDimensions();
+  // The window's width on a phone; the page's centred column on a large window.
+  const { pageWidth } = useReadableLayout();
   const labelScale = useFontScale(RADAR_LABEL_MAX_SCALE);
   // The screen gutter and the card's padding on both sides.
-  const { width, height, r, c, chip, labels } = radarGeometry(Math.max(240, windowWidth - 4 * t.space.lg), labelScale);
+  const { width, height, r, c, chip, labels } = radarGeometry(Math.max(240, pageWidth - 4 * t.space.lg), labelScale);
   const n = AXES.length;
   const locked: AxisKey[] = dashpalPaired ? [] : [DASHPAL_AXIS];
   const isLocked = (key: AxisKey) => locked.includes(key);

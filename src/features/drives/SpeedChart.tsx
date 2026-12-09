@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 
 import { sizeAt } from '@/features/analytics/textSize';
 import type { Units } from '@/lib/units';
-import { Card, Text, useFontScale, useTheme } from '@/ui';
+import { Card, Text, useFontScale, useReadableLayout, useTheme } from '@/ui';
 
 import { recapCopy } from './copy';
 import { formatClock, TIER_SIGNAL } from './format';
@@ -56,14 +56,15 @@ function Swatch({ color, dashed }: { color: string; dashed?: boolean }) {
  */
 export function SpeedChart({ drive, events, units }: { drive: LocalDrive; events: readonly LocalDriveEvent[]; units: Units }) {
   const t = useTheme();
-  const window = useWindowDimensions();
+  // The window's width on a phone; the page's centred column on a large window.
+  const { pageWidth } = useReadableLayout();
   const fontScale = useFontScale();
   // The card's inside, until it is laid out: the screen less the page's and the card's padding.
   const [measured, setMeasured] = useState<number | null>(null);
   const trace = drive.speedTrace;
   if (!showsSpeedChart(trace)) return null;
 
-  const width = Math.max(1, measured ?? window.width - 4 * t.space.lg);
+  const width = Math.max(1, measured ?? pageWidth - 4 * t.space.lg);
   const tick = sizeAt('caption', fontScale);
   const top = chartTop(trace, units);
   const yLabels = axisLabels(top, units);

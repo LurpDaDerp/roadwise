@@ -2,7 +2,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useReadableLayout } from '../layout';
 import { withAlpha } from '../sky/color';
 import { useTheme } from '../theme';
 
@@ -71,9 +73,20 @@ export function FloatingTabBar({ state, descriptors, navigation, insets }: Float
   // transition that fails to run lands the disc at once rather than leaving that icon on the pill.
   const spring = t.motion.spring.snappy;
   const slide = t.reduceMotion ? undefined : LinearTransition.springify().damping(spring.damping).stiffness(spring.stiffness).mass(spring.mass);
+  // The pill keeps clear of a side safe area (an iPhone Duo's outer camera) and, on a large
+  // window, keeps to the page's centred column. Both are 0 on a phone held upright.
+  const safe = useSafeAreaInsets();
+  const { margin } = useReadableLayout();
 
   return (
-    <View style={{ paddingBottom: Math.max(insets.bottom, t.space.md), paddingTop: t.space.sm, paddingHorizontal: SIDE }}>
+    <View
+      style={{
+        paddingBottom: Math.max(insets.bottom, t.space.md),
+        paddingTop: t.space.sm,
+        paddingLeft: SIDE + safe.left + margin,
+        paddingRight: SIDE + safe.right + margin,
+      }}
+    >
       {/* A short fade so content scrolling under the band dissolves instead of being cut. */}
       <LinearGradient
         pointerEvents="none"

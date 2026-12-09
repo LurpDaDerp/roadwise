@@ -13,6 +13,7 @@ import {
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useSheetMargin } from '../layout';
 import { useTheme } from '../theme';
 import { IconButton } from './IconButton';
 import { Text } from './Text';
@@ -92,6 +93,7 @@ export function BottomSheet({
 }: SheetProps) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const side = useSheetMargin(t.space.sm);
   // Only a drag moves the panel; at rest it sits at 0.
   const y = useSharedValue(0);
 
@@ -205,7 +207,8 @@ export function BottomSheet({
           style={[
             {
               maxHeight: '92%',
-              marginHorizontal: t.space.sm,
+              // t.space.sm on a phone; centred at most 600 pt wide on a large window.
+              marginHorizontal: side,
               marginBottom: t.space.sm,
               backgroundColor: t.colors.surface,
               borderRadius: t.radius.xl,

@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, View, type GestureResponderEvent } from '
 import Animated, { LayoutAnimationConfig, LinearTransition, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { StepDots, Text, useTheme } from '@/ui';
+import { StepDots, Text, useSheetMargin, useTheme } from '@/ui';
 
 import { dashpalCopy } from '../../copy';
 
@@ -52,6 +52,7 @@ export function WizardFrame({
 }) {
   const th = useTheme();
   const insets = useSafeAreaInsets();
+  const side = useSheetMargin(th.space.sm);
   // Only a swipe moves the panel; at rest it sits at 0.
   const rise = useSharedValue(0);
   const swipeFrom = useRef<number | null>(null);
@@ -93,7 +94,8 @@ export function WizardFrame({
           style={[
             {
               maxHeight: '92%',
-              marginHorizontal: th.space.sm,
+              // th.space.sm on a phone; centred at most 600 pt wide on a large window.
+              marginHorizontal: side,
               marginBottom: th.space.sm,
               backgroundColor: th.colors.surface,
               borderRadius: th.radius.xl,

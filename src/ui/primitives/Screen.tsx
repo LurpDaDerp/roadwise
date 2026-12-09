@@ -4,6 +4,7 @@ import Animated from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useKeyboardLift } from '../keyboard';
+import { useReadableLayout } from '../layout';
 import { useSkyScrollHandler } from '../sky/scroll';
 import { useTheme } from '../theme';
 import { Text } from './Text';
@@ -57,6 +58,10 @@ export function ScreenTitle({
  * indicator, as the rest of the platform does. Tab screens pass `bottomInset={false}`: the tab bar
  * sits between them and the indicator and pads itself.
  *
+ * On a large window (`ui/layout`: a foldable or an iPhone Duo opened, a tablet-sized Android
+ * window) the content keeps to one centred column at most 632 pt wide, gutters included; the page's
+ * ground still fills the window. On a phone the margin is 0.
+ *
  * The keyboard: on iPhone a scrolling screen insets itself (`automaticallyAdjustKeyboardInsets`).
  * On Android, which draws edge to edge and is not resized for the keyboard, the page pads its
  * bottom by however far the keyboard covers it (`useKeyboardLift`), so the scroll view ends at the
@@ -91,10 +96,12 @@ export function Screen({
   const insets = useSafeAreaInsets();
   const page = useRef<View>(null);
   const lift = useKeyboardLift(page);
+  // A large window (a foldable or iPhone Duo opened) keeps the page in one centred column; 0 on a phone.
+  const { margin } = useReadableLayout();
   const pad = padded ? t.space.lg : 0;
   const content: ViewStyle = {
     flexGrow: 1,
-    paddingHorizontal: pad,
+    paddingHorizontal: pad + margin,
     paddingTop: pad,
     paddingBottom: pad + (bottomInset && lift === 0 ? insets.bottom : 0),
     gap: t.space.lg,

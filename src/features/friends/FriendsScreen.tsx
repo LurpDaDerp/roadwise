@@ -6,7 +6,7 @@ import { usePullRefresh } from '@/features/leagues/components';
 import { Section, TopBar } from '@/features/settings/parts';
 import { useFriends, type PublicCard } from '@/features/social/api';
 import { profileHref } from '@/features/social/links';
-import { Avatar, Banner, Button, EmptyState, ListRow, Skeleton, useTheme } from '@/ui';
+import { Avatar, Banner, Button, EmptyState, ListRow, Skeleton, useReadableLayout, useTheme } from '@/ui';
 
 import { friendsCopy as copy } from './copy';
 
@@ -23,6 +23,8 @@ export function FriendsScreen() {
   const th = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // 0 on a phone; a large window keeps the page to its centred column.
+  const { margin } = useReadableLayout();
   const friends = useFriends();
   // The spinner shows for the driver's own pull only: a background refetch (a focus) would show it
   // and move the page with nobody pulling.
@@ -34,7 +36,7 @@ export function FriendsScreen() {
     <ScrollView
       testID="friends-screen"
       style={{ flex: 1, backgroundColor: th.colors.bg }}
-      contentContainerStyle={{ padding: th.space.lg, paddingTop: th.space.lg + insets.top, paddingBottom: th.space.lg + insets.bottom, gap: th.space.xl }}
+      contentContainerStyle={{ padding: th.space.lg, paddingHorizontal: th.space.lg + margin, paddingTop: th.space.lg + insets.top, paddingBottom: th.space.lg + insets.bottom, gap: th.space.xl }}
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={th.colors.accent} />}
     >
       <TopBar title={copy.title} />

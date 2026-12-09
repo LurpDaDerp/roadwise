@@ -274,6 +274,28 @@ describe('invariants across windows', () => {
       // an Android phone turned, its 3-button bar on one side, the status bar on top
       if (h >= 568) cases.push({ w: h, h: w, ins: { top: 24, bottom: 0, left: 0, right: 48 }, chip: true, units: 'mi' });
     }
+  // Screens wider or squarer than a phone: an iPhone Duo's outer screen (466 × 678, its camera and
+  // status bar in a side column, so a lopsided side inset, or a top one) and inner screen (669 × 951,
+  // either way up), the largest Pro Max, Android foldables' cover and inner screens and tablet-sized
+  // windows, each with and without a DashPal and in both units.
+  const devices: { w: number; h: number; ins: typeof ZERO }[] = [
+    { w: 466, h: 678, ins: ZERO },
+    { w: 466, h: 678, ins: { top: 0, bottom: 20, left: 0, right: 84 } },
+    { w: 466, h: 678, ins: { top: 82, bottom: 20, left: 0, right: 0 } },
+    { w: 678, h: 466, ins: { top: 0, bottom: 20, left: 84, right: 0 } },
+    { w: 669, h: 951, ins: { top: 24, bottom: 20, left: 0, right: 0 } },
+    { w: 951, h: 669, ins: { top: 24, bottom: 20, left: 0, right: 0 } },
+    { w: 440, h: 956, ins: { top: 62, bottom: 34, left: 0, right: 0 } },
+    { w: 344, h: 882, ins: { top: 32, bottom: 24, left: 0, right: 0 } },
+    { w: 673, h: 841, ins: { top: 32, bottom: 24, left: 0, right: 0 } },
+    { w: 841, h: 673, ins: { top: 24, bottom: 24, left: 0, right: 0 } },
+    { w: 600, h: 960, ins: { top: 24, bottom: 48, left: 0, right: 0 } },
+    { w: 1280, h: 800, ins: { top: 24, bottom: 48, left: 0, right: 0 } },
+    { w: 800, h: 1280, ins: { top: 24, bottom: 48, left: 0, right: 0 } },
+  ];
+  for (const d of devices)
+    for (const chip of [true, false])
+      for (const units of ['mi', 'km'] as const) cases.push({ ...d, chip, units });
 
   test('End is always fully inside the window (every window from 280 × 320, both orientations, any insets), 76 pt tall (64 to 76 when compact), its knob a 64 pt target', () => {
     for (const c of cases) {

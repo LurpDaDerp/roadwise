@@ -9,7 +9,7 @@ import { usePullRefresh } from '@/features/leagues/components';
 import { LinkRow, Section } from '@/features/settings/parts';
 import { SETTINGS_HREFS } from '@/features/settings/routes';
 import { WRAPPED_ARCHIVE_HREF } from '@/features/social/links';
-import { Banner, Card, ScreenTitle, SectionHeader, Skeleton, useSkyScrollHandler, useTheme } from '@/ui';
+import { Banner, Card, ScreenTitle, SectionHeader, Skeleton, useReadableLayout, useSkyScrollHandler, useTheme } from '@/ui';
 
 import { AchievementBadges } from './AchievementBadges';
 import { PROFILE_BADGES } from './achievements';
@@ -39,6 +39,8 @@ export function ProfileScreen() {
   const data = summary.data;
   // the sky behind the tabs scrolls with Profile
   const onScroll = useSkyScrollHandler();
+  // 0 on a phone; a large window keeps the page to its centred column.
+  const { margin } = useReadableLayout();
   // The spinner shows for the driver's own pull only, until its reads are done: a background
   // refetch (a focus, a profile edit, a settled drive) would show it and move the page with nobody pulling.
   const pull = usePullRefresh(() => Promise.allSettled([summary.refetch(), totals.refetch()]));
@@ -50,7 +52,7 @@ export function ProfileScreen() {
         style={{ flex: 1 }}
         onScroll={onScroll}
         scrollEventThrottle={16}
-        contentContainerStyle={{ padding: th.space.lg, gap: th.space.xl }}
+        contentContainerStyle={{ padding: th.space.lg, paddingHorizontal: th.space.lg + margin, gap: th.space.xl }}
         refreshControl={
           <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={th.onSky.text} />
         }

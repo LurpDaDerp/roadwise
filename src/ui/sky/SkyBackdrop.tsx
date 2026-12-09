@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Ellipse, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { relativeLuminance } from '../contrast';
+import { readableMargin } from '../layout';
 import { useTheme } from '../theme';
 import { opaque, parseColor, withAlpha } from './color';
 import type { SkyColors, SkyMood } from './palette';
@@ -139,8 +140,11 @@ function Painted({ paint, height }: { paint: Paint; height: number }) {
 
 /** The sun's soft glow (or the moon and its glow), in the top-right corner behind the avatar. */
 function Glow({ sky }: { sky: SkyColors }) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  // The avatar's corner: the window's on a phone, the page's centred column's on a large window.
+  const margin = readableMargin(width, height, insets.left, insets.right);
+  const right = margin > 0 ? width - insets.right - margin : width;
   const halo = parseColor(sky.halo);
   const disc = parseColor(sky.disc);
   if (halo.a <= 0 && disc.a <= 0) return null;
@@ -151,7 +155,7 @@ function Glow({ sky }: { sky: SkyColors }) {
     <Svg
       width={size}
       height={size}
-      style={{ position: 'absolute', left: width - 56 - size / 2, top: insets.top + 34 - size / 2 }}
+      style={{ position: 'absolute', left: right - 56 - size / 2, top: insets.top + 34 - size / 2 }}
     >
       <Defs>
         <RadialGradient id="sky-halo" cx="50%" cy="50%" r="50%">
