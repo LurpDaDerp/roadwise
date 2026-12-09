@@ -45,13 +45,14 @@ import {
 import type { DashpalSecrets, StoredAuth } from './secure';
 import { createSetupSpeed, type SetupSpeed } from './setupSpeed';
 import { isIosBondLoss, type DashcamTransport, type ScanHit } from './transport';
-import { createViewAssembler } from './view';
+import { createViewAssembler, type ViewOrient } from './view';
+import { createAimAutoRetry } from './aimRetry';
 
 /** Search mode: the scan for DashPals in pairing mode, and its stop after the first one heard. */
 export const SEARCH_MS = 15_000;
 export const SCAN_SETTLE_MS = 3000;
 export const MIN_RSSI = -80;
-/** Watching for pairing mode to open after "Press the DashPal's button 5 times" (Set up again). */
+/** Watching for pairing mode to open after "Press DashPal's button twice" (Set up again). */
 export const PRESS_WAIT_MS = 60_000;
 /** Another phone setting the DashPal up: INFO again every second, for this long. */
 export const BUSY_POLL_MS = 1000;
@@ -72,8 +73,9 @@ export const PAIRED_WAIT_MS = 3000;
 /** The spinner shows at least this long, then the check mark this long. */
 export const MIN_SPINNER_MS = 600;
 export const CHECK_HOLD_MS = 900;
-/** The setup's STATE cadence. */
+/** The setup's STATE cadence; while the picture runs, `AIM_STATE_MS`, ahead of queued writes and without response. */
 export const SETUP_STATE_MS = 900;
+export const AIM_STATE_MS = 450;
 /** Waiting for SETUP_RESULT after COMMAND 8, and after COMMAND 9. */
 export const SETUP_RESULT_MS = 2000;
 export const CANCEL_WAIT_MS = 1500;
@@ -85,8 +87,8 @@ export const HOLD_WARN_MS = 60_000;
 /** Screen 3: no image this long after Start, or this long after the last one: stalled (Start sent again, every 3 s). */
 export const AIM_FIRST_MS = 4000;
 export const AIM_STALL_MS = 3000;
-/** Stalled this long: refused as `camera`. */
-export const AIM_GIVE_UP_MS = 15_000;
+/** Stalled this long: the stream restarted (`aimRetry.ts`), or refused as `camera` once the restarts are used. */
+export const AIM_GIVE_UP_MS = 10_000;
 /** The refusals Try again can help with (the others show only Next). */
 export const AIM_RETRY: readonly ViewReason[] = ['moving', 'busy', 'camera', 'no_state', 'memory'];
 /** iOS: an R_MTU waits this long before the request is sent again. */
@@ -141,7 +143,8 @@ export type SetupPhase =
   | { kind: 'instructions'; aimAllowed: boolean; holdLeftS: number | null; reconnecting: boolean }
   /**
    * Screen 3, the live picture: `starting` until the first image, `live`, `stalled` (no image for a
-   * while; Start sent again), `refused` (`reason`: the DashPal's, or `camera` after 15 s stalled).
+   * while, Start sent again; also while an automatic restart waits or runs, `aimRetry.ts`), `refused`
+   * (`reason`: the DashPal's, or `camera` after a 10 s stall, once the automatic restarts are used).
    * Never an image or an AIM value: those go to `onViewFrame` / `onAim` only.
    */
   | { kind: 'aim'; status: AimStatus; reason: ViewReason | null; holdLeftS: number | null; reconnecting: boolean }
@@ -210,8 +213,8 @@ export interface SetupFlow {
   startAim(): void;
   /** Screen 2's or screen 3's Next: stop the picture and commit the setup. */
   next(): void;
-  /** Screen 3's images (JPEG bytes, in memory only), while the picture runs. Returns the unsubscribe. */
-  onViewFrame(fn: (jpeg: Uint8Array) => void): () => void;
+  /** Screen 3's images (JPEG bytes, in memory only, and the picture's orientation), while the picture runs. Returns the unsubscribe. */
+  onViewFrame(fn: (jpeg: Uint8Array, orient?: ViewOrient) => void): () => void;
   /** Screen 3's AIM frames; null when the picture stops (no reading). Returns the unsubscribe. */
   onAim(fn: (a: AimFrame | null) => void): () => void;
   /** Try again on a failure (what it does: the failure's `retry`). */
@@ -302,7 +305,7 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
 
   // ——— screen 3's picture (memory only) ———
   const assembler = createViewAssembler();
-  const frameListeners = new Set<(jpeg: Uint8Array) => void>();
+  const frameListeners = new Set<(jpeg: Uint8Array, orient?: ViewOrient) => void>();
   const aimListeners = new Set<(a: AimFrame | null) => void>();
   /** the phone asked for the picture and takes its records and AIM frames */
   let aimWanted = false;
@@ -320,6 +323,9 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
   /** the picture's subscribe, start, stop and unsubscribe, one after another; `aimGen` names the newest start or stop */
   let aimIo: Promise<void> = Promise.resolve();
   let aimGen = 0;
+  /** the automatic restarts after a stop a fresh start can fix, and when the next one is due */
+  const autoRetry = createAimAutoRetry();
+  let retryAt: number | null = null;
 
   function report(e: unknown, ctx: string): void {
     try {
@@ -448,7 +454,7 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     lastImageAt = deps.now();
     for (const fn of [...frameListeners]) {
       try {
-        fn(r.image.jpeg);
+        fn(r.image.jpeg, r.image.orient);
       } catch (e) {
         report(e, 'view listener');
       }
@@ -482,14 +488,16 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     const cms = speed?.speedCms() ?? null;
     const flags = (deps.isBusy() ? STATE_FLAG.DRIVE_ACTIVE : 0) | (cms !== null ? STATE_FLAG.SPEED_VALID : 0);
     lastStateAt = now;
-    t.writeSealed(cand.id, encodeRx({ type: 'STATE', flags, ttlDs: STATE_TTL_DS, speedCms: cms ?? 0, localMin: localMinute(now), bootId: 0, ackSeq: 0 })).catch((e: unknown) =>
+    // While the picture runs the link is busy with it: STATE goes ahead of queued writes, without response.
+    const o = aimWanted ? { withResponse: false, urgent: true } : {};
+    t.writeSealed(cand.id, encodeRx({ type: 'STATE', flags, ttlDs: STATE_TTL_DS, speedCms: cms ?? 0, localMin: localMinute(now), bootId: 0, ackSeq: 0 }), o).catch((e: unknown) =>
       report(e, 'STATE')
     );
   }
 
   /** One look while the hold lasts: the STATE when due, the countdown in the hold's last minute. */
   function pump(): void {
-    if (sessionUp && (lastStateAt === null || deps.now() - lastStateAt >= SETUP_STATE_MS)) sendState();
+    if (sessionUp && (lastStateAt === null || deps.now() - lastStateAt >= (aimWanted ? AIM_STATE_MS : SETUP_STATE_MS))) sendState();
     if (holdAt !== null && (phase.kind === 'instructions' || phase.kind === 'aim')) {
       const left = HOLD_MAX_MS - (deps.now() - holdAt);
       const s = left < HOLD_WARN_MS ? Math.max(0, Math.ceil(left / 1000)) : null;
@@ -522,21 +530,24 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
 
   /**
    * Start (or Try again): VIEW notifications to the assembler, then COMMAND 10 arg 1; `starting`
-   * until the first image. A stop asked meanwhile wins: the start's steps left are dropped.
+   * until the first image. An automatic restart (`auto`) stays `stalled`, the last picture still
+   * shown, until an image comes. A stop asked meanwhile wins: the start's steps left are dropped.
    */
-  async function startStream(): Promise<void> {
+  async function startStream(o: { auto?: boolean } = {}): Promise<void> {
     if (!t || !cand) return;
+    retryAt = null;
     if (!appActive) {
       resumeAim = true;
       return;
     }
+    if (!o.auto) autoRetry.reset();
     viewRefusal = null;
     lastImageAt = null;
-    stalledAt = null;
+    stalledAt = o.auto ? deps.now() : null;
     streamOn = false;
     aimStartedAt = deps.now();
     aimWanted = true;
-    setAim('starting');
+    setAim(o.auto ? 'stalled' : 'starting');
     const gen = ++aimGen;
     await aimStep(async () => {
       if (gen !== aimGen || !t || !cand) return;
@@ -567,6 +578,17 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     });
   }
 
+  /** The stream stopped for `reason`: restarted after a short wait while restarts are left, else the stop shown. */
+  function stoppedFor(reason: ViewReason): void {
+    const wait = autoRetry.next(reason);
+    if (wait === null) {
+      setAim('refused', reason);
+      return;
+    }
+    retryAt = deps.now() + wait;
+    setAim('stalled');
+  }
+
   /** One look at the picture: a refusal, the first image, a stall (Start again), giving up. */
   async function watchAim(): Promise<void> {
     if (!aimWanted || phase.kind !== 'aim') return;
@@ -574,22 +596,25 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     if (viewRefusal) {
       const reason = viewRefusal;
       await stopStream({ send: false });
-      setAim('refused', reason);
+      stoppedFor(reason);
       return;
     }
     const since = lastImageAt ?? aimStartedAt;
-    if (phase.status === 'stalled' && stalledAt !== null && lastImageAt !== null && lastImageAt > stalledAt) {
+    if (phase.status === 'stalled' && stalledAt !== null && lastImageAt !== null && lastImageAt >= stalledAt) {
       stalledAt = null;
+      autoRetry.reset();
       setAim('live');
-    } else if (phase.status === 'starting' && lastImageAt !== null) setAim('live');
-    else if (phase.status !== 'stalled' && now - since >= (lastImageAt === null ? AIM_FIRST_MS : AIM_STALL_MS)) {
+    } else if (phase.status === 'starting' && lastImageAt !== null) {
+      autoRetry.reset();
+      setAim('live');
+    } else if (phase.status !== 'stalled' && now - since >= (lastImageAt === null ? AIM_FIRST_MS : AIM_STALL_MS)) {
       stalledAt = now;
       setAim('stalled');
       await askStart();
     } else if (phase.status === 'stalled' && stalledAt !== null) {
       if (now - stalledAt >= AIM_GIVE_UP_MS) {
         await stopStream({ send: true });
-        setAim('refused', 'camera');
+        stoppedFor('camera');
       } else if (now - lastStartAt >= AIM_STALL_MS) await askStart();
     }
   }
@@ -1026,6 +1051,8 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
       } else if (resumeAim && appActive && phase.kind === 'aim') {
         resumeAim = false;
         await startStream();
+      } else if (retryAt !== null && appActive && phase.kind === 'aim' && !aimWanted && deps.now() >= retryAt) {
+        await startStream({ auto: true });
       }
       pump();
       await watchAim();
@@ -1192,6 +1219,8 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     lastImageAt = null;
     stalledAt = null;
     resumeAim = false;
+    retryAt = null;
+    autoRetry.reset();
     assembler.start();
   }
 

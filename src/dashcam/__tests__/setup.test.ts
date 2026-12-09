@@ -11,7 +11,8 @@ import { createFakeBle, type FakeBle } from '../fakeTransport';
 import type { PairedDashcam } from '../keys';
 import { AUTH_CHAR, DASHPAL_SERVICE, PAIRING_NEW, PAIRING_OPEN, PAIRING_SETUP, STATE_FLAG, toHex, type RxFrame } from '../protocol';
 import { createDashpalSecrets, type DashpalSecrets } from '../secure';
-import { AIM_FIRST_MS, AIM_GIVE_UP_MS, AIM_STALL_MS, BUSY_WAIT_MS, createSetupFlow, HOLD_MAX_MS, HOLD_RECONNECT_MS, PRESS_WAIT_MS, type SetupFlow, type SetupPhase, type SetupStart } from '../setup';
+import { AIM_AUTO_RETRY, AIM_RETRY_BACKOFF_MS } from '../aimRetry';
+import { AIM_FIRST_MS, AIM_GIVE_UP_MS, AIM_STALL_MS, AIM_STATE_MS, BUSY_WAIT_MS, createSetupFlow, HOLD_MAX_MS, HOLD_RECONNECT_MS, PRESS_WAIT_MS, type SetupFlow, type SetupPhase, type SetupStart } from '../setup';
 import type { SetupSpeed } from '../setupSpeed';
 import { createBleTransport, OP_TIMEOUT_MS, type DashcamTransport, type TransportOptions } from '../transport';
 
@@ -427,7 +428,7 @@ describe('one tap, the hold, the commit', () => {
     expect((await untilEnd(r)).kind).toBe('done');
   });
 
-  test('Set up again with the window closed: “Press the DashPal’s button 5 times”, watched up to 60 s; it opens and pairing goes on; never: window_closed', async () => {
+  test('Set up again with the window closed: “Press DashPal’s button twice”, watched up to 60 s; it opens and pairing goes on; never: window_closed', async () => {
     const r = rig({ previous: previousOf(0xd5), cams: [{ last: 0xd5, windowOpen: false }] });
     void r.flow.start({ again: true });
     await r.until('confirm');
@@ -1051,7 +1052,8 @@ describe('screen 3: the live picture', () => {
     expect(seen.frames).toEqual([jpeg(3000, 1), jpeg(2900, 2)]);
     expect(seen.aims).toEqual([96]);
     expect(r.cam().view.acks).toEqual([1, 2]);
-    expect(r.ble.calls.filter((c) => c === `writeWithoutResponse:${ID}:0005`)).toHaveLength(2);
+    // the two acknowledgements, and the STATEs, go without response while the picture runs
+    expect(r.ble.calls.filter((c) => c === `writeWithoutResponse:${ID}:0005`).length).toBeGreaterThanOrEqual(2);
     r.flow.next();
     expect(await untilEnd(r)).toMatchObject({ kind: 'done', aimedElsewhere: false });
     expect(aimOps(r)).toEqual(['10:2', '10:1', '11:1', '11:2', '10:0', '8:0']);
@@ -1071,7 +1073,7 @@ describe('screen 3: the live picture', () => {
     for (const p of r.phases) expect(JSON.stringify(p)).not.toMatch(/171|jpeg|"score"|"hint"|"iod"|"yaw"/);
   });
 
-  test('no image 4 s after Start: stalled and Start again; an image: live; no image 3 s: stalled; 15 s stalled: refused camera, stopped; Try again starts it again', async () => {
+  test('no image 4 s after Start: stalled and Start again; an image: live; no image 3 s: stalled; 10 s stalled: restarted by itself three times; then refused camera, stopped; Try again starts it again', async () => {
     const r = make();
     await toAim(r);
     const t0 = r.clock.t;
@@ -1085,11 +1087,13 @@ describe('screen 3: the live picture', () => {
     expect(r.clock.t - t1).toBeGreaterThanOrEqual(AIM_STALL_MS - 100);
     const t2 = r.clock.t;
     await waitUntil(r, () => aimPhase(r).status === 'refused', 'refused');
-    expect(r.clock.t - t2).toBeGreaterThanOrEqual(AIM_GIVE_UP_MS);
+    // each give-up stops the stream and restarts it after 0.5, 1 and 2 s; the fourth is the stop shown
+    expect(r.clock.t - t2).toBeGreaterThanOrEqual(4 * AIM_GIVE_UP_MS + AIM_RETRY_BACKOFF_MS.reduce((a, b) => a + b, 0));
     expect(r.flow.phase()).toMatchObject({ kind: 'aim', status: 'refused', reason: 'camera' });
-    // Start again while stalled, every 3 s; then the stop.
-    expect(r.cam().view.starts).toBeGreaterThanOrEqual(6);
-    await waitUntil(r, () => r.cam().view.stops === 1, 'the stop');
+    expect(r.phases.filter((p) => p.kind === 'aim' && p.status === 'refused')).toHaveLength(1);
+    // Start again while stalled, every 3 s; then the stops.
+    expect(r.cam().view.starts).toBeGreaterThanOrEqual(12);
+    await waitUntil(r, () => r.cam().view.stops === 4, 'the stops');
     expect(r.cam().view.on).toBe(false);
     expect(r.ble.calls).toContain(`stopNotification:${ID}:0007`);
     const starts = r.cam().view.starts;
@@ -1113,15 +1117,49 @@ describe('screen 3: the live picture', () => {
     await toAim(r);
     await waitUntil(r, () => aimPhase(r).status === 'refused', 'refused');
     expect(r.flow.phase()).toMatchObject({ kind: 'aim', status: 'refused', reason });
+    // a stop a fresh start can fix was restarted by itself first, three times
+    const auto = (AIM_AUTO_RETRY as readonly string[]).includes(reason);
+    const before = auto ? 1 + AIM_RETRY_BACKOFF_MS.length : 1;
+    expect(r.cam().view.starts).toBe(before);
     r.cam().view.refuse = null;
     r.flow.startAim();
     await idle(r, 300);
-    expect(r.cam().view.starts).toBe(retry ? 2 : 1);
+    expect(r.cam().view.starts).toBe(retry ? before + 1 : before);
     if (retry) expect(r.cam().view.on).toBe(true);
     else expect(r.flow.phase()).toMatchObject({ status: 'refused', reason });
     // Next finishes from any of them.
     r.flow.next();
     expect(await untilEnd(r)).toMatchObject({ kind: 'done' });
+  });
+
+  test('a stop a fresh start can fix (no_state) restarts by itself after 0.5 s: stalled meanwhile, live with the next image, never refused', async () => {
+    const r = make();
+    r.cam().view.refuse = 8;
+    await setUp(r, {}, { next: false });
+    r.flow.startAim();
+    await waitUntil(r, () => r.flow.phase().kind === 'aim' && aimPhase(r).status === 'stalled', 'stalled');
+    r.cam().view.refuse = null;
+    const t = r.clock.t;
+    await waitUntil(r, () => r.cam().view.starts === 2 && r.cam().view.on, 'restarted');
+    expect(r.clock.t - t).toBeGreaterThanOrEqual(AIM_RETRY_BACKOFF_MS[0]! - 200);
+    expect(aimPhase(r).status).toBe('stalled');
+    r.cam().sendImage(1, jpeg(300, 1));
+    await waitUntil(r, () => aimPhase(r).status === 'live', 'live');
+    expect(r.phases.some((p) => p.kind === 'aim' && p.status === 'refused')).toBe(false);
+    r.flow.next();
+    expect(await untilEnd(r)).toMatchObject({ kind: 'done' });
+  });
+
+  test('the STATE goes every 0.45 s while the picture runs, without response and ahead of queued writes', async () => {
+    const r = make();
+    await toAim(r);
+    const from = r.cam().received.filter((f) => f.type === 'STATE').length;
+    const t = r.clock.t;
+    await idle(r, 3000);
+    const states = r.cam().received.filter((f) => f.type === 'STATE').length - from;
+    expect(states).toBeGreaterThanOrEqual(Math.floor((r.clock.t - t) / AIM_STATE_MS) - 1);
+    r.flow.next();
+    await untilEnd(r);
   });
 
   test('a running picture stopped for a gate (the car moving): refused moving; images after it are not shown', async () => {

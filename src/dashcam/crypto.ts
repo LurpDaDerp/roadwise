@@ -8,7 +8,7 @@
 // `globalThis.crypto` once when its module loads, possibly before the polyfill. A scalar is always
 // passed to X25519 explicitly.
 import { x25519 } from '@noble/curves/ed25519';
-import { gcm } from '@noble/ciphers/aes';
+import { gcm, unsafe as aesInternals } from '@noble/ciphers/aes';
 import { hkdf } from '@noble/hashes/hkdf';
 import { hmac } from '@noble/hashes/hmac';
 import { sha256 as nobleSha256 } from '@noble/hashes/sha2';
@@ -77,6 +77,133 @@ export function gcmOpen(key: Uint8Array, nonce: Uint8Array, aad: Uint8Array, sea
   } catch {
     return null;
   }
+}
+
+/**
+ * AES-128-GCM opening for many short messages under one key (the aiming picture's VIEW records, up
+ * to hundreds a second): the AES round keys and an 8-bit GHASH table (16 x 256 entries of H times
+ * each byte at each position) are computed once per key, so each record costs its CTR blocks and
+ * 16 table lookups per GHASH block. noble's `gcm()` rebuilds both for every message. The same
+ * result as `gcmOpen` (the tests hold them equal); the tag is compared in constant time.
+ */
+export interface GcmOpener {
+  /** Open ciphertext + 16-byte tag under a 12-byte nonce and `aad`; null when the tag does not verify. */
+  open(nonce: Uint8Array, aad: Uint8Array, sealed: Uint8Array): Uint8Array | null;
+  /** The round keys and the table zeroed. */
+  dispose(): void;
+}
+
+const be32 = (b: Uint8Array, i: number): number => ((b[i]! << 24) | (b[i + 1]! << 16) | (b[i + 2]! << 8) | b[i + 3]!) >>> 0;
+
+export function createGcmOpener(key: Uint8Array): GcmOpener {
+  const xk = aesInternals.expandKeyLE(key);
+  const h = aesInternals.ctr32(xk, false, new Uint8Array(16), new Uint8Array(16));
+  // H x^k for k = 0..127 (bit k of a block, counted from the first byte's top bit), GCM's bit order.
+  const dbl = new Uint32Array(128 * 4);
+  let v0 = be32(h, 0);
+  let v1 = be32(h, 4);
+  let v2 = be32(h, 8);
+  let v3 = be32(h, 12);
+  h.fill(0);
+  for (let k = 0; k < 128; k++) {
+    dbl[k * 4] = v0;
+    dbl[k * 4 + 1] = v1;
+    dbl[k * 4 + 2] = v2;
+    dbl[k * 4 + 3] = v3;
+    const lsb = v3 & 1;
+    v3 = ((v3 >>> 1) | (v2 << 31)) >>> 0;
+    v2 = ((v2 >>> 1) | (v1 << 31)) >>> 0;
+    v1 = ((v1 >>> 1) | (v0 << 31)) >>> 0;
+    v0 = v0 >>> 1;
+    if (lsb) v0 = (v0 ^ 0xe1000000) >>> 0;
+  }
+  v0 = v1 = v2 = v3 = 0;
+  // table[(pos * 256 + byte) * 4 ..]: H times the block holding only `byte` at `pos` (linear in the byte).
+  const table = new Uint32Array(16 * 256 * 4);
+  for (let pos = 0; pos < 16; pos++) {
+    const base = pos * 1024;
+    for (let b = 1; b < 256; b++) {
+      const low = b & -b;
+      const bit = pos * 8 + (7 - (31 - Math.clz32(low)));
+      const prev = base + ((b & (b - 1)) << 2);
+      const at = base + (b << 2);
+      for (let w = 0; w < 4; w++) table[at + w] = table[prev + w]! ^ dbl[bit * 4 + w]!;
+    }
+  }
+  dbl.fill(0);
+  const s = new Uint32Array(4);
+  const y = new Uint32Array(4);
+
+  /** s = (s ^ x) * H */
+  function mix(x0: number, x1: number, x2: number, x3: number): void {
+    y[0] = s[0]! ^ x0;
+    y[1] = s[1]! ^ x1;
+    y[2] = s[2]! ^ x2;
+    y[3] = s[3]! ^ x3;
+    let z0 = 0;
+    let z1 = 0;
+    let z2 = 0;
+    let z3 = 0;
+    for (let pos = 0; pos < 16; pos++) {
+      const at = (pos * 256 + ((y[pos >> 2]! >>> (24 - 8 * (pos & 3))) & 0xff)) * 4;
+      z0 ^= table[at]!;
+      z1 ^= table[at + 1]!;
+      z2 ^= table[at + 2]!;
+      z3 ^= table[at + 3]!;
+    }
+    s[0] = z0;
+    s[1] = z1;
+    s[2] = z2;
+    s[3] = z3;
+  }
+
+  /** GHASH over `data`, zero-padded to whole blocks. */
+  function absorb(data: Uint8Array): void {
+    const n = data.length;
+    const whole = n - (n % 16);
+    for (let i = 0; i < whole; i += 16) mix(be32(data, i), be32(data, i + 4), be32(data, i + 8), be32(data, i + 12));
+    if (whole < n) {
+      const last = new Uint8Array(16);
+      last.set(data.subarray(whole));
+      mix(be32(last, 0), be32(last, 4), be32(last, 8), be32(last, 12));
+    }
+  }
+
+  return {
+    open(nonce, aad, sealed) {
+      if (nonce.length !== 12 || sealed.length < 16) return null;
+      const n = sealed.length - 16;
+      // a copy of its own: aligned for the CTR's 32-bit view
+      const data = sealed.slice(0, n);
+      s.fill(0);
+      absorb(aad);
+      absorb(data);
+      mix(0, (aad.length * 8) >>> 0, 0, (n * 8) >>> 0);
+      const j = new Uint8Array(16);
+      j.set(nonce);
+      j[15] = 1;
+      const mask = aesInternals.ctr32(xk, false, j, new Uint8Array(16));
+      let d = 0;
+      for (let i = 0; i < 16; i++) d |= (mask[i]! ^ ((s[i >> 2]! >>> (24 - 8 * (i & 3))) & 0xff) ^ sealed[n + i]!) & 0xff;
+      mask.fill(0);
+      s.fill(0);
+      y.fill(0);
+      if (d !== 0) {
+        data.fill(0);
+        return null;
+      }
+      const ctr = new Uint8Array(16);
+      ctr.set(nonce);
+      ctr[15] = 2;
+      const out = aesInternals.ctr32(xk, false, ctr, data);
+      data.fill(0);
+      return out;
+    },
+    dispose() {
+      xk.fill(0);
+      table.fill(0);
+    },
+  };
 }
 
 /** Equal length and bytes, in time that depends only on the length. */

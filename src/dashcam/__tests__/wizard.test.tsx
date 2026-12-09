@@ -183,7 +183,7 @@ describe('the steps', () => {
     expect(screen.getByTestId('wizard-confirm-title')).toHaveTextContent('Pair DashPal-C4D5?');
     expect(screen.getByTestId('wizard-confirm-title').props.accessibilityLabel).toBe(`Step 1 of ${STEP_COUNT}. Pair DashPal-C4D5?`);
     expect(screen.getByTestId('wizard-confirm-title').props.accessibilityRole).toBe('header');
-    expect(screen.getByTestId('wizard-confirm-body')).toHaveTextContent('Make sure this is the DashPal in your car. Its light flashes quickly when it’s ready to pair.');
+    expect(screen.getByTestId('wizard-confirm-body')).toHaveTextContent('Make sure this is the DashPal in your car. Its light fades in and out when it’s ready to pair.');
     expect(screen.getByTestId('wizard-confirm-note')).toHaveTextContent(wiz.confirm.note);
     expect(screen.queryByTestId('wizard-confirm-replaces')).toBeNull();
     expect(stepText()).toBe(`Step 1 of ${STEP_COUNT}`);
@@ -222,7 +222,7 @@ describe('the steps', () => {
   });
 
   it.each([
-    [{ kind: 'press_button', name: 'DashPal-C4D5', until: 1 }, 'Press DashPal’s button 5 times.'],
+    [{ kind: 'press_button', name: 'DashPal-C4D5', until: 1 }, 'Press DashPal’s button twice.'],
     [{ kind: 'waiting_busy', name: 'DashPal-C4D5', until: 1 }, 'Another phone is setting up this DashPal. Waiting…'],
   ] as const)('%o says “%s” on screen 1', async (phase, text) => {
     const s = await open();
@@ -394,7 +394,7 @@ describe('the steps', () => {
   it.each([
     ['not_found', 'DashPal-C4D5', 'restart', 'Couldn’t reach DashPal-C4D5. Make sure it’s on and nearby.'],
     ['none_nearby', null, 'restart', wiz.failed.none_nearby],
-    ['window_closed', 'DashPal-C4D5', 'restart', 'DashPal-C4D5 isn’t ready to pair anymore. Press its button 5 times, then try again.'],
+    ['window_closed', 'DashPal-C4D5', 'restart', 'DashPal-C4D5 isn’t ready to pair anymore. Press its button twice, then try again.'],
     ['setup_busy', null, 'restart', wiz.failed.setup_busy],
     ['unverified', null, 'restart', wiz.failed.unverified],
     ['update_firmware', null, 'none', wiz.failed.update_firmware],

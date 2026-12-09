@@ -5,6 +5,7 @@
 // too old, no link (the picture starting once it is up), RoadWise leaving the front, the link going
 // down and coming back.
 import type { LinkSnapshot } from '../link';
+import { AIM_RETRY_BACKOFF_MS } from '../aimRetry';
 import { COMMAND, type AimFrame, type ViewStateFrame } from '../protocol';
 import { createReaimFlow, REAIM_FIRST_MS, REAIM_GIVE_UP_MS, REAIM_STALL_MS, supportsReaim, type ReaimDeps, type ReaimPhase } from '../reaim';
 
@@ -26,8 +27,11 @@ function rig(o: { firmware?: string | null; lifecycle?: LinkSnapshot['lifecycle'
   const timers = new Map<number, { at: number; fn: () => void }>();
   const subs: string[] = [];
   const failing = { stops: 0 };
+  /** the link's aim-stream cadence switched on and off */
+  const streams: boolean[] = [];
   const deps: ReaimDeps = {
     link: {
+      setAimStream: (on) => void streams.push(on),
       command: async (op, arg = 0, opts = {}) => {
         sent.push(`${op}:${arg}${opts.withResponse === false ? ':nr' : ''}`);
         if (op === COMMAND.AIM && arg === 0 && failing.stops > 0) {
@@ -72,6 +76,7 @@ function rig(o: { firmware?: string | null; lifecycle?: LinkSnapshot['lifecycle'
   return {
     flow,
     sent,
+    streams,
     subs,
     phases,
     images,
@@ -110,13 +115,14 @@ test('start: VIEW subscribed, then COMMAND 10 arg 1; the first image makes it li
   r.view(AIM);
   await r.advance(250);
   expect(r.flow.phase().status).toBe('live');
+  expect(r.streams).toEqual([true]);
   expect(r.images.map((i) => Array.from(i))).toEqual([JPEG]);
   expect(r.aims).toEqual([AIM]);
   expect(r.sent).toContain(`${COMMAND.VIEW_ACK}:1:nr`);
   expect(r.flow.streamed()).toBe(true);
 });
 
-test('no image: stalled after 4 s (start again), again every 3 s, and given up as the camera after 15 s stalled', async () => {
+test('no image: stalled after 4 s (start again), again every 3 s; 10 s stalled restarts it by itself after 0.5, 1 and 2 s, still stalled; then given up as the camera', async () => {
   const r = rig();
   await r.flow.start();
   r.view(VIEW_ON);
@@ -125,10 +131,64 @@ test('no image: stalled after 4 s (start again), again every 3 s, and given up a
   expect(r.sent.filter((c) => c === `${COMMAND.AIM}:1`)).toHaveLength(2);
   await r.advance(REAIM_STALL_MS);
   expect(r.sent.filter((c) => c === `${COMMAND.AIM}:1`)).toHaveLength(3);
-  await r.advance(REAIM_GIVE_UP_MS);
-  expect(r.flow.phase()).toMatchObject({ status: 'refused', reason: 'camera' });
+  await r.advance(REAIM_GIVE_UP_MS - REAIM_STALL_MS);
+  // stopped and restarted by itself: no Try again yet, the picture still marked stalled
+  expect(r.flow.phase()).toEqual({ status: 'stalled', reason: null });
   expect(r.sent.at(-1)).toBe(`${COMMAND.AIM}:0`);
   expect(r.subs.at(-1)).toBe('unsub');
+  expect(r.streams).toEqual([true, false]);
+  await r.advance(AIM_RETRY_BACKOFF_MS[0]!);
+  expect(r.subs.at(-1)).toBe('sub');
+  expect(r.sent.at(-1)).toBe(`${COMMAND.AIM}:1`);
+  expect(r.flow.phase()).toEqual({ status: 'stalled', reason: null });
+  await r.advance(REAIM_GIVE_UP_MS + AIM_RETRY_BACKOFF_MS[1]! + REAIM_GIVE_UP_MS + AIM_RETRY_BACKOFF_MS[2]! + REAIM_GIVE_UP_MS + 1000);
+  expect(r.flow.phase()).toMatchObject({ status: 'refused', reason: 'camera' });
+  expect(r.subs.filter((x) => x === 'sub')).toHaveLength(4);
+  expect(r.phases.filter((p) => p.status === 'refused')).toHaveLength(1);
+  expect(r.sent.at(-1)).toBe(`${COMMAND.AIM}:0`);
+  expect(r.subs.at(-1)).toBe('unsub');
+});
+
+test.each([
+  [5, 'busy'],
+  [6, 'camera'],
+  [7, 'memory'],
+  [8, 'no_state'],
+] as const)('a stop a fresh start can fix (%i %s): restarted by itself after 0.5 s, live with the next image, never refused; three in a row then refused', async (code, reason) => {
+  const r = rig();
+  await r.flow.start();
+  r.view({ type: 'VIEW_STATE', on: 0, reason: code, leftS: 600 });
+  await r.advance(250);
+  expect(r.flow.phase()).toEqual({ status: 'stalled', reason: null });
+  expect(r.subs).toEqual(['sub', 'unsub']);
+  await r.advance(AIM_RETRY_BACKOFF_MS[0]!);
+  expect(r.subs).toEqual(['sub', 'unsub', 'sub']);
+  r.view(VIEW_ON);
+  r.rec(record(1, JPEG));
+  await r.advance(250);
+  expect(r.flow.phase().status).toBe('live');
+  // the count came back with the image: three more restarts before the stop shows
+  for (const wait of AIM_RETRY_BACKOFF_MS) {
+    r.view({ type: 'VIEW_STATE', on: 0, reason: code, leftS: 600 });
+    await r.advance(250);
+    expect(r.flow.phase()).toEqual({ status: 'stalled', reason: null });
+    await r.advance(wait);
+  }
+  r.view({ type: 'VIEW_STATE', on: 0, reason: code, leftS: 600 });
+  await r.advance(250);
+  expect(r.flow.phase()).toEqual({ status: 'refused', reason });
+  expect(r.phases.filter((p) => p.status === 'refused')).toHaveLength(1);
+});
+
+test('Done while a restart waits: the restart never runs', async () => {
+  const r = rig();
+  await r.flow.start();
+  r.view({ type: 'VIEW_STATE', on: 0, reason: 8, leftS: 600 });
+  await r.advance(250);
+  expect(r.flow.phase().status).toBe('stalled');
+  await r.flow.close();
+  await r.advance(5000);
+  expect(r.subs).toEqual(['sub', 'unsub']);
 });
 
 test('a refusal: refused with its reason, the picture listener gone; Try again starts it once more', async () => {

@@ -1,11 +1,11 @@
 /**
  * The aiming picture's reassembly on the phone (docs/BLE_PROTOCOL.md §3.4): the firmware's v3 VIEW
  * vectors byte for byte, and the rules for records out of place, a third image, the wrap, a stream
- * starting again and the zeroed buffers.
+ * starting again and the zeroed buffers; the header's orientation byte; the base64 the screen's URI uses.
  */
 import vectors from '../__fixtures__/ble_vectors.json';
 import { fromHex } from '../protocol';
-import { createViewAssembler, jpegDataUri, toBase64, VIEW_MAX_JPEG } from '../view';
+import { createViewAssembler, fastBase64, jpegDataUri, toBase64, viewOrient, VIEW_MAX_JPEG } from '../view';
 
 interface ChunkVector {
   desc: string;
@@ -164,5 +164,45 @@ describe('the data URI', () => {
       expect(toBase64(b)).toBe(btoa(String.fromCharCode(...b)));
     }
     expect(jpegDataUri([0xff, 0xd8, 0xff, 0xd9])).toBe('data:image/jpeg;base64,/9j/2Q==');
+  });
+});
+
+describe('the orientation byte (the header\'s byte 3)', () => {
+  test('bit 7 known, bits 0-1 k; 0 (older firmware) unknown', () => {
+    expect(viewOrient(0)).toBeNull();
+    expect(viewOrient(0x03)).toBeNull();
+    expect([0x80, 0x81, 0x82, 0x83].map(viewOrient)).toEqual([0, 1, 2, 3]);
+    expect(viewOrient(0xfd)).toBe(1);
+  });
+
+  test.each([
+    [0, null],
+    [0x80, 0],
+    [0x83, 3],
+  ] as const)('byte %i: the image carries orientation %s', (byte, k) => {
+    const a = createViewAssembler();
+    const jpeg = bytes(500, 3);
+    const recs = cut(9, jpeg, 216).map((r) => {
+      r[3] = byte;
+      return r;
+    });
+    let got: { frame: number; jpeg: Uint8Array; orient: number | null } | null = null;
+    for (const r of recs) got = a.put(r).image ?? got;
+    expect(got).not.toBeNull();
+    expect(got!.orient).toBe(k);
+    expect(Array.from(got!.jpeg)).toEqual(jpeg);
+  });
+});
+
+describe('the URI\'s base64', () => {
+  test('the native btoa path and the JavaScript one agree for every length', () => {
+    for (let n = 0; n < 70; n++) {
+      const b = Uint8Array.from(bytes(n, n));
+      expect(fastBase64(b, btoa)).toBe(toBase64(b));
+      expect(fastBase64(b, null)).toBe(toBase64(b));
+    }
+    const big = Uint8Array.from(bytes(VIEW_MAX_JPEG, 5));
+    expect(fastBase64(big, btoa)).toBe(toBase64(big));
+    expect(jpegDataUri(big)).toBe(`data:image/jpeg;base64,${toBase64(big)}`);
   });
 });

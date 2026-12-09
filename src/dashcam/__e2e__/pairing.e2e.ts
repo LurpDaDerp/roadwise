@@ -290,7 +290,7 @@ describeSim('DashPal pairing v3 (firmware simulator ↔ app setup flow)', () => 
       expect(await phonesLine(w)).toBe(`PHONES 2 ${owner.id} ${toHex(idP)}`); // a new phone: the owner's record stays
     }));
 
-  test('Set up again with pairing mode closed: “Press the DashPal’s button 5 times”, and setup goes on by itself once it opens', () =>
+  test('Set up again with pairing mode closed: “Press DashPal’s button twice”, and setup goes on by itself once it opens', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
       const a = await linkedA(w);
       const flow = a.setup();

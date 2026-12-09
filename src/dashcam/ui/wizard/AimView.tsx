@@ -2,16 +2,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 
 import { Text, useTheme } from '@/ui';
 import { haptics } from '@/ui/haptics';
 
 import { AIM_STALE_MS, aimLevel, aimLine, createAimAnnouncer, createGoodLatch } from '../../aim';
 import { AIM_DEFAULT_SIZE, jpegSize } from '../../aimEllipse';
+import { AIM_TURN_MS, aimTurnStartDeg } from '../../aimTurn';
 import { dashpalCopy } from '../../copy';
 import type { AimFrame } from '../../protocol';
 import type { AimStatus, SetupFlow } from '../../setup';
-import { jpegDataUri } from '../../view';
+import { jpegDataUri, type ViewOrient } from '../../view';
 import { AimOverlay } from './AimOverlay';
 import { aimPerf } from './aimPerf';
 import { announce } from './StepTitle';
@@ -20,8 +22,11 @@ const copy = dashpalCopy.wizard.aim;
 
 /** How often the screen looks whether its AIM reading went stale. */
 export const AIM_STALE_CHECK_MS = 250;
-/** The picture's box is at most this share of the window's height (a portrait picture on a small phone). */
-export const AIM_MAX_HEIGHT_SHARE = 0.42;
+/**
+ * The picture's box is at most this share of the window's height: the square picture on a small
+ * phone (iPhone SE: 267 pt of 667) leaves room in the sheet for the title, the hint and the buttons.
+ */
+export const AIM_MAX_HEIGHT_SHARE = 0.4;
 
 /**
  * The two picture layers: an image loads in the back one, which becomes the front once loaded. While
@@ -69,7 +74,11 @@ type Size = { width: number; height: number };
  * The picture's two layers, on their own: a new image renders this component only (not the frame,
  * the oval, the hint or the screen), and an image that arrives while the back layer still decodes
  * waits in `next`, replacing an older one waiting there (a stale picture is dropped, never queued).
- * The first image of a new shape (192 x 144 or 144 x 192, from its JPEG header) is reported once.
+ * The first image of a new shape (192 x 192, or older firmware's 192 x 144 and 144 x 192, from its
+ * JPEG header) is reported once. When DashPal turns the picture (a known orientation other than the
+ * one shown), the first picture at the new one is shown turned to look exactly like the last, then
+ * turns upright over `AIM_TURN_MS`, eased in and out (at once under Reduce Motion); the layers turn
+ * together, so pictures that arrive meanwhile keep updating. An unknown orientation never turns.
  */
 const AimPicture = memo(function AimPicture({
   flow,
@@ -82,27 +91,50 @@ const AimPicture = memo(function AimPicture({
   covered: boolean;
   onSize(size: Size): void;
 }) {
+  const th = useTheme();
   const [layers, setLayers] = useState<Layers>(EMPTY);
   const shape = useRef<Size | null>(null);
-  /** each image's number for `aimPerf` (the newest few; this component's memory only) */
-  const perfIds = useRef(new Map<string, number>());
+  /** each image's number for `aimPerf` and its orientation (the newest few; this component's memory only) */
+  const seen = useRef(new Map<string, { id: number; orient: ViewOrient }>());
+  /** the orientation of the picture shown */
+  const shownOrient = useRef<ViewOrient>(null);
+  /** the layers' turn, screen degrees (clockwise positive) */
+  const turn = useSharedValue(0);
+  const turned = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value}deg` }] }));
 
   useEffect(
     () =>
-      flow.onViewFrame((jpeg) => {
+      flow.onViewFrame((jpeg, orient) => {
         const size = jpegSize(jpeg);
         if (size && (shape.current?.width !== size.width || shape.current?.height !== size.height)) {
           shape.current = size;
           onSize(size);
         }
         const uri = jpegDataUri(jpeg);
-        const ids = perfIds.current;
-        ids.set(uri, aimPerf.arrived());
-        if (ids.size > 4) ids.delete(ids.keys().next().value as string);
+        const m = seen.current;
+        m.set(uri, { id: aimPerf.arrived(), orient: orient ?? null });
+        if (m.size > 4) m.delete(m.keys().next().value as string);
         setLayers((l) => layersWithImage(l, uri));
       }),
     [flow, onSize]
   );
+
+  /** A picture is about to be shown: turn the layers when its orientation differs from the one shown. */
+  const showing = (orient: ViewOrient): void => {
+    const was = shownOrient.current;
+    shownOrient.current = orient;
+    if (orient === null || was === null || orient === was) return;
+    const from = turn.value + aimTurnStartDeg(was, orient);
+    cancelAnimation(turn);
+    turn.value = th.reduceMotion ? 0 : withSequence(withTiming(from, { duration: 0 }), withTiming(0, { duration: AIM_TURN_MS, easing: Easing.inOut(Easing.cubic) }));
+  };
+
+  /** No picture left: the next one is shown upright, as it comes. */
+  const forget = (): void => {
+    shownOrient.current = null;
+    cancelAnimation(turn);
+    turn.value = 0;
+  };
 
   // RoadWise leaving the front drops the images in the same render as the cover.
   const [seenCovered, setSeenCovered] = useState(covered);
@@ -116,6 +148,12 @@ const AimPicture = memo(function AimPicture({
     setSeenStatus(status);
     if (status === 'refused' || status === 'starting') setLayers(EMPTY);
   }
+  const blank = covered || status === 'refused' || status === 'starting';
+  useEffect(() => {
+    if (blank) forget();
+    // `forget` touches refs and the shared value only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blank]);
 
   if (covered) return null;
   const layer = (key: 'a' | 'b') => {
@@ -130,9 +168,11 @@ const AimPicture = memo(function AimPicture({
         transition={0}
         contentFit="cover"
         onLoad={() => {
-          const id = perfIds.current.get(uri);
-          if (id !== undefined) aimPerf.shown(id);
-          setLayers((l) => layersSettled(l, key, uri, true));
+          const info = seen.current.get(uri);
+          if (info !== undefined) aimPerf.shown(info.id);
+          // the back layer's picture loaded (the layers as last rendered): it becomes the front one now
+          if (key === backOf(layers) && layers[key] === uri && layers.loading) showing(info?.orient ?? null);
+          setLayers((x) => layersSettled(x, key, uri, true));
         }}
         onError={() => setLayers((l) => layersSettled(l, key, uri, false))}
         style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: isFront ? (status === 'stalled' ? 0.5 : 1) : 0, transform: [{ scaleX: -1 }] }}
@@ -143,19 +183,20 @@ const AimPicture = memo(function AimPicture({
     );
   };
   return (
-    <>
+    <Animated.View style={[{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }, turned]} pointerEvents="none" testID="aim-turn">
       {layer('a')}
       {layer('b')}
-    </>
+    </Animated.View>
   );
 });
 
 /**
- * Screen 3's picture: what DashPal's camera sees, small, grey and a few frames a second, shown whole
- * as a mirror in a box of its own shape (192 x 144, or 144 x 192 with the camera turned), with no box
- * or mark on the face. An oval shows where the face should be: outside it the picture is shaded,
- * inside it is untouched, and the aim ring on its edge is coloured by DashPal's aim score
- * (`AimOverlay`). "Good position" with a check (and a success haptic) once the aim has held good for
+ * Screen 3's picture: what DashPal's camera sees, small, grey and live (up to about 30 pictures a
+ * second), shown whole as a mirror in a box of its own shape (square, 192 x 192; older firmware's
+ * 192 x 144 or 144 x 192), upright for the face (DashPal turns it by quarter-turns, and the screen
+ * animates each turn), with no box or mark on the face. A large oval shows the face range, the
+ * whole face to be kept inside it: outside it the picture is shaded, inside it is untouched, and the
+ * aim ring on its edge is coloured by DashPal's aim score (`AimOverlay`); the oval never turns. "Good position" with a check (and a success haptic) once the aim has held good for
  * a second, a wider ring then, and the hint line under it says what to change; a screen reader hears
  * the line once it has held. Images come from `flow.onViewFrame` and stay in memory only (the
  * newest one, loaded with no cache); RoadWise leaving the front covers the picture and drops it in

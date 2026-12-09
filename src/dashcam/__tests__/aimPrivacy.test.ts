@@ -40,14 +40,14 @@ describe('the aiming picture stays in memory', () => {
     expect(text).not.toMatch(/console\./);
     // An image reaches nothing but the frame listeners.
     expect(text.match(/r\.image\.jpeg/g)).toHaveLength(1);
-    expect(text).toMatch(/for \(const fn of \[\.\.\.frameListeners\]\) \{\s*try \{\s*fn\(r\.image\.jpeg\);/);
+    expect(text).toMatch(/for \(const fn of \[\.\.\.frameListeners\]\) \{\s*try \{\s*fn\(r\.image\.jpeg, r\.image\.orient\);/);
   });
 
   it('the re-aim flow hands the picture to the sheet’s listeners only, and never a record, an image or an AIM value to a report', () => {
     const text = src('reaim.ts');
     for (const call of text.match(/report\([^;]*\);/g) ?? []) expect(call).not.toMatch(/\brec\b|jpeg|image|\.score|\.hint|AimFrame|frame\b/i);
     expect(text.match(/r\.image\.jpeg/g)).toHaveLength(1);
-    expect(text).toMatch(/for \(const fn of \[\.\.\.frameListeners\]\) \{\s*try \{\s*fn\(r\.image\.jpeg\);/);
+    expect(text).toMatch(/for \(const fn of \[\.\.\.frameListeners\]\) \{\s*try \{\s*fn\(r\.image\.jpeg, r\.image\.orient\);/);
   });
 
   it('the transport hands the paired link’s VIEW records to the re-aim listener and never to a report', () => {

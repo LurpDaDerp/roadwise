@@ -150,9 +150,18 @@ export const EVENT_NAMES: readonly string[] = [
   'PHONE_HANDHELD',
   'CRITICAL_STAND_DOWN',
   'CAMERA_AIM',
+  'POWER_OFF',
+  'POWER_OFF_REFUSED',
 ];
 
-export const EV = { MICROSLEEP: 0, SLEEP: 1, UNRESPONSIVE: 2, CRITICAL_STAND_DOWN: 31, CAMERA_AIM: 32 } as const;
+/**
+ * POWER_OFF (tier 0, log only): the dashcam was turned off; `value` 1 by its button, 2 by a command.
+ * POWER_OFF_REFUSED (tier 0, log only): turning it off was refused because the car is moving;
+ * `value` the speed in km/h. Both stored, never scored, never shown.
+ */
+export const EV = { MICROSLEEP: 0, SLEEP: 1, UNRESPONSIVE: 2, CRITICAL_STAND_DOWN: 31, CAMERA_AIM: 32, POWER_OFF: 33, POWER_OFF_REFUSED: 34 } as const;
+/** POWER_OFF `value`: how the dashcam was turned off. */
+export const POWER_OFF_BY = { BUTTON: 1, COMMAND: 2 } as const;
 
 /** `UNKNOWN_<n>` for an id this app does not know: stored, never scored. */
 export const eventName = (ev: number): string => EVENT_NAMES[ev] ?? `UNKNOWN_${ev}`;

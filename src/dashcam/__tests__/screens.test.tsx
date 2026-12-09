@@ -15,7 +15,7 @@ import { createFakeDashcamRuntime, PAIRED } from '../__fixtures__/fakeRuntime';
 import { dashpalCopy } from '../copy';
 import { SNOOZE_MS, DETECT_EVERY_MS, DETECT_PULL_EVERY_MS } from '../detector';
 import { SNOOZES_KEY } from '../keys';
-import { PAIRING_NEW, PAIRING_OPEN } from '../protocol';
+import { PAIRING_NEW, PAIRING_OPEN, STATUS_FLAG } from '../protocol';
 import { setActiveDashcam } from '../registry';
 import { createDashpalSecrets } from '../secure';
 import type { SetupDeps, SetupFlow, SetupPhase } from '../setup';
@@ -309,6 +309,50 @@ describe('Settings › DashPal', () => {
     await w.render(<DashcamScreen deps={{ adapter: fakeAdapter(), now: () => 1000 + 120_000 }} />);
     await tap('dashcam-add-phone');
     expect(await screen.findByTestId('add-phone-ended')).toHaveTextContent(dashpalCopy.screen.addPhoneSheet.ended);
+  });
+
+  it('Add another phone closed early on DashPal (a press of its button): STATUS says pairing open, then closed: the sheet says pairing is closed', async () => {
+    const st = (flags: number) => ({ state: 3, flags, fpsX10: 200, tempC: 40, bondCount: 1, at: 1 });
+    const rt = createFakeDashcamRuntime({ link: { lifecycle: 'connected', paired: PAIRED, status: st(0) } });
+    rt.addPhoneResult = { openedAt: 1000 };
+    setActiveDashcam(rt);
+    const w = await appWorld();
+    await w.render(<DashcamScreen deps={{ adapter: fakeAdapter(), now: () => 1000 }} />);
+    await tap('dashcam-add-phone');
+    // the STATUS from before the window opened says closed: the countdown stays
+    expect(await screen.findByTestId('add-phone-left')).toHaveTextContent(dashpalCopy.screen.addPhoneSheet.left('2:00'));
+    await act(async () => rt.set({ link: { lifecycle: 'connected', status: st(STATUS_FLAG.PAIRING_OPEN) } }));
+    expect(screen.getByTestId('add-phone-left')).toBeTruthy();
+    await act(async () => rt.set({ link: { lifecycle: 'connected', status: st(0) } }));
+    expect(await screen.findByTestId('add-phone-ended')).toHaveTextContent(dashpalCopy.screen.addPhoneSheet.ended);
+    // and stays closed
+    await act(async () => rt.set({ link: { lifecycle: 'connected', status: st(STATUS_FLAG.PAIRING_OPEN) } }));
+    expect(screen.getByTestId('add-phone-ended')).toBeTruthy();
+  });
+
+  it.each([
+    ['paired', true],
+    ['not paired', false],
+  ] as const)('Controls (%s): a two-column table of the button, each row read as one sentence', async (_name, paired) => {
+    const rt = createFakeDashcamRuntime(paired ? { link: { lifecycle: 'connected', paired: PAIRED, status: { state: 3, flags: 0, fpsX10: 200, tempC: 40, bondCount: 1, at: 1 } } } : {});
+    setActiveDashcam(rt);
+    const w = await appWorld();
+    await w.render(<DashcamScreen deps={{ adapter: fakeAdapter() }} />);
+    expect(await screen.findByTestId('dashcam-controls')).toHaveTextContent('Controls', { exact: false });
+    const rows = [
+      ['Press', 'Turn on', 'Press: Turn on'],
+      ['Press while pairing', 'Stop pairing', 'Press while pairing: Stop pairing'],
+      ['Double press', 'Pair a phone', 'Double press: Pair a phone'],
+      ['Hold 3 s', 'Turn off', 'Hold for 3 seconds: Turn off'],
+      ['Hold 10 s', 'Forget phones', 'Hold for 10 seconds: Forget phones'],
+    ];
+    rows.forEach(([press, does, label], i) => {
+      const row = screen.getByTestId(`dashcam-control-${i}`);
+      expect(row).toHaveTextContent(`${press}${does}`);
+      expect(row.props.accessible).toBe(true);
+      expect(row.props.accessibilityLabel).toBe(label);
+    });
+    expect(screen.queryByTestId(`dashcam-control-${rows.length}`)).toBeNull();
   });
 
   it('Add another phone needs the link: disabled and saying so while not connected; a refused send says it did not reach', async () => {

@@ -9,17 +9,20 @@
 // recalibrates and clears its re-aim flag. When no picture ever came (a refusal, firmware before
 // 3.6) or the dashcam never took the stop, Done sends COMMAND 2 instead, so the Recalibrate row
 // always recalibrates. Opened with no link (or the link lost), the picture starts once the link is
-// up. The timings are the setup's (`setup.ts`).
+// up. The timings are the setup's (`setup.ts`), and so are the automatic restarts after a stop a fresh
+// start can fix (`aimRetry.ts`). While the stream runs the link sends STATE more often and ahead of
+// queued writes (`setAimStream`), so a busy JS thread never lets the dashcam stop it for no STATE.
 import type { DashcamLink } from './link';
 import { AIM_ARG, COMMAND, viewReason, type AimFrame, type ViewReason } from './protocol';
 import type { DashcamTransport } from './transport';
-import { createViewAssembler } from './view';
+import { createAimAutoRetry } from './aimRetry';
+import { createViewAssembler, type ViewOrient } from './view';
 
 /** No image this long after the start, or this long after the last one: stalled (the start sent again, every `REAIM_STALL_MS`). */
 export const REAIM_FIRST_MS = 4000;
 export const REAIM_STALL_MS = 3000;
-/** Stalled this long: refused as `camera`. */
-export const REAIM_GIVE_UP_MS = 15_000;
+/** Stalled this long: the stream restarted (`aimRetry.ts`), or refused as `camera` once the restarts are used. */
+export const REAIM_GIVE_UP_MS = 10_000;
 /** How often the flow looks at its picture. */
 export const REAIM_TICK_MS = 250;
 /** The firmware that streams to a paired phone (`dms-core 3.6`). */
@@ -36,7 +39,7 @@ export interface ReaimPhase {
 }
 
 export interface ReaimDeps {
-  link: Pick<DashcamLink, 'command' | 'onViewFrames' | 'snapshot'>;
+  link: Pick<DashcamLink, 'command' | 'onViewFrames' | 'snapshot'> & Partial<Pick<DashcamLink, 'setAimStream'>>;
   transport(): Pick<DashcamTransport, 'subscribePairedView' | 'unsubscribePairedView'> | null;
   now(): number;
   setTimer(fn: () => void, ms: number): unknown;
@@ -53,8 +56,8 @@ export interface ReaimFlow {
   close(): Promise<void>;
   /** RoadWise in the front or not: leaving stops the picture, coming back starts it again. */
   setAppActive(active: boolean): void;
-  /** The images (JPEG bytes, in memory only), while the picture runs. */
-  onViewFrame(fn: (jpeg: Uint8Array) => void): () => void;
+  /** The images (JPEG bytes, in memory only, and the picture's orientation), while the picture runs. */
+  onViewFrame(fn: (jpeg: Uint8Array, orient?: ViewOrient) => void): () => void;
   /** The AIM frames; null when the picture stops (no reading). */
   onAim(fn: (a: AimFrame | null) => void): () => void;
   /** A picture was on at some point. */
@@ -74,7 +77,7 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
   const report = (e: unknown, ctx: string) => deps.onError?.(e, `reaim ${ctx}`);
   const assembler = createViewAssembler();
   const phaseListeners = new Set<(p: ReaimPhase) => void>();
-  const frameListeners = new Set<(jpeg: Uint8Array) => void>();
+  const frameListeners = new Set<(jpeg: Uint8Array, orient?: ViewOrient) => void>();
   const aimListeners = new Set<(a: AimFrame | null) => void>();
   let phase: ReaimPhase = { status: 'idle', reason: null };
   let closed = false;
@@ -92,6 +95,8 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
   let timer: unknown = null;
   let io: Promise<void> = Promise.resolve();
   let gen = 0;
+  const autoRetry = createAimAutoRetry();
+  let retryTimer: unknown = null;
 
   function set(next: ReaimPhase): void {
     if (next.status === phase.status && next.reason === phase.reason) return;
@@ -123,7 +128,7 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
     lastImageAt = deps.now();
     for (const fn of [...frameListeners]) {
       try {
-        fn(r.image.jpeg);
+        fn(r.image.jpeg, r.image.orient);
       } catch (e) {
         report(e, 'view listener');
       }
@@ -182,6 +187,7 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
   async function stop(o: { send: boolean }): Promise<boolean> {
     if (!wanted) return true;
     wanted = false;
+    deps.link.setAimStream?.(false);
     streamOn = false;
     lastImageAt = null;
     assembler.wipe();
@@ -216,6 +222,26 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
     }, REAIM_TICK_MS);
   }
 
+  function cancelRetry(): void {
+    if (retryTimer !== null) deps.clearTimer(retryTimer);
+    retryTimer = null;
+  }
+
+  /** The stream stopped for `reason`: restarted after a short wait while restarts are left, else the stop shown. */
+  function stoppedFor(reason: ViewReason): void {
+    const wait = autoRetry.next(reason);
+    if (wait === null) {
+      set({ status: 'refused', reason });
+      return;
+    }
+    set({ status: 'stalled', reason: null });
+    cancelRetry();
+    retryTimer = deps.setTimer(() => {
+      retryTimer = null;
+      if (!closed && !wanted && phase.status === 'stalled') void start({ auto: true });
+    }, wait);
+  }
+
   /** One look: the link gone, a refusal, the first image, a stall (start again), giving up. */
   async function watch(): Promise<void> {
     if (!wanted) return;
@@ -229,28 +255,33 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
     if (refusal) {
       const reason = refusal;
       await stop({ send: false });
-      set({ status: 'refused', reason });
+      stoppedFor(reason);
       return;
     }
     const since = lastImageAt ?? startedAt;
-    if (phase.status === 'stalled' && stalledAt !== null && lastImageAt !== null && lastImageAt > stalledAt) {
+    if (phase.status === 'stalled' && stalledAt !== null && lastImageAt !== null && lastImageAt >= stalledAt) {
       stalledAt = null;
+      autoRetry.reset();
       set({ status: 'live', reason: null });
-    } else if (phase.status === 'starting' && lastImageAt !== null) set({ status: 'live', reason: null });
-    else if (phase.status !== 'stalled' && now - since >= (lastImageAt === null ? REAIM_FIRST_MS : REAIM_STALL_MS)) {
+    } else if (phase.status === 'starting' && lastImageAt !== null) {
+      autoRetry.reset();
+      set({ status: 'live', reason: null });
+    } else if (phase.status !== 'stalled' && now - since >= (lastImageAt === null ? REAIM_FIRST_MS : REAIM_STALL_MS)) {
       stalledAt = now;
       set({ status: 'stalled', reason: null });
       await askStart();
     } else if (phase.status === 'stalled' && stalledAt !== null) {
       if (now - stalledAt >= REAIM_GIVE_UP_MS) {
         await stop({ send: true });
-        set({ status: 'refused', reason: 'camera' });
+        stoppedFor('camera');
       } else if (now - lastStartAt >= REAIM_STALL_MS) await askStart();
     }
   }
 
-  async function start(): Promise<void> {
+  /** Start, Try again, or (`auto`) an automatic restart, which stays `stalled` until an image comes. */
+  async function start(o: { auto?: boolean } = {}): Promise<void> {
     if (closed || wanted) return;
+    cancelRetry();
     if (!linked()) {
       set({ status: 'offline', reason: null });
       awaitLink();
@@ -270,13 +301,15 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
       resume = true;
       return;
     }
+    if (!o.auto) autoRetry.reset();
     refusal = null;
     lastImageAt = null;
-    stalledAt = null;
+    stalledAt = o.auto ? deps.now() : null;
     streamOn = false;
     startedAt = deps.now();
     wanted = true;
-    set({ status: 'starting', reason: null });
+    deps.link.setAimStream?.(true);
+    set(o.auto ? { status: 'stalled', reason: null } : { status: 'starting', reason: null });
     const g = ++gen;
     await step(async () => {
       if (g !== gen) return;
@@ -300,13 +333,14 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
       };
     },
 
-    start,
+    start: () => start(),
 
     async close() {
       if (closed) return;
       closed = true;
       if (timer !== null) deps.clearTimer(timer);
       timer = null;
+      cancelRetry();
       const took = await stop({ send: true });
       offFrames();
       // no picture ever came, or the dashcam never took the stop: the Recalibrate row still recalibrates (a stream's

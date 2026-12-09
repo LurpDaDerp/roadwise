@@ -5,6 +5,7 @@ import type { PermissionsAdapter } from '@/core/permissions';
 import { dashpalCopy } from '@/dashcam/copy';
 import { COMMAND, SOUND } from '@/dashcam/protocol';
 import { AddPhoneSheet } from '@/dashcam/ui/AddPhoneSheet';
+import { ControlsCard } from '@/dashcam/ui/ControlsCard';
 import { ReaimSheet } from '@/dashcam/ui/ReaimSheet';
 import type { DashcamState } from '@/dashcam/runtime';
 import { dashcamStatus } from '@/dashcam/ui/status';
@@ -44,7 +45,8 @@ function selectScreen(s: DashcamState | null) {
  * phone this phone did not add, "Also beep on DashPal", a test sound, Recalibrate (the camera view
  * to re-aim DashPal by, `ReaimSheet`, marked "Camera needs adjusting" while DashPal says so; DashPal
  * recalibrates when it closes), "Add another phone" (only while connected: opens the dashcam's pairing
- * mode for one phone for 2 minutes, with the time left) and "Forget DashPal". `openAim` (Home's
+ * mode for one phone for 2 minutes, with the time left) and "Forget DashPal". Both show "Controls":
+ * what each way of using DashPal's button does (`ControlsCard`). `openAim` (Home's
  * reminder, `aim=1`) opens the camera view at once.
  */
 export function DashcamScreen({
@@ -128,6 +130,7 @@ export function DashcamScreen({
             </Text>
           </Card>
           <Button label={copy.setUp} onPress={() => setSetup({})} testID="dashcam-setup" />
+          <ControlsCard />
         </View>
       ) : (
         <View style={{ gap: th.space.lg }}>
@@ -197,6 +200,8 @@ export function DashcamScreen({
               <Button label={copy.forget} variant="destructive" disabled={working} onPress={() => setConfirmForget(true)} testID="dashcam-forget" />
             </View>
           </Card>
+
+          <ControlsCard />
         </View>
       )}
 

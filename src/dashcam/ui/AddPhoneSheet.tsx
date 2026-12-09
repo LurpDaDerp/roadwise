@@ -4,6 +4,9 @@ import { View } from 'react-native';
 import { Button, Sheet, Text, useTheme } from '@/ui';
 
 import { dashpalCopy } from '../copy';
+import { STATUS_FLAG } from '../protocol';
+import type { DashcamState } from '../runtime';
+import { useDashcamSelector } from './useDashcam';
 
 const copy = dashpalCopy.screen.addPhoneSheet;
 
@@ -15,9 +18,15 @@ const mmss = (ms: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
+/** The pairing window as the connected DashPal's STATUS reports it, or null (no STATUS, no link). */
+const selectPairingOpen = (s: DashcamState | null): boolean | null =>
+  s?.link.lifecycle === 'connected' && s.link.status ? (s.link.status.flags & STATUS_FLAG.PAIRING_OPEN) !== 0 : null;
+
 /**
  * Add another phone: the dashcam's pairing window is open for 2 minutes, for one phone. The sheet
- * says where to set it up on the other phone and how long pairing stays open, then that it closed.
+ * says where to set it up on the other phone and how long pairing stays open, then that it closed:
+ * when the time runs out, or as soon as DashPal's STATUS says the window closed after saying it was
+ * open (a press of DashPal's button stops pairing at any moment).
  * There is no code: the other phone sets the DashPal up with one tap while the window is open.
  */
 export function AddPhoneSheet({ openedAt, onClose, now = Date.now }: { openedAt: number | null; onClose(): void; now?: () => number }) {
@@ -33,6 +42,11 @@ export function AddPhoneSheet({ openedAt, onClose, now = Date.now }: { openedAt:
 function AddPhoneBody({ openedAt, now }: { openedAt: number; now: () => number }) {
   const th = useTheme();
   const [left, setLeft] = useState(() => ADD_PHONE_WINDOW_MS - (now() - openedAt));
+  const open = useDashcamSelector(selectPairingOpen);
+  const [wasOpen, setWasOpen] = useState(false);
+  const [closed, setClosed] = useState(false);
+  if (open === true && !wasOpen) setWasOpen(true);
+  if (open === false && wasOpen && !closed) setClosed(true);
 
   useEffect(() => {
     const timer = setInterval(() => setLeft(ADD_PHONE_WINDOW_MS - (now() - openedAt)), 1000);
@@ -41,7 +55,7 @@ function AddPhoneBody({ openedAt, now }: { openedAt: number; now: () => number }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (left <= 0) {
+  if (left <= 0 || closed) {
     return (
       <Text variant="body" testID="add-phone-ended">
         {copy.ended}

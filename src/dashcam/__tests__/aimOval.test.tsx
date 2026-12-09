@@ -1,19 +1,23 @@
 /**
- * The oval on the aiming picture (firmware 4.0 AIM_ELLIPSE.md, final v1): its four numbers and the
- * firmware's test points in both orientations; the screen draws it on the picture as received, in a
- * box of the picture's own shape on small and large phones; and, composited as the screen draws it,
- * a pixel inside the oval keeps its exact value while one outside is darkened but still visible.
- * Also: a new picture renders only the picture's layers, not the oval, the ring or the hint.
+ * The oval on the aiming picture, the face range (keep the whole face inside it): its four numbers
+ * and its points in the square picture and the older 4:3 and 3:4 ones; the screen draws it on the
+ * picture as received, in a box of the picture's own shape on small and large phones; and,
+ * composited as the screen draws it, a pixel inside the oval keeps its exact value while one
+ * outside is darkened but still visible. Also: a new picture renders only the picture's layers, not
+ * the oval, the ring or the hint; and DashPal turning the picture animates a quarter-turn of the
+ * layers (never the oval), at once under Reduce Motion, never for an unknown orientation.
  */
 import { setSecureDialogsModuleForTests } from '@drive-sense/secureDialogs';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import * as RN from 'react-native';
+import { getAnimatedStyle } from 'react-native-reanimated';
 
 import { ThemeProvider } from '@/ui';
 
 import { AIM_BORDER } from '../aim';
 import { AIM_DEFAULT_SIZE, AIM_ELLIPSE, AIM_SHADE_OPACITY, aimOval, aimShadePath, insideAimOval, jpegSize } from '../aimEllipse';
+import { AIM_TURN_MS } from '../aimTurn';
 import type { AimFrame } from '../protocol';
 import { AIM_MAX_HEIGHT_SHARE } from '../ui/wizard/AimView';
 import { StepAim } from '../ui/wizard/StepAim';
@@ -58,17 +62,18 @@ function jpeg(width: number, height: number, tag = 0): number[] {
   ];
 }
 
-describe('the oval’s geometry (the four numbers, final)', () => {
-  test('one place, picture-width units for both half-axes', () => {
-    expect(AIM_ELLIPSE).toEqual({ cx: 0.5, cy: 0.5, a: 0.164, b: 0.18 });
+describe('the oval’s geometry (the four numbers)', () => {
+  test('one place: centred, 88 % of the picture’s width and 92 % of its height', () => {
+    expect(AIM_ELLIPSE).toEqual({ cx: 0.5, cy: 0.5, a: 0.44, b: 0.46 });
     expect(AIM_SHADE_OPACITY).toBeGreaterThanOrEqual(0.45);
     expect(AIM_SHADE_OPACITY).toBeLessThanOrEqual(0.55);
   });
 
   test.each([
-    [192, 144, [96, 72], [31.5, 34.6], [[96, 37.4], [96, 106.6], [64.5, 72], [127.5, 72]]],
-    [144, 192, [72, 96], [23.6, 25.9], [[72, 70.1], [72, 121.9], [48.4, 96], [95.6, 96]]],
-  ] as const)('%i x %i: the firmware’s centre, half-axes and points on the oval', (w, h, centre, axes, points) => {
+    [192, 192, [96, 96], [84.48, 88.32], [[96, 7.68], [96, 184.32], [11.52, 96], [180.48, 96]]],
+    [192, 144, [96, 72], [84.48, 66.24], [[96, 5.76], [96, 138.24], [11.52, 72], [180.48, 72]]],
+    [144, 192, [72, 96], [63.36, 88.32], [[72, 7.68], [72, 184.32], [8.64, 96], [135.36, 96]]],
+  ] as const)('%i x %i: the centre, half-axes and points on the oval, inside the picture', (w, h, centre, axes, points) => {
     const o = aimOval(w, h);
     expect(o.cx).toBeCloseTo(centre[0], 5);
     expect(o.cy).toBeCloseTo(centre[1], 5);
@@ -83,6 +88,10 @@ describe('the oval’s geometry (the four numbers, final)', () => {
       expect(insideAimOval(o.cx + dx * 0.98, o.cy + dy * 0.98, w, h)).toBe(true);
       expect(insideAimOval(o.cx + dx * 1.02, o.cy + dy * 1.02, w, h)).toBe(false);
     }
+    // the oval fits the picture with a margin on every side: the corners and the edges' middles are outside
+    expect(o.cx - o.rx).toBeGreaterThan(0);
+    expect(o.cy - o.ry).toBeGreaterThan(0);
+    for (const [x, y] of [[0, 0], [w, h], [w / 2, 1], [1, h / 2]]) expect(insideAimOval(x!, y!, w, h)).toBe(false);
   });
 
   test('the JPEG header gives the picture’s shape; anything else gives none', () => {
@@ -92,7 +101,8 @@ describe('the oval’s geometry (the four numbers, final)', () => {
     expect(jpegSize([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])).toBeNull();
     // the firmware simulator's stand-in JPEG (no frame header): the default shape stays
     expect(jpegSize([0xff, 0xd8, ...new Array(40).fill(0x37), 0xff, 0xd9])).toBeNull();
-    expect(AIM_DEFAULT_SIZE).toEqual({ width: 192, height: 144 });
+    expect(jpegSize(jpeg(192, 192))).toEqual({ width: 192, height: 192 });
+    expect(AIM_DEFAULT_SIZE).toEqual({ width: 192, height: 192 });
   });
 });
 
@@ -153,11 +163,11 @@ function composite(d: Drawn, x: number, y: number, v: number): number | 'ring' {
 }
 
 function feed() {
-  const frames = new Set<(j: Uint8Array) => void>();
+  const frames = new Set<(j: Uint8Array, o?: 0 | 1 | 2 | 3 | null) => void>();
   const aims = new Set<(a: AimFrame | null) => void>();
   return {
     flow: {
-      onViewFrame: (fn: (j: Uint8Array) => void) => {
+      onViewFrame: (fn: (j: Uint8Array, o?: 0 | 1 | 2 | 3 | null) => void) => {
         frames.add(fn);
         return () => void frames.delete(fn);
       },
@@ -166,9 +176,9 @@ function feed() {
         return () => void aims.delete(fn);
       },
     },
-    image: (bytes: number[]) =>
+    image: (bytes: number[], orient?: 0 | 1 | 2 | 3 | null) =>
       act(() => {
-        for (const fn of [...frames]) fn(Uint8Array.from(bytes));
+        for (const fn of [...frames]) fn(Uint8Array.from(bytes), orient);
       }),
     aim: (score: number) =>
       act(() => {
@@ -188,10 +198,10 @@ afterEach(() => {
   setSecureDialogsModuleForTests(undefined);
 });
 
-async function show(f: ReturnType<typeof feed>, o: { room: number; window: { width: number; height: number } }): Promise<void> {
+async function show(f: ReturnType<typeof feed>, o: { room: number; window: { width: number; height: number }; reduceMotion?: boolean }): Promise<void> {
   mockWindowSize = o.window;
   const ui: ReactElement = (
-    <ThemeProvider reduceMotion scheme="light">
+    <ThemeProvider reduceMotion={o.reduceMotion ?? true} scheme="light">
       <StepAim status="live" reason={null} holdLeftS={null} reconnecting={false} step={null} flow={f.flow} onRetry={() => {}} onNext={() => {}} />
     </ThemeProvider>
   );
@@ -205,6 +215,7 @@ const PHONES = [
 ] as const;
 
 describe.each([
+  ['square', 192, 192],
   ['landscape', 192, 144],
   ['portrait', 144, 192],
 ] as const)('the %s picture (%i x %i)', (_name, pw, ph) => {
@@ -267,7 +278,7 @@ describe.each([
 });
 
 test('the shade path alone is the rectangle with the oval as an even-odd hole (the drawing the screen sends)', () => {
-  expect(aimShadePath(192, 144)).toBe('M0 0H192V144H0ZM64.512 72A31.488 34.56 0 1 0 127.488 72A31.488 34.56 0 1 0 64.512 72Z');
+  expect(aimShadePath(192, 192)).toBe('M0 0H192V192H0ZM11.52 96A84.48 88.32 0 1 0 180.48 96A84.48 88.32 0 1 0 11.52 96Z');
 });
 
 test('a new picture renders the picture’s layers only: not the oval, the ring, the hint or the rest of the screen', async () => {
@@ -280,4 +291,88 @@ test('a new picture renders the picture’s layers only: not the oval, the ring,
   for (let i = 2; i < 22; i++) await f.image(jpeg(192, 144, i));
   expect(mockTextRenders - before).toBe(0);
   expect(screen.getByTestId('aim-ring', HIDDEN)).toBe(ring);
+});
+
+describe('DashPal turning the picture', () => {
+  /** The layers' turn now, in degrees (clockwise positive). */
+  const turn = (): number => {
+    const t = (getAnimatedStyle(screen.getByTestId('aim-turn', HIDDEN)) as { transform?: { rotate?: string }[] }).transform?.[0]?.rotate ?? '0deg';
+    return parseFloat(t);
+  };
+  /** The back layer (still hidden) reports its picture decoded: it becomes the front one. */
+  const loaded = () =>
+    act(() => {
+      const back = ['a', 'b']
+        .map((k) => screen.queryByTestId(`aim-layer-${k}`, HIDDEN))
+        .find((l) => l !== null && (RN.StyleSheet.flatten(l.props.style as object) as { opacity?: number }).opacity === 0);
+      (back!.props as { onLoad(): void }).onLoad();
+    });
+  const advance = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  let n = 0;
+  const square = () => jpeg(192, 192, ++n);
+
+  test('a new orientation: the first picture at it starts turned to look like the last (-90 for 0 -> 1), then turns upright over AIM_TURN_MS; pictures keep coming meanwhile; the oval never turns', async () => {
+    const f = feed();
+    await show(f, { ...PHONES[0], reduceMotion: false });
+    await f.image(square(), 0);
+    await loaded();
+    await advance(50);
+    expect(turn()).toBeCloseTo(0, 5);
+    const ring = screen.getByTestId('aim-ring', HIDDEN);
+    await f.image(square(), 1);
+    await loaded();
+    await advance(16);
+    expect(turn()).toBeLessThan(-85);
+    await advance(AIM_TURN_MS / 2 - 16);
+    const mid = turn();
+    expect(mid).toBeGreaterThan(-90);
+    expect(mid).toBeLessThan(0);
+    // a picture at the same orientation mid-turn changes the picture, not the turn
+    await f.image(square(), 1);
+    await loaded();
+    await advance(16);
+    expect(turn()).toBeGreaterThanOrEqual(mid);
+    await advance(AIM_TURN_MS);
+    expect(turn()).toBeCloseTo(0, 5);
+    // back the other way: 1 -> 0 starts at +90; a half-turn either way
+    await f.image(square(), 0);
+    await loaded();
+    await advance(16);
+    expect(turn()).toBeGreaterThan(85);
+    await advance(AIM_TURN_MS + 50);
+    await f.image(square(), 2);
+    await loaded();
+    await advance(16);
+    expect(Math.abs(turn())).toBeGreaterThan(170);
+    await advance(AIM_TURN_MS + 50);
+    expect(turn()).toBeCloseTo(0, 5);
+    // the oval and its ring are the same element throughout, never inside the turn
+    expect(screen.getByTestId('aim-ring', HIDDEN)).toBe(ring);
+    expect(within(screen.getByTestId('aim-turn', HIDDEN)).queryByTestId('aim-overlay', HIDDEN)).toBeNull();
+  });
+
+  test('Reduce Motion: the new orientation at once, no turn', async () => {
+    const f = feed();
+    await show(f, { ...PHONES[0], reduceMotion: true });
+    await f.image(square(), 0);
+    await loaded();
+    await f.image(square(), 3);
+    await loaded();
+    await advance(16);
+    expect(turn()).toBeCloseTo(0, 5);
+  });
+
+  test('an unknown orientation (older firmware) never turns', async () => {
+    const f = feed();
+    await show(f, { ...PHONES[0], reduceMotion: false });
+    for (const o of [null, undefined, 1, null, 2] as const) {
+      await f.image(jpeg(192, 144, ++n), o);
+      await loaded();
+      await advance(16);
+      expect(turn()).toBeCloseTo(0, 5);
+    }
+  });
 });

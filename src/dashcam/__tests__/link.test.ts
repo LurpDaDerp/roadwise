@@ -23,6 +23,7 @@ import {
   nextLiveOffset,
   PLAYER_RETRY_MS,
   ROW_STATE_FLOOR_MS,
+  STATE_EVERY_AIM_MS,
   STATE_EVERY_CRITICAL_MS,
   STATE_EVERY_MS,
   usableLiveOffset,
@@ -2022,6 +2023,30 @@ describe('the aiming frames on the paired link', () => {
     });
     r.rx({ type: 'VIEW_STATE', on: 0, reason: 3, leftS: 590 });
     expect(r.errors.some((e) => e.includes('boom'))).toBe(true);
+  });
+
+  test('while the aiming stream runs: STATE every ≥ 450 ms, urgent and without response, even in the background; back to the usual cadence after', async () => {
+    expect(STATE_EVERY_AIM_MS).toBe(450);
+    const r = rig();
+    await connect(r);
+    const statesFrom = (from: number) => r.writes.filter((w) => w.frame.type === 'STATE' && w.at >= from);
+    r.link.setAimStream(true);
+    r.ctx.foreground = false;
+    let from = r.clock.t + 1;
+    for (let i = 0; i < 50; i++) r.advance(50);
+    let states = statesFrom(from);
+    expect(states.length).toBeGreaterThanOrEqual(4);
+    for (let i = 1; i < states.length; i++) expect(states[i]!.at - states[i - 1]!.at).toBeGreaterThanOrEqual(STATE_EVERY_AIM_MS);
+    for (let i = 1; i < states.length; i++) expect(states[i]!.at - states[i - 1]!.at).toBeLessThan(STATE_EVERY_MS);
+    expect(states.every((w) => w.urgent && w.withResponse === false)).toBe(true);
+    r.link.setAimStream(false);
+    r.ctx.foreground = true;
+    from = r.clock.t + 1;
+    for (let i = 0; i < 50; i++) r.advance(100);
+    states = statesFrom(from);
+    expect(states.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < states.length; i++) expect(states[i]!.at - states[i - 1]!.at).toBeGreaterThanOrEqual(STATE_EVERY_MS);
+    expect(states.some((w) => w.urgent)).toBe(false);
   });
 
   test('a command may go without response (the picture acknowledgements)', async () => {

@@ -1,22 +1,26 @@
-// The oval on the aiming picture (firmware 4.0 `build_orch/AIM_ELLIPSE.md`, final v1): where the
-// driver's face should be. It is drawn on the picture as it arrives over BLE and scales with the
-// picture, never with the screen. Inside it the picture is left exactly as it is; outside, a black
-// shade at `AIM_SHADE_OPACITY` keeps the rest visible but darker. The aim ring sits on its edge,
-// just outside, so it never covers the inside either. Pure: no React, no storage.
+// The oval on the aiming picture: the face range, "keep your whole face inside this". DashPal's face
+// model finds a face anywhere in the picture as long as no part of it is cut off at the edges, so
+// the oval is not a target in the middle: it fills most of the picture (88 % of its width, 92 % of
+// its height) and only the margin along the edges, where a face starts to be cut off, lies outside
+// it. It is drawn on the picture as it arrives over BLE and scales with the picture, never with the
+// screen. Inside it the picture is left exactly as it is; outside, a black shade at
+// `AIM_SHADE_OPACITY` keeps the rest visible but darker. The aim ring sits on its edge, just
+// outside, so it never covers the inside either. Pure: no React, no storage.
 
 /**
  * The four numbers, all that the oval is: its centre (x as a fraction of the picture's width, y of
- * its height) and its half-axes, BOTH as fractions of the picture's WIDTH. Upright on the picture as
- * received; the same in both orientations (192 x 144 and 144 x 192). Centred, so the phone's mirror
- * leaves it where it is.
+ * its height) and its half-axes, `a` as a fraction of the picture's WIDTH and `b` of its HEIGHT, so
+ * it fits the picture in any shape: a circle-like oval in the square picture (192 x 192), and inside
+ * the older 192 x 144 and 144 x 192 pictures too. Centred, so the phone's mirror and the picture's
+ * quarter-turns leave it where it is.
  */
-export const AIM_ELLIPSE = { cx: 0.5, cy: 0.5, a: 0.164, b: 0.18 } as const;
+export const AIM_ELLIPSE = { cx: 0.5, cy: 0.5, a: 0.44, b: 0.46 } as const;
 
 /** The black shade outside the oval (45-55 % asked for). */
 export const AIM_SHADE_OPACITY = 0.5;
 
-/** The picture's shape before the first image says otherwise: DashPal's usual 192 x 144. */
-export const AIM_DEFAULT_SIZE = { width: 192, height: 144 } as const;
+/** The picture's shape before the first image says otherwise: DashPal's square 192 x 192. */
+export const AIM_DEFAULT_SIZE = { width: 192, height: 192 } as const;
 
 export interface AimOval {
   cx: number;
@@ -27,7 +31,7 @@ export interface AimOval {
 
 /** The oval in a picture (or a view showing it whole) `width` x `height`, in the same units. */
 export function aimOval(width: number, height: number): AimOval {
-  return { cx: AIM_ELLIPSE.cx * width, cy: AIM_ELLIPSE.cy * height, rx: AIM_ELLIPSE.a * width, ry: AIM_ELLIPSE.b * width };
+  return { cx: AIM_ELLIPSE.cx * width, cy: AIM_ELLIPSE.cy * height, rx: AIM_ELLIPSE.a * width, ry: AIM_ELLIPSE.b * height };
 }
 
 /** The point (x, y) is inside the oval or on its edge. */

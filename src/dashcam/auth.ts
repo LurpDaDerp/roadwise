@@ -19,7 +19,7 @@
 // Sealed frame: `[ctr u32 LE][AES-128-GCM of the frame][tag 16]`, nonce `[dir][0 x 7][ctr u32 LE]`,
 //   aad `[0x02][dir]`; dir 1 dashcam -> phone (k_dp), 2 phone -> dashcam (k_pd), 3 the aiming
 //   picture's VIEW records (k_dp, 1-488 bytes, a counter and replay window of their own).
-import { concat, ctEqual, gcmOpen, gcmSeal, hkdfSha256, hmacSha256, sha256, utf8, wipe, x25519Public, x25519Shared } from './crypto';
+import { concat, createGcmOpener, ctEqual, gcmOpen, gcmSeal, hkdfSha256, hmacSha256, sha256, utf8, wipe, x25519Public, x25519Shared, type GcmOpener } from './crypto';
 
 export const AUTH_VERSION = 2;
 export const AUTH_MSG = { PAIR_FIN: 0x11, PAIR_OPEN: 0x12, SESSION_REQ: 0x20, SESSION_FIN: 0x21 } as const;
@@ -318,9 +318,30 @@ interface RecvKey {
   window: ReplayWindow;
   /** VIEW records' own window (their counter restarts with every key) */
   view: ReplayWindow;
+  /** the VIEW records' opener, its tables built once on the key's first record */
+  viewOpener: GcmOpener | null;
 }
 
-const recvKey = (key: ArrayLike<number>): RecvKey => ({ key: Uint8Array.from(key), window: newWindow(), view: newWindow() });
+const recvKey = (key: ArrayLike<number>): RecvKey => ({ key: Uint8Array.from(key), window: newWindow(), view: newWindow(), viewOpener: null });
+
+/** A receive key no longer used: the key and its opener's tables zeroed. */
+function dropRecv(k: RecvKey): void {
+  wipe(k.key);
+  k.viewOpener?.dispose();
+  k.viewOpener = null;
+}
+
+const VIEW_AAD = Uint8Array.from([AUTH_VERSION, DIR_VIEW]);
+
+/** Open a VIEW record with the key's cached opener (the same result as `openRaw(key, DIR_VIEW, wire)`). */
+function openViewRaw(k: RecvKey, wire: ArrayLike<number>): { ctr: number; frame: Uint8Array } | null {
+  if (wire.length < SEALED_MIN) return null;
+  const w = Uint8Array.from(wire);
+  const ctr = (w[0]! | (w[1]! << 8) | (w[2]! << 16) | (w[3]! << 24)) >>> 0;
+  k.viewOpener ??= createGcmOpener(k.key);
+  const frame = k.viewOpener.open(nonceOf(DIR_VIEW, ctr), VIEW_AAD, w.subarray(4));
+  return frame ? { ctr, frame } : null;
+}
 
 /**
  * The phone's sealer for one session: k_pd out (dir 2), k_dp in (dir 1). `firstCounter` (tests only,
@@ -336,7 +357,7 @@ export function createSealer(keys: SealerKeys, opts: { firstCounter?: number } =
   let committed = false;
 
   function tryKey(k: RecvKey, wire: ArrayLike<number>, dir: number = DIR_DP): OpenResult | null {
-    const o = openRaw(k.key, dir, wire);
+    const o = dir === DIR_VIEW ? openViewRaw(k, wire) : openRaw(k.key, dir, wire);
     if (!o) return null;
     if (!acceptCounter(dir === DIR_VIEW ? k.view : k.window, o.ctr)) return { ok: false, why: 'replay' };
     return { ok: true, frame: Array.from(o.frame) };
@@ -355,7 +376,7 @@ export function createSealer(keys: SealerKeys, opts: { firstCounter?: number } =
         if (r) {
           if (r.ok && committed) {
             // The dashcam is on the new keys: the old receive key is no longer needed.
-            wipe(recv.key);
+            dropRecv(recv);
             recv = newer;
             newer = null;
             committed = false;
@@ -371,10 +392,10 @@ export function createSealer(keys: SealerKeys, opts: { firstCounter?: number } =
     stage(next) {
       if (newer && committed) {
         // An earlier re-handshake's R_OK was read: the dashcam is on its keys, which become current.
-        wipe(recv.key);
+        dropRecv(recv);
         recv = newer;
       } else if (newer) {
-        wipe(newer.key);
+        dropRecv(newer);
       }
       if (staged) {
         wipe(staged.send);
@@ -399,15 +420,15 @@ export function createSealer(keys: SealerKeys, opts: { firstCounter?: number } =
       }
       staged = null;
       if (newer && !committed) {
-        wipe(newer.key);
+        dropRecv(newer);
         newer = null;
       }
     },
     nextCounter: () => ctr,
     dispose() {
       wipe(send);
-      wipe(recv.key);
-      if (newer) wipe(newer.key);
+      dropRecv(recv);
+      if (newer) dropRecv(newer);
       if (staged) {
         wipe(staged.send);
         wipe(staged.recv);

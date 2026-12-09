@@ -87,6 +87,12 @@ export const STATE_EVERY_CRITICAL_MS = 450;
  * most. 0.3 s plus the longest row gap (about 2.5 s) stays inside the 3 s TTL.
  */
 export const ROW_STATE_FLOOR_MS = 300;
+/**
+ * While this link's aiming stream runs (a re-aim): STATE at least this often, ahead of queued writes.
+ * The dashcam stops a stream whose phone has sent no STATE within its 3 s TTL, and the picture keeps
+ * the JS thread busy, so the cadence leaves more than 2.5 s for a late timer.
+ */
+export const STATE_EVERY_AIM_MS = 450;
 export const ACK_BATCH_MS = 200;
 export const PING_GAP_MS = 100;
 export const PINGS_PER_SYNC = 3;
@@ -392,6 +398,8 @@ export interface DashcamLink {
   command(op: number, arg?: number, opts?: { withResponse?: boolean; urgent?: boolean }): Promise<boolean>;
   /** The aiming stream's AIM and VIEW_STATE frames on this link (a paired phone's re-aim): until the returned function. */
   onViewFrames(fn: (f: AimFrame | ViewStateFrame) => void): () => void;
+  /** The aiming stream on this link runs (a re-aim) or not: STATE every `STATE_EVERY_AIM_MS`, ahead of queued writes, while it runs. */
+  setAimStream(on: boolean): void;
   /** The phone can play a DashPal alert now; `fresh`: with the audio output read now. */
   canPlay(fresh?: boolean): boolean;
   sendAlertAck(alertId: number, outcome: 0 | 1): void;
@@ -431,6 +439,8 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
   const listeners = new Set<(s: LinkSnapshot) => void>();
   /** the aiming stream's frames on this link (a re-aim: `onViewFrames`) */
   const viewListeners = new Set<(f: AimFrame | ViewStateFrame) => void>();
+  /** this link's aiming stream runs (`setAimStream`) */
+  let aimStream = false;
   /** the latest live drive row and when it arrived (a replayed row never) */
   let lastRow: { row: FeatureRow; at: number } | null = null;
   /** the drive the latest live recording row belonged to, and when it arrived */
@@ -603,11 +613,16 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
   function isActive(): boolean {
     try {
       const c = deps.context();
-      return c.foreground || c.driveOpen || c.recording || alerts.playingAny();
+      return aimStream || c.foreground || c.driveOpen || c.recording || alerts.playingAny();
     } catch (e) {
       report(e, 'context');
       return true;
     }
+  }
+
+  /** The active STATE cadence: shorter while a critical sounds or the aiming stream runs. */
+  function stateEvery(): number {
+    return aimStream ? STATE_EVERY_AIM_MS : alerts.playingCritical() ? STATE_EVERY_CRITICAL_MS : STATE_EVERY_MS;
   }
 
   function stateFrame(now: number, s: Session): Extract<RxFrame, { type: 'STATE' }> {
@@ -704,7 +719,7 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
         let due = s.lastStateAt === null;
         if (!due && s.lastStateAt !== null) {
           if (isActive()) {
-            const every = alerts.playingCritical() ? STATE_EVERY_CRITICAL_MS : STATE_EVERY_MS;
+            const every = stateEvery();
             due = now - s.lastStateAt >= every || now < s.lastStateAt || (fromRow && now - s.lastStateAt >= ROW_STATE_FLOOR_MS && timersPaused());
           } else {
             frame = stateFrame(now, s);
@@ -723,7 +738,7 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
           // and no frame came after it: the dashcam answers within 2 s of any STATE.
           // Counted from the moment the write finished, not when it was queued: a STATE that waited
           // behind other ops still gets the dashcam's full 2 s.
-          void send(frame, { withResponse: false }).then((ok) => {
+          void send(frame, aimStream ? { withResponse: false, urgent: true } : { withResponse: false }).then((ok) => {
             if (ok && session === s && s.lastFrameAt < now) s.unansweredSince ??= deps.now();
           });
         }
@@ -789,7 +804,7 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
       if (s.phase === 'resumed' && s.resyncAt !== null && s.bootReady) times.push(s.resyncAt);
       if (s.phase === 'resumed') {
         // Quiet: no STATE is ever due by time (a flags change comes with a tick of its own).
-        if (s.lastStateAt === null || isActive()) times.push((s.lastStateAt ?? 0) + (alerts.playingCritical() ? STATE_EVERY_CRITICAL_MS : STATE_EVERY_MS));
+        if (s.lastStateAt === null || isActive()) times.push((s.lastStateAt ?? 0) + stateEvery());
         times.push(s.nextSyncAt);
       }
       if (s.ackDueAt !== null && s.bootReady && s.wireBoot !== null) times.push(s.ackDueAt);
@@ -1365,6 +1380,13 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
       return () => {
         viewListeners.delete(fn);
       };
+    },
+
+    setAimStream(on) {
+      if (aimStream === on) return;
+      aimStream = on;
+      // the shorter cadence from now: the next STATE's time again
+      tick();
     },
 
     canPlay,

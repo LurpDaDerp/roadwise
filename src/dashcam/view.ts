@@ -3,7 +3,10 @@
 // reports a record or an image: the images go to the setup flow's listeners only, and every buffer
 // still open is zeroed when the stream starts again or stops.
 //
-// Record: [kind 0x01][ver 1][frame u8][rsv 0][total u16 LE][offset u16 LE][data]. At most 2 images
+// Record: [kind 0x01][ver 1][frame u8][orient u8][total u16 LE][offset u16 LE][data]. `orient` (the
+// header's former reserved byte): bit 7 set = known, bits 0-1 = k, the quarter-turns the dashcam
+// turned the picture counter-clockwise from the sensor's (unmirrored) to keep the face upright; 0 =
+// unknown (firmware before the square picture). An image takes its first record's. At most 2 images
 // open, records in offset order (a running `next` is enough); a record off its image's place, past
 // `total`, with a `total` above 6144 or different from its image's gives that image up; a new image
 // with 2 open gives up the older. A complete or given-up image is acknowledged once (COMMAND 11);
@@ -22,7 +25,15 @@ export const VIEW_DONE_MEMORY = 128;
 export interface ViewImage {
   frame: number;
   jpeg: Uint8Array;
+  /** k (0-3): the picture is the sensor's turned k quarter-turns counter-clockwise; null: unknown */
+  orient: ViewOrient;
 }
+
+/** A picture's orientation from its header byte: k 0-3, or null (unknown, older firmware). */
+export type ViewOrient = 0 | 1 | 2 | 3 | null;
+
+/** The header's orientation byte (bit 7 known, bits 0-1 k) as k, or null. */
+export const viewOrient = (byte: number): ViewOrient => ((byte & 0x80) !== 0 ? ((byte & 3) as 0 | 1 | 2 | 3) : null);
 
 /** What one record did: an image it completed, and the frames to acknowledge (complete or given up). */
 export interface ViewPut {
@@ -43,6 +54,7 @@ export interface ViewAssembler {
 
 interface Slot {
   frame: number;
+  orient: ViewOrient;
   total: number;
   next: number;
   buf: Uint8Array;
@@ -95,21 +107,22 @@ export function createViewAssembler(o: { alloc?: (n: number) => Uint8Array } = {
           acks.push(f);
           return { image: null, acks };
         }
-        s = { frame: f, total, next: 0, buf: alloc(total) };
+        s = { frame: f, orient: viewOrient(rec[3]!), total, next: 0, buf: alloc(total) };
         slots.push(s);
       }
       if (offset !== s.next || offset + len > s.total || total !== s.total) {
         giveUp(s, acks);
         return { image: null, acks };
       }
-      for (let i = 0; i < len; i++) s.buf[offset + i] = rec[VIEW_HDR + i]!;
+      const buf = s.buf;
+      for (let i = 0; i < len; i++) buf[offset + i] = rec[VIEW_HDR + i]!;
       s.next += len;
       if (s.next < s.total) return acks.length ? { image: null, acks } : NONE;
       slots = slots.filter((x) => x !== s);
       finish(f);
       acks.push(f);
       // The slot's buffer becomes the image: the listener owns it from here.
-      return { image: { frame: f, jpeg: s.buf }, acks };
+      return { image: { frame: f, jpeg: s.buf, orient: s.orient }, acks };
     },
     start() {
       wipeAll();
@@ -141,5 +154,23 @@ export function toBase64(bytes: ArrayLike<number>): string {
   return out;
 }
 
+type Btoa = (binary: string) => string;
+/** Hermes' native `btoa` when there is one (React Native 0.74 and later), else null. */
+const nativeBtoa = (): Btoa | null => {
+  const b = (globalThis as { btoa?: unknown }).btoa;
+  return typeof b === 'function' ? (b as Btoa) : null;
+};
+/** Bytes per `String.fromCharCode` call (well under any engine's argument limit). */
+const CHUNK = 4096;
+
+/** Base64 of the bytes: the engine's native `btoa` over a binary string when it has one, `toBase64` otherwise. */
+export function fastBase64(bytes: Uint8Array, btoa: Btoa | null = nativeBtoa()): string {
+  if (!btoa) return toBase64(bytes);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += CHUNK) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK) as unknown as number[]);
+  return btoa(bin);
+}
+
 /** An image as the URI the aiming screen shows (never cached: the screen loads it with `cachePolicy="none"`). */
-export const jpegDataUri = (jpeg: ArrayLike<number>): string => `data:image/jpeg;base64,${toBase64(jpeg)}`;
+export const jpegDataUri = (jpeg: ArrayLike<number>): string =>
+  `data:image/jpeg;base64,${jpeg instanceof Uint8Array ? fastBase64(jpeg) : toBase64(jpeg)}`;

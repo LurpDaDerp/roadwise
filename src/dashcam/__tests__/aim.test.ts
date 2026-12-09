@@ -134,7 +134,7 @@ describe('the hint line', () => {
     expect(hintText(11)).toBe('DashPal is too low. Move it a little higher.');
     expect(hintText(12)).toBe('DashPal is tilted. Straighten it.');
     expect(hintText(13)).toBe('It’s too dark to see your face well. Add some light.');
-    for (const unknown of [14, 99, 255]) expect(hintText(unknown)).toBe('Keep your face inside the oval and adjust DashPal until it shows Good position.');
+    for (const unknown of [14, 99, 255]) expect(hintText(unknown)).toBe('Keep your whole face inside the oval and adjust DashPal until it shows Good position.');
   });
 
   it('no fresh AIM reads “Waiting for the picture…”', () => {

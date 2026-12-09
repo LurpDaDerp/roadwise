@@ -340,7 +340,11 @@ test('event names follow the frozen engine order; unknown ids read UNKNOWN_<n>',
   expect(eventName(30)).toBe('PHONE_HANDHELD');
   expect(eventName(31)).toBe('CRITICAL_STAND_DOWN');
   expect(eventName(32)).toBe('CAMERA_AIM');
-  expect(eventName(33)).toBe('UNKNOWN_33');
+  expect(eventName(33)).toBe('POWER_OFF');
+  expect(eventName(34)).toBe('POWER_OFF_REFUSED');
+  expect(EV.POWER_OFF).toBe(33);
+  expect(EV.POWER_OFF_REFUSED).toBe(34);
+  expect(eventName(35)).toBe('UNKNOWN_35');
   expect(eventName(255)).toBe('UNKNOWN_255');
 });
 
