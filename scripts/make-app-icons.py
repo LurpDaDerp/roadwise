@@ -1,10 +1,10 @@
 """Derive every app icon image from the RoadWise logo.
 
 Input:  assets/logo.png   1024x1024 RGB, the yellow gauge arc and check mark (with a soft drop
-        shadow) on a vertical navy gradient. The source of truth for the mark.
+        shadow) on a vertical dark gradient. The source of truth for the mark.
 Output (all in assets/):
-  icon.png                       the logo with the mark brightened (iOS home screen, App Store,
-                                 Android legacy icon)
+  icon.png                       the logo as drawn (BRIGHTEN is 0: the logo is final) (iOS home
+                                 screen, App Store, Android legacy icon)
   adaptive-icon.png              1024x1024 RGBA, Android adaptive foreground: the mark and its shadow
                                  on transparent, the logo scaled to the 72/108 visible area
   adaptive-icon-background.png   1024x1024 RGB, Android adaptive background: the logo's gradient,
@@ -38,7 +38,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 SRC = 'assets/logo.png'
-BRIGHTEN = np.array([0.0, 0.18, 0.05])  # per channel (R, G, B): share of the way to full; red is already full
+BRIGHTEN = np.array([0.0, 0.0, 0.0])  # per channel (R, G, B): share of the way to full; 0 keeps the logo as drawn
 logo = Image.open(SRC).convert('RGB')
 W, H = logo.size
 P = np.asarray(logo, dtype=np.float64)
@@ -104,7 +104,7 @@ if err.max() > 3:
     raise SystemExit('the lifted mark does not reproduce the logo')
 layer = Image.fromarray(np.dstack([rgb, alpha8 * 255]).round().clip(0, 255).astype(np.uint8))
 
-# icon.png: the brightened logo.
+# icon.png: the logo (brightened only if BRIGHTEN is set).
 Image.fromarray(P.astype(np.uint8)).save('assets/icon.png', optimize=True)
 
 # adaptive-icon.png: the whole 1024 layer at 72/108 (= 2/3), centred, keeping the logo's proportions.

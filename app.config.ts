@@ -206,7 +206,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
           ? { googleMaps: { apiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY } }
           : undefined
       ),
-      // The logo split in two (scripts/make-app-icons.py): the mark on transparent over the logo's navy gradient.
+      // The logo split in two (scripts/make-app-icons.py): the mark on transparent over the logo's dark gradient.
       // Android 13+ themed icons: the same mark as a white glyph on transparent, in the same place.
       adaptiveIcon: {
         foregroundImage: './assets/adaptive-icon.png',
