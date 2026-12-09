@@ -1,7 +1,7 @@
 /**
  * Home's "Get set up" row: a few one-time things, each a tile in a row that scrolls sideways
  * (emergency contacts, your places, your car on a build with the car link, DashPal, a first
- * friend). A tap opens its screen. Each tile has a ✕ in its top right corner, a check once its goal
+ * friend, permit hours: done once Permit mode is on). A tap opens its screen. Each tile has a ✕ in its top right corner, a check once its goal
  * is done (the tile then moves to the end); either removes the tile for good (until a sign-out). The
  * row goes once every goal is done or every tile is removed, and never shows during a drive.
  */
@@ -21,6 +21,7 @@ import { useEmergencyContacts } from '@/features/emergency/useEmergencyContacts'
 import { FRIENDS_ADD_HREF } from '@/features/leagues/routes';
 import { PLACES_QUERY, usePlaces } from '@/features/places/usePlaces';
 import { SETTINGS_HREFS } from '@/features/settings/routes';
+import { usePermitPrefs } from '@/features/permit/usePermit';
 import { useFriends } from '@/features/social/api';
 import { Card, ProgressRing, Text, useFontScale, useTheme } from '@/ui';
 
@@ -31,7 +32,7 @@ const copy = homeCopy.setup;
 /** The tiles removed with their ✕ or check (cleared at sign-out, `SIGN_OUT_SETTINGS`). */
 export const SETUP_GOALS_HIDDEN_KEY = 'home.setupGoalsHidden';
 
-const GOAL_IDS: readonly SetupGoalId[] = ['emergency', 'places', 'car', 'dashpal', 'friend'];
+const GOAL_IDS: readonly SetupGoalId[] = ['emergency', 'places', 'car', 'dashpal', 'friend', 'permit'];
 
 /** The stored removed tiles, read leniently (anything else: none). */
 export function parseHiddenGoals(v: unknown): SetupGoalId[] {
@@ -39,7 +40,7 @@ export function parseHiddenGoals(v: unknown): SetupGoalId[] {
   return GOAL_IDS.filter((id) => v.includes(id));
 }
 
-export type SetupGoalId = 'emergency' | 'places' | 'car' | 'dashpal' | 'friend';
+export type SetupGoalId = 'emergency' | 'places' | 'car' | 'dashpal' | 'friend' | 'permit';
 export interface SetupGoal {
   id: SetupGoalId;
   done: boolean;
@@ -54,6 +55,7 @@ const ICONS: Record<SetupGoalId, ComponentProps<typeof Ionicons>['name']> = {
   car: 'car-sport',
   dashpal: 'videocam',
   friend: 'person-add',
+  permit: 'school',
 };
 
 const HREFS: Record<SetupGoalId, Href> = {
@@ -62,6 +64,8 @@ const HREFS: Record<SetupGoalId, Href> = {
   car: SETTINGS_HREFS.car,
   dashpal: SETTINGS_HREFS.dashcam,
   friend: FRIENDS_ADD_HREF,
+  // Its switch is at the top of the page, so the page opens with it in view.
+  permit: SETTINGS_HREFS.permit,
 };
 
 /** The open goals first, then the done ones, each in the order given. */
@@ -216,6 +220,8 @@ export function HomeSetupGoals({ hidden }: { hidden: boolean }) {
   const client = useQueryClient();
   const car = useCarLink();
   const dashpal = useDashcamSelector(selectDashpalPaired);
+  // Turning Permit mode on settles this query at once, so the tile shows done on the way back.
+  const { prefs: permit } = usePermitPrefs();
   // Not read during a drive, and kept 10 minutes: Home is visited often and the row only needs a first
   // friend (adding or accepting one on this phone refreshes it at once).
   const friends = useFriends({ enabled: !hidden, staleMs: SERVER_SLOW_STALE_MS });
@@ -229,7 +235,7 @@ export function HomeSetupGoals({ hidden }: { hidden: boolean }) {
 
   // Wait for every goal that can still be read, so a finished driver never sees the row flash in.
   const friendsLoading = friends.data === undefined && friends.status === 'pending' && friends.fetchStatus === 'fetching';
-  if (hidden || hiddenIds === null || contacts === undefined || places === undefined) return null;
+  if (hidden || hiddenIds === null || contacts === undefined || places === undefined || permit === undefined) return null;
   if (car.view.status === 'loading' || dashpal === null || friendsLoading) return null;
   const goals: SetupGoal[] = [
     { id: 'emergency', done: contacts.length > 0 },
@@ -238,6 +244,7 @@ export function HomeSetupGoals({ hidden }: { hidden: boolean }) {
     { id: 'dashpal', done: dashpal },
     // Friends that could not be read (offline, an error, signed out) leave their tile out.
     ...(friends.data ? [{ id: 'friend' as const, done: friends.data.friends.length >= 1 }] : []),
+    { id: 'permit', done: permit.enabled },
   ];
   if (goals.every((g) => g.done) || goals.every((g) => hiddenIds.includes(g.id))) return null;
   return (

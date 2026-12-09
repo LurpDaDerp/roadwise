@@ -71,6 +71,7 @@ export const homeCopy = {
       },
       dashpal: { title: 'DashPal', line: 'Set up your dashcam', hint: 'Opens DashPal in Settings' },
       friend: { title: 'First friend', line: 'Add someone you know', hint: 'Opens Add friends' },
+      permit: { title: 'Log permit hours', line: 'Track practice driving', hint: 'Opens Permit mode in Settings' },
     },
   },
   how: { title: 'How it works', action: 'How scores work' },

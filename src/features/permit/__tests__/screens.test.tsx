@@ -16,7 +16,7 @@ import { dayKey } from '@/lib/time';
 import { permitCopy } from '../copy';
 import { dayOf, monthGrid, monthOf } from '../DayPickerSheet';
 import { PermitScreen } from '../PermitScreen';
-import { parseHours } from '../PermitSheets';
+import { parseHours, parseStartingHours } from '../PermitSheets';
 import { PracticeDriveRow, practiceLine } from '../PracticeDriveRow';
 import { PracticeDrivesScreen } from '../PracticeDrivesScreen';
 import { PERMIT_KEYS, readPermit } from '../prefs';
@@ -85,6 +85,10 @@ describe('Settings › Permit mode', () => {
     await w.render(<PermitScreen deps={{ state: noState }} />);
     await fireEvent(await screen.findByTestId('permit-switch'), 'valueChange', true);
     await waitFor(async () => expect(await readPermit(w.settings)).toMatchObject({ enabled: true, startDay: TODAY }));
+    // "Hours so far" opens, empty the first time; saved empty, nothing is added.
+    expect((await screen.findByTestId('permit-starting-total')).props.value).toBe('');
+    await tap('permit-starting-save');
+    await waitFor(() => expect(screen.queryByTestId('permit-starting-total')).toBeNull());
     expect(await screen.findByTestId('permit-progress')).toBeOnTheScreen();
     await waitFor(() => expect(screen.getByTestId('permit-progress-total-value')).toHaveTextContent('1.0 of 50 h'));
     expect(screen.getByTestId('permit-progress-day-value')).toHaveTextContent(/of 40 h$/);
@@ -102,7 +106,10 @@ describe('Settings › Permit mode', () => {
   test("the state is detected when the screen opens, with its note; without a night target only the total shows", async () => {
     const w = await appWorld({ settings: ON });
     await w.render(<PermitScreen deps={{ state: ports('AK') }} />);
-    await waitFor(() => expect(screen.getByTestId('permit-state')).toHaveTextContent(/Alaska\ ·\ Detected\ from\ your\ location/));
+    // A detected state is its name alone: no "Detected from your location".
+    await waitFor(() => expect(screen.getByTestId('permit-state')).toHaveTextContent(/Alaska/));
+    expect(screen.getByTestId('permit-state')).not.toHaveTextContent(/·|Detected|location/);
+    expect(screen.queryByText(/Detected|from your location|from where you are/)).toBeNull();
     expect(await readPermit(w.settings)).toMatchObject({ state: { code: 'AK', auto: true } });
     expect(screen.getByTestId('permit-state-note')).toHaveTextContent('10 of the 40 hours must be in challenging conditions, like bad weather or darkness.');
     expect(screen.queryByTestId('permit-progress-night')).toBeNull();
@@ -125,6 +132,10 @@ describe('Settings › Permit mode', () => {
     await tap('permit-state');
     const sheet = await screen.findByTestId('permit-state-sheet');
     expect(within(sheet).getAllByText(/^[A-Z][a-z]/).length).toBeGreaterThan(51);
+    // "Use my location" stands alone, with no line about detecting the state.
+    expect(screen.getByTestId('permit-state-auto')).toHaveTextContent(/Use my location/);
+    expect(screen.getByTestId('permit-state-auto')).not.toHaveTextContent(/picks|from where you are|Detected/);
+    expect(within(sheet).queryByText(/Detected|from your location|from where you are/)).toBeNull();
     await tap('permit-state-OR');
     await waitFor(async () => expect((await readPermit(w.settings)).state).toEqual({ code: 'OR', auto: false }));
     expect(screen.getByTestId('permit-state')).toHaveTextContent(/Oregon\ ·\ Chosen\ by\ you/);
@@ -238,6 +249,75 @@ describe('Settings › Permit mode', () => {
     await w.render(<PermitScreen deps={{ state: noState, pdf: { isAvailable: async () => false, remove: () => {} } }} />);
     await tap('permit-download');
     expect(await screen.findByTestId('permit-download-error')).toHaveTextContent("Couldn't make the log. Try again.");
+  });
+});
+
+describe('Hours so far (logged before RoadWise)', () => {
+  const CA = { [PERMIT_KEYS.state]: { code: 'CA', auto: false } };
+
+  test('asked each time Permit mode is turned on, filled with the kept hours; a new entry replaces them; every total takes them in', async () => {
+    const w = await appWorld({ settings: CA });
+    await w.render(<PermitScreen deps={{ state: noState }} />);
+    await fireEvent(await screen.findByTestId('permit-switch'), 'valueChange', true);
+    expect(await screen.findByText('Hours so far')).toBeOnTheScreen();
+    expect(screen.getByText('Supervised hours from before RoadWise.')).toBeOnTheScreen();
+    expect(screen.getByTestId('permit-starting-total').props.value).toBe('');
+    expect(screen.getByTestId('permit-starting-night').props.value).toBe('');
+    await fireEvent.changeText(screen.getByTestId('permit-starting-total'), '10');
+    await fireEvent.changeText(screen.getByTestId('permit-starting-night'), '2.5');
+    await tap('permit-starting-save');
+    await waitFor(async () => expect((await readPermit(w.settings)).startingHours).toEqual({ totalH: 10, nightH: 2.5 }));
+    await waitFor(() => expect(screen.getByTestId('permit-progress-total-value')).toHaveTextContent('11.0 of 50 h'));
+    expect(screen.getByTestId('permit-progress-night-value')).toHaveTextContent(/^(2\.5|3\.5) of 10 h$/);
+
+    // Off and on again: asked again, filled with what is kept; the new numbers replace them.
+    await fireEvent(screen.getByTestId('permit-switch'), 'valueChange', false);
+    await waitFor(async () => expect((await readPermit(w.settings)).enabled).toBe(false));
+    expect(screen.queryByTestId('permit-starting-total')).toBeNull();
+    await fireEvent(screen.getByTestId('permit-switch'), 'valueChange', true);
+    expect((await screen.findByTestId('permit-starting-total')).props.value).toBe('10');
+    expect(screen.getByTestId('permit-starting-night').props.value).toBe('2.5');
+    await fireEvent.changeText(screen.getByTestId('permit-starting-total'), '4');
+    await fireEvent.changeText(screen.getByTestId('permit-starting-night'), '');
+    await tap('permit-starting-save');
+    await waitFor(async () => expect((await readPermit(w.settings)).startingHours).toEqual({ totalH: 4, nightH: 0 }));
+    await waitFor(() => expect(screen.getByTestId('permit-progress-total-value')).toHaveTextContent('5.0 of 50 h'));
+  });
+
+  test('not editable anywhere else: no row for them while Permit mode is on, and opening the page asks nothing', async () => {
+    const w = await appWorld({ settings: { ...ON, ...CA, [PERMIT_KEYS.startingHours]: { totalH: 6, nightH: 1 } } });
+    await w.render(<PermitScreen deps={{ state: noState }} />);
+    await waitFor(() => expect(screen.getByTestId('permit-progress-total-value')).toHaveTextContent('7.0 of 50 h'));
+    expect(screen.queryByTestId('permit-starting-sheet')).toBeNull();
+    expect(screen.queryByTestId('permit-starting-total')).toBeNull();
+    expect(screen.queryByText('Hours so far')).toBeNull();
+  });
+
+  test('whole or half hours from 0 to 200, night at most the total; anything else cannot be saved and says why', async () => {
+    expect(parseStartingHours('')).toBe(0);
+    expect(parseStartingHours(' 12 ')).toBe(12);
+    expect(parseStartingHours('12.5')).toBe(12.5);
+    expect(parseStartingHours('12,5')).toBe(12.5);
+    expect(parseStartingHours('200')).toBe(200);
+    expect(parseStartingHours('12.3')).toBeUndefined();
+    expect(parseStartingHours('200.5')).toBeUndefined();
+    expect(parseStartingHours('-3')).toBeUndefined();
+    expect(parseStartingHours('lots')).toBeUndefined();
+    const w = await appWorld({ settings: CA });
+    await w.render(<PermitScreen deps={{ state: noState }} />);
+    await fireEvent(await screen.findByTestId('permit-switch'), 'valueChange', true);
+    await fireEvent.changeText(await screen.findByTestId('permit-starting-total'), '12.3');
+    expect(screen.getByTestId('permit-starting-save')).toBeDisabled();
+    expect(screen.getByTestId('permit-starting-invalid')).toHaveTextContent('Use whole or half hours, up to 200.');
+    await fireEvent.changeText(screen.getByTestId('permit-starting-total'), '5');
+    await fireEvent.changeText(screen.getByTestId('permit-starting-night'), '6');
+    expect(screen.getByTestId('permit-starting-save')).toBeDisabled();
+    expect(screen.getByTestId('permit-starting-invalid')).toHaveTextContent("Night hours can't be more than total hours.");
+    await fireEvent.changeText(screen.getByTestId('permit-starting-night'), '5');
+    expect(screen.getByTestId('permit-starting-save')).toBeEnabled();
+    expect(screen.queryByTestId('permit-starting-invalid')).toBeNull();
+    await tap('permit-starting-save');
+    await waitFor(async () => expect((await readPermit(w.settings)).startingHours).toEqual({ totalH: 5, nightH: 5 }));
   });
 });
 

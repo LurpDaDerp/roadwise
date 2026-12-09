@@ -11,7 +11,7 @@ import { dayKey } from '@/lib/time';
 
 import { practiceMinutes, type PracticeMinutes } from './night';
 import { EMPTY_NOTES, type PracticeNotes } from './notes';
-import type { PermitPrefs, PermitTargets } from './prefs';
+import type { PermitPrefs, PermitTargets, StartingHours } from './prefs';
 import { stateByCode, type NightRule, type PermitState } from './states';
 
 /** What the log reads of a drive. */
@@ -92,8 +92,14 @@ export interface LogTotals {
 export interface PracticeLog {
   /** Newest first. */
   rows: LogRow[];
+  /** The hours logged before RoadWise, in whole minutes (both 0 when none). */
+  starting: PracticeMinutes;
+  /** The rows' sums plus the starting minutes (`drives` and `miles` are the rows' alone). */
   totals: LogTotals;
 }
+
+/** The hours logged before RoadWise as day and night minutes. */
+export const startingMinutes = (h: StartingHours): PracticeMinutes => ({ dayMin: Math.round((h.totalH - h.nightH) * 60), nightMin: Math.round(h.nightH * 60) });
 
 /**
  * A drive's minutes as the log keeps them: whole minutes, the night rounded and the day the rest of
@@ -105,7 +111,8 @@ export function wholeMinutes(m: PracticeMinutes): PracticeMinutes {
 }
 
 /**
- * The practice drives among `drives`, newest first, with their whole minutes and the totals. `notes`
+ * The practice drives among `drives`, newest first, with their whole minutes and the totals (which
+ * take in the hours logged before RoadWise). `notes`
  * are what was kept beside the rows (`notes.ts`): supervisors through a sign-out, archived drives'
  * night minutes.
  */
@@ -115,14 +122,15 @@ export function practiceLog(drives: readonly LogDrive[], prefs: PermitPrefs, not
     .filter((d) => isPracticeDrive(d, prefs))
     .sort((a, b) => b.startedAt - a.startedAt || (a.clientTripId < b.clientTripId ? -1 : 1))
     .map((drive): LogRow => ({ drive, ...wholeMinutes(practiceMinutes(drive, rule, notes.night[drive.clientTripId])), supervisor: supervisorOf(drive, prefs, notes) }));
-  const totals: LogTotals = { drives: rows.length, dayMin: 0, nightMin: 0, totalMin: 0, miles: 0 };
+  const starting = startingMinutes(prefs.startingHours);
+  const totals: LogTotals = { drives: rows.length, dayMin: starting.dayMin, nightMin: starting.nightMin, totalMin: 0, miles: 0 };
   for (const r of rows) {
     totals.dayMin += r.dayMin;
     totals.nightMin += r.nightMin;
     totals.miles += r.drive.miles;
   }
   totals.totalMin = totals.dayMin + totals.nightMin;
-  return { rows, totals };
+  return { rows, starting, totals };
 }
 
 /** Hours to one decimal, never rounded up past what was driven ("12.5"). */

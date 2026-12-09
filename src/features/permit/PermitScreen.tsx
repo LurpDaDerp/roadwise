@@ -1,4 +1,5 @@
-// `/settings/permit`: Permit mode. The switch, and while it is on: the practice hours against the
+// `/settings/permit`: Permit mode. The switch (each turn-on opens "Hours so far": the hours logged
+// before RoadWise, counted in every total), and while it is on: the practice hours against the
 // targets, the state (detected from the phone's location, or chosen), the hour targets with a hint
 // to check them, the supervisor, the name on the log, the log's start date, the practice drives and
 // the PDF of the log. Everything stays on this phone.
@@ -16,13 +17,14 @@ import { permitCopy } from './copy';
 import { DayPickerSheet } from './DayPickerSheet';
 import { dayTargetOf, hoursText, nightRuleOf, permitState, progressOf, targetsOf, targetText, type LogTotals } from './log';
 import { practiceLogHtml, dayText, sharePracticeLog, type PdfDeps } from './pdf';
-import { NameSheet, StateSheet, TargetsSheet } from './PermitSheets';
+import { NameSheet, StartingHoursSheet, StateSheet, TargetsSheet } from './PermitSheets';
 import {
   todayKey,
   writeDriverName,
   writePermitEnabled,
   writePermitState,
   writeStartDay,
+  writeStartingHours,
   writeSupervisor,
   writeTargets,
   type PermitTargets,
@@ -32,7 +34,7 @@ import { usePermitPrefs, usePracticeLog } from './usePermit';
 
 const copy = permitCopy;
 
-type SheetName = 'state' | 'targets' | 'supervisor' | 'driverName' | 'startDay' | null;
+type SheetName = 'starting' | 'state' | 'targets' | 'supervisor' | 'driverName' | 'startDay' | null;
 
 function ProgressRow({ label, minutes, target, testID }: { label: string; minutes: number; target: number | null; testID: string }) {
   const t = useTheme();
@@ -136,7 +138,8 @@ export function PermitScreen({ deps = {} }: { deps?: { state?: StatePorts; pdf?:
     setPdfState(ok ? 'idle' : 'error');
   };
 
-  const stateLine = state === null ? copy.state.choose : `${state.name} · ${auto ? copy.state.detected : copy.state.chosen}`;
+  // A detected state is its name alone; a chosen one says so.
+  const stateLine = state === null ? copy.state.choose : auto ? state.name : `${state.name} · ${copy.state.chosen}`;
   const targetsLine = copy.targets.summary(targets.totalH === null ? null : targetText(targets.totalH), targets.nightH === null ? null : targetText(targets.nightH));
 
   return (
@@ -147,7 +150,10 @@ export function PermitScreen({ deps = {} }: { deps?: { state?: StatePorts; pdf?:
           icon="school-outline"
           title={copy.switchTitle}
           value={enabled}
-          onValueChange={(on) => void save((s) => writePermitEnabled(s, on, now()))}
+          onValueChange={(on) =>
+            // Each turn-on asks for the hours logged before RoadWise (the only time they can be changed).
+            void save((s) => writePermitEnabled(s, on, now())).then((ok) => setSheet(ok && on ? 'starting' : null))
+          }
           testID="permit-switch"
         />
       </Section>
@@ -196,6 +202,12 @@ export function PermitScreen({ deps = {} }: { deps?: { state?: StatePorts; pdf?:
             </Text>
           ) : null}
 
+          <StartingHoursSheet
+            visible={sheet === 'starting'}
+            hours={prefs.startingHours}
+            onSave={(hours) => save((s) => writeStartingHours(s, hours))}
+            onClose={() => setSheet(null)}
+          />
           <StateSheet
             visible={sheet === 'state'}
             selected={storedCode}

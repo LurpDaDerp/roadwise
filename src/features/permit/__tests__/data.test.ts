@@ -16,6 +16,7 @@ import { nightByRule } from '../night';
 import { ARCHIVED_NIGHT_KEY, DRIVE_SUPERVISORS_KEY, EMPTY_NOTES, parseNight, parseSupervisors, readPracticeNotes, writeSupervisorNote } from '../notes';
 import {
   cleanName,
+  cleanStartingHours,
   cleanTarget,
   cleanTargets,
   DEFAULT_PERMIT,
@@ -26,6 +27,7 @@ import {
   writePermitEnabled,
   writePermitState,
   writeStartDay,
+  writeStartingHours,
   writeSupervisor,
   writeTargets,
 } from '../prefs';
@@ -111,6 +113,21 @@ describe('settings', () => {
     await writeDriverName(settings, '');
     expect(await readPermit(settings)).toMatchObject({ supervisor: null, driverName: null });
     expect(await settings.get(PERMIT_KEYS.supervisor)).toBeNull();
+  });
+
+  test('starting hours: none by default; half-hour steps, 0 to 200, night at most the total; a write replaces, never adds; none removes them', async () => {
+    expect((await readPermit(settings)).startingHours).toEqual({ totalH: 0, nightH: 0 });
+    expect(cleanStartingHours({ totalH: 12.3, nightH: 2.8 })).toEqual({ totalH: 12.5, nightH: 3 });
+    expect(cleanStartingHours({ totalH: 500, nightH: -1 })).toEqual({ totalH: 200, nightH: 0 });
+    expect(cleanStartingHours({ totalH: 5, nightH: 9 })).toEqual({ totalH: 5, nightH: 5 });
+    expect(cleanStartingHours('lots')).toEqual({ totalH: 0, nightH: 0 });
+    expect(parsePermit({ [PERMIT_KEYS.startingHours]: { totalH: 'ten' } }).startingHours).toEqual({ totalH: 0, nightH: 0 });
+    await writeStartingHours(settings, { totalH: 20, nightH: 4.5 });
+    expect((await readPermit(settings)).startingHours).toEqual({ totalH: 20, nightH: 4.5 });
+    await writeStartingHours(settings, { totalH: 8, nightH: 0 });
+    expect((await readPermit(settings)).startingHours).toEqual({ totalH: 8, nightH: 0 });
+    await writeStartingHours(settings, { totalH: 0, nightH: 0 });
+    expect(await settings.get(PERMIT_KEYS.startingHours)).toBeNull();
   });
 });
 

@@ -35,11 +35,9 @@ export const permitCopy = {
   state: {
     title: 'State',
     choose: 'Choose your state',
-    detected: 'Detected from your location',
     chosen: 'Chosen by you',
     sheetTitle: 'Your state',
     useLocation: 'Use my location',
-    useLocationLine: 'RoadWise picks your state from where you are.',
     notFound: "Couldn't find your state. Choose it from the list.",
   },
 
@@ -54,6 +52,17 @@ export const permitCopy = {
     save: 'Save',
     reset: (state: string) => `Reset to ${state}'s numbers`,
     hint: "Check these against your state's current rules.",
+  },
+
+  /** The sheet that opens each time Permit mode is turned on. */
+  starting: {
+    sheetTitle: 'Hours so far',
+    body: 'Supervised hours from before RoadWise.',
+    total: 'Total hours',
+    night: 'Night hours',
+    invalid: (max: number) => `Use whole or half hours, up to ${max}.`,
+    nightOver: "Night hours can't be more than total hours.",
+    save: 'Save',
   },
 
   supervisor: {
@@ -118,6 +127,7 @@ export const permitCopy = {
     columns: ['Date', 'Start', 'End', 'Duration', 'Day min', 'Night min', 'Miles', 'Supervisor'],
     kmColumn: 'km',
     totals: 'Totals',
+    before: 'Before RoadWise',
     progressTitle: 'Progress',
     day: 'Day',
     night: 'Night',

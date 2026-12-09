@@ -61,7 +61,10 @@ export interface PracticeLogDoc {
 const progressLine = (label: string, minutes: number, target: number | null): string =>
   `<tr><td>${label}</td><td>${target === null ? copy.hours(hoursText(minutes)) : copy.of(hoursText(minutes), targetText(target))}</td></tr>`;
 
-/** The printed log: title, who and where, the period, every practice drive, the totals, progress, the night rule, signature lines and the footer. */
+/**
+ * The printed log: title, who and where, the period, every practice drive, the hours logged before
+ * RoadWise (when there are any), the totals, progress, the night rule, signature lines and the footer.
+ */
 export function practiceLogHtml(doc: PracticeLogDoc): string {
   const { log, targets, units } = doc;
   const distance = (miles: number) => distanceIn(miles, units).toFixed(1);
@@ -84,8 +87,13 @@ export function practiceLogHtml(doc: PracticeLogDoc): string {
       return `<tr>${cells.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`;
     })
     .join('\n');
+  const s = log.starting;
+  const before =
+    s.dayMin + s.nightMin > 0
+      ? `<tr class="before"><td>${copy.before}</td><td></td><td></td><td>${escapeHtml(formatDuration((s.dayMin + s.nightMin) * 60))}</td><td>${s.dayMin}</td><td>${s.nightMin}</td><td></td><td></td></tr>`
+      : '';
   const t = log.totals;
-  const totals = `<tr class="totals"><td>${copy.totals}</td><td></td><td></td><td>${escapeHtml(formatDuration(t.totalMin * 60))}</td><td>${t.dayMin}</td><td>${t.nightMin}</td><td>${distance(t.miles)}</td><td></td></tr>`;
+  const totals =`<tr class="totals"><td>${copy.totals}</td><td></td><td></td><td>${escapeHtml(formatDuration(t.totalMin * 60))}</td><td>${t.dayMin}</td><td>${t.nightMin}</td><td>${distance(t.miles)}</td><td></td></tr>`;
   const progress =
     targets.nightH === null
       ? progressLine(copy.total, t.totalMin, targets.totalH)
@@ -123,6 +131,7 @@ table { border-collapse: collapse; }
 <table class="meta">${meta}</table>
 <table class="log"><thead><tr>${head}</tr></thead><tbody>
 ${rows === '' ? `<tr><td colspan="8">${copy.empty}</td></tr>` : rows}
+${before}
 ${totals}
 </tbody></table>
 <h2>${copy.progressTitle}</h2>

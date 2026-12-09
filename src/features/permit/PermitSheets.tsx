@@ -1,5 +1,6 @@
 // Permit mode's sheets: one name field (the supervisor, the name on the log, one drive's
-// supervisor), the hour targets, and the state list with "Use my location".
+// supervisor), the hour targets, the hours logged before RoadWise, and the state list with "Use my
+// location".
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { TextInput, View } from 'react-native';
@@ -9,7 +10,7 @@ import { Button, Card, Divider, ListRow, Sheet, Text, useFontScale, useTheme } f
 
 import { permitCopy } from './copy';
 import { targetText } from './log';
-import { cleanTarget, PERMIT_NAME_MAX, type PermitTargets } from './prefs';
+import { cleanTarget, PERMIT_NAME_MAX, STARTING_MAX_H, type PermitTargets, type StartingHours } from './prefs';
 import { STATES_BY_NAME, type PermitState } from './states';
 
 function useInputStyle() {
@@ -232,6 +233,100 @@ function TargetsEditor({
   );
 }
 
+/** A typed starting-hours field: blank is 0; whole or half hours from 0 to `STARTING_MAX_H`; anything else is refused (undefined). */
+export function parseStartingHours(text: string): number | undefined {
+  const t = text.trim().replace(',', '.');
+  if (t === '') return 0;
+  if (!/^\d{1,3}(\.\d+)?$/.test(t)) return undefined;
+  const h = Number(t);
+  return Number.isInteger(h * 2) && h <= STARTING_MAX_H ? h : undefined;
+}
+
+const startingText = (h: number) => (h === 0 ? '' : String(h));
+
+/** The hours logged before RoadWise: opens each time Permit mode is turned on, filled with what is kept. */
+export function StartingHoursSheet({
+  visible,
+  hours,
+  onSave,
+  onClose,
+}: {
+  visible: boolean;
+  hours: StartingHours;
+  onSave: (hours: StartingHours) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet visible={visible} onClose={onClose} title={permitCopy.starting.sheetTitle} scroll testID="permit-starting-sheet">
+      {visible ? <StartingHoursEditor hours={hours} onSave={onSave} onClose={onClose} /> : null}
+    </Sheet>
+  );
+}
+
+function StartingHoursEditor({ hours, onSave, onClose }: { hours: StartingHours; onSave: (hours: StartingHours) => Promise<boolean>; onClose: () => void }) {
+  const th = useTheme();
+  const input = useInputStyle();
+  const live = useLive();
+  const copy = permitCopy.starting;
+  const [total, setTotal] = useState(startingText(hours.totalH));
+  const [night, setNight] = useState(startingText(hours.nightH));
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const totalH = parseStartingHours(total);
+  const nightH = parseStartingHours(night);
+  const problem = totalH === undefined || nightH === undefined ? copy.invalid(STARTING_MAX_H) : nightH > totalH ? copy.nightOver : null;
+
+  const save = async () => {
+    if (totalH === undefined || nightH === undefined || problem !== null) return;
+    setBusy(true);
+    setFailed(false);
+    const ok = await onSave({ totalH, nightH });
+    if (!live.current) return;
+    setBusy(false);
+    if (ok) onClose();
+    else setFailed(true);
+  };
+
+  const field = (label: string, value: string, set: (v: string) => void, testID: string) => (
+    <View style={{ gap: th.space.sm }}>
+      <Text variant="headline">{label}</Text>
+      <TextInput
+        testID={testID}
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={set}
+        placeholder="0"
+        placeholderTextColor={th.colors.textSubtle}
+        keyboardType="decimal-pad"
+        maxLength={5}
+        allowFontScaling={false}
+        style={input}
+      />
+    </View>
+  );
+
+  return (
+    <View style={{ gap: th.space.lg, paddingBottom: th.space.lg }}>
+      <Text variant="body" tone="muted">
+        {copy.body}
+      </Text>
+      {field(copy.total, total, setTotal, 'permit-starting-total')}
+      {field(copy.night, night, setNight, 'permit-starting-night')}
+      {problem !== null ? (
+        <Text variant="footnote" tone="danger" testID="permit-starting-invalid">
+          {problem}
+        </Text>
+      ) : null}
+      {failed ? (
+        <Text variant="footnote" tone="danger" testID="permit-starting-error">
+          {permitCopy.saveError}
+        </Text>
+      ) : null}
+      <Button label={copy.save} disabled={problem !== null} loading={busy} onPress={() => void save()} testID="permit-starting-save" />
+    </View>
+  );
+}
+
 /** "Use my location", then every state A to Z with a tick on the one in use. */
 export function StateSheet({
   visible,
@@ -277,7 +372,6 @@ export function StateSheet({
         <Card padded={false}>
           <ListRow
             title={copy.useLocation}
-            subtitle={copy.useLocationLine}
             leading={<RowIcon name="locate-outline" />}
             trailing={auto ? <Ionicons name="checkmark" size={th.size.icon} color={th.colors.accent} /> : undefined}
             accessory="none"

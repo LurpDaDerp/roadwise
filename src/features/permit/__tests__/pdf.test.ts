@@ -54,7 +54,7 @@ describe('the page', () => {
   });
 
   test('without a night target only the total; without a state or name, none; in km; with no drives, a line saying so', () => {
-    const html = practiceLogHtml(doc({ targets: { totalH: null, nightH: null }, state: null, rule: 'sunset', driverName: null, units: 'km', log: { rows: [], totals: { drives: 0, dayMin: 0, nightMin: 0, totalMin: 0, miles: 0 } } }));
+    const html = practiceLogHtml(doc({ targets: { totalH: null, nightH: null }, state: null, rule: 'sunset', driverName: null, units: 'km', log: { rows: [], starting: { dayMin: 0, nightMin: 0 }, totals: { drives: 0, dayMin: 0, nightMin: 0, totalMin: 0, miles: 0 } } }));
     expect(html).not.toContain('<td>Day</td>');
     expect(html).toContain('<td>Total</td><td>0.0 h</td>');
     expect(html).toContain('State</th><td>Not set');
@@ -63,6 +63,20 @@ describe('the page', () => {
     expect(html).toContain('No practice drives yet.');
     expect(html).toContain('Night = sunset to sunrise</p>');
     expect(practiceLogHtml(doc({ rule: 'md30', state: stateByCode('MD') }))).toContain('Night = 30 minutes before sunset to 30 minutes after sunrise (Maryland)');
+  });
+
+  test('hours logged before RoadWise: their own row before the totals, counted in the totals and progress; no row without them', () => {
+    expect(practiceLogHtml(doc())).not.toContain('Before RoadWise');
+    const withStart = practiceLog(
+      [drive(), drive({ clientTripId: 'b', startedAt: NOW - 5 * HOUR, endedAt: NOW - 5 * HOUR + 30 * 60_000, durationS: 1800, miles: 9.5 })],
+      { ...prefs, startingHours: { totalH: 12.5, nightH: 2 } }
+    );
+    const html = practiceLogHtml(doc({ log: withStart }));
+    expect(html).toMatch(/class="before"><td>Before RoadWise<\/td><td><\/td><td><\/td><td>12 h 30 min<\/td><td>630<\/td><td>120<\/td><td><\/td><td><\/td>/);
+    expect(html.indexOf('Before RoadWise')).toBeLessThan(html.indexOf('class="totals"'));
+    expect(html).toMatch(/class="totals"><td>Totals<\/td><td><\/td><td><\/td><td>13 h 24 min<\/td><td>684<\/td><td>120<\/td><td>21.5<\/td>/);
+    expect(html).toContain('<td>Total</td><td>13.4 of 50 h</td>');
+    expect(html).toContain('<td>Night</td><td>2.0 of 10 h</td>');
   });
 
   test('escapes what it prints', () => {

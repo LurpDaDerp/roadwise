@@ -1,7 +1,8 @@
 /**
  * Permit mode's settings, on this phone only (`permit.*` in the settings table): whether it is on,
  * the day the practice log starts, the state (detected from the phone's location or chosen), the
- * hour targets when the driver changed them, the saved supervisor and the name printed on the log.
+ * hour targets when the driver changed them, the saved supervisor, the name printed on the log and
+ * the hours logged before RoadWise (entered each time Permit mode is turned on).
  *
  * Like the navigation app (`navigation/prefs.ts`) they survive a restart and a plain sign-out; a
  * reinstall, or the device wipe when another account signs in, clears them. Anything stored that
@@ -20,17 +21,28 @@ export const PERMIT_KEYS = {
   targets: 'permit.targets',
   supervisor: 'permit.supervisor',
   driverName: 'permit.driverName',
+  startingHours: 'permit.startingHours',
 } as const;
 
 /** The longest name kept for the supervisor and for the driver. */
 export const PERMIT_NAME_MAX = PRACTICE_SUPERVISOR_MAX;
 /** The highest hour target a field takes. */
 export const TARGET_MAX_H = 999;
+/** The most starting hours (logged before RoadWise) a field takes. */
+export const STARTING_MAX_H = 200;
 
 export interface PermitTargets {
   totalH: number | null;
   nightH: number | null;
 }
+
+/** Supervised hours logged before RoadWise: the total, and how much of it was at night. Half-hour steps. */
+export interface StartingHours {
+  totalH: number;
+  nightH: number;
+}
+
+export const NO_STARTING_HOURS: StartingHours = Object.freeze({ totalH: 0, nightH: 0 });
 
 export interface PermitPrefs {
   enabled: boolean;
@@ -42,6 +54,8 @@ export interface PermitPrefs {
   targets: PermitTargets | null;
   supervisor: string | null;
   driverName: string | null;
+  /** Entered each time Permit mode is turned on; added to the log's totals. */
+  startingHours: StartingHours;
 }
 
 export const DEFAULT_PERMIT: PermitPrefs = Object.freeze({
@@ -51,6 +65,7 @@ export const DEFAULT_PERMIT: PermitPrefs = Object.freeze({
   targets: null,
   supervisor: null,
   driverName: null,
+  startingHours: NO_STARTING_HOURS,
 });
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -78,6 +93,20 @@ export function cleanTargets(v: unknown): PermitTargets | null {
   return { totalH, nightH };
 }
 
+/** An hour count as kept: from 0 to `STARTING_MAX_H`, to the nearest half hour; anything else is 0. */
+function cleanStartingHour(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) return 0;
+  return Math.min(STARTING_MAX_H, Math.round(v * 2) / 2);
+}
+
+/** Starting hours as kept: night at most the total. */
+export function cleanStartingHours(v: unknown): StartingHours {
+  if (typeof v !== 'object' || v === null) return NO_STARTING_HOURS;
+  const r = v as Record<string, unknown>;
+  const totalH = cleanStartingHour(r.totalH);
+  return { totalH, nightH: Math.min(cleanStartingHour(r.nightH), totalH) };
+}
+
 /** The stored values, each checked on its own. */
 export function parsePermit(raw: Record<string, unknown>): PermitPrefs {
   const day = raw[PERMIT_KEYS.startDay];
@@ -90,6 +119,7 @@ export function parsePermit(raw: Record<string, unknown>): PermitPrefs {
     targets: cleanTargets(raw[PERMIT_KEYS.targets]),
     supervisor: cleanName(raw[PERMIT_KEYS.supervisor]),
     driverName: cleanName(raw[PERMIT_KEYS.driverName]),
+    startingHours: cleanStartingHours(raw[PERMIT_KEYS.startingHours]),
   };
 }
 
@@ -138,6 +168,13 @@ export async function writeSupervisor(settings: SettingsRepo, name: string): Pro
   const clean = cleanName(name);
   if (clean === null) await settings.remove(PERMIT_KEYS.supervisor);
   else await settings.set(PERMIT_KEYS.supervisor, clean);
+}
+
+/** The hours logged before RoadWise (set as Permit mode is turned on; this replaces, never adds). None removes them. */
+export async function writeStartingHours(settings: SettingsRepo, hours: StartingHours): Promise<void> {
+  const clean = cleanStartingHours(hours);
+  if (clean.totalH === 0) await settings.remove(PERMIT_KEYS.startingHours);
+  else await settings.set(PERMIT_KEYS.startingHours, clean);
 }
 
 /** The name printed on the log; empty removes it. */
