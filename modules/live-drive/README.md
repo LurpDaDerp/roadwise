@@ -73,7 +73,7 @@ WidgetKit + ActivityKit) in the navy/gold palette (`$widgetBackground` #001D3D, 
 
 - **Lock screen:** the drive time (`DriveTime`: `Text(timerInterval:countsDown:showsHours:)` from
   the drive's start, 38 pt bold rounded, white, "12:34" then "1:02:03", left-aligned, shrinking to
-  0.6 before it reaches the sign) with "Drive time" under it, and the sign (56 pt tall, 20 pt
+  0.6 before it reaches the sign) with no label, and the sign (56 pt tall, 20 pt
   apart), its number black, amber #B88300, orange #E8590C or red #D7263D by `limitLevel`; under them
   the weather line (its SF Symbol and text, 13 pt semibold, white at 0.9) when there is one, and
   "Not driving?" (13 pt semibold, white at 0.7, trailing) while it is available. The app's sky behind.
@@ -85,7 +85,7 @@ WidgetKit + ActivityKit) in the navy/gold palette (`$widgetBackground` #001D3D, 
   each only when present.
 - `-` for an unknown limit. A tap anywhere opens `roadwise://drive`. Nothing is interactive.
 - VoiceOver: "Speed limit 35" (", over the limit" while `limitLevel` is above 0) / "Speed limit
-  unknown", the drive time with "Drive time", the weather line as its text.
+  unknown", "Drive time" and the time, the weather line as its text.
 
 `WeatherSymbol.swift` maps every `DangerKind` (`src/features/weather/danger.ts`) to an SF Symbol
 available on iOS 16. `LiveDriveAttributes.swift` must stay byte-identical in `modules/live-drive/ios`

@@ -202,30 +202,27 @@ struct IslandLimit: View {
   }
 }
 
-/// The drive time, large and white, "Drive time" under it: iOS's own timer from the drive's start
-/// ("12:34", then "1:02:03" from the first hour), so it ticks every second with no update. It takes
-/// the room the sign leaves, left-aligned (a timer's text fills its width), and shrinks rather than
-/// reach the sign.
+/// The drive time, large and white, with no label: iOS's own timer from the drive's start ("12:34",
+/// then "1:02:03" from the first hour), so it ticks every second with no update. It takes the room
+/// the sign leaves, left-aligned (a timer's text fills its width), and shrinks rather than reach the
+/// sign. VoiceOver reads it as "Drive time" and the time.
 struct DriveTime: View {
   let start: Date
   var size: CGFloat = 38
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(timerInterval: start...start.addingTimeInterval(DriveClock.span), countsDown: false, showsHours: true)
-        .font(.system(size: size, weight: .bold, design: .rounded))
-        .monospacedDigit()
-        .foregroundColor(.white)
-        .multilineTextAlignment(.leading)
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-      Text(Copy.driveTime)
-        .font(.system(size: 13, weight: .semibold, design: .rounded))
-        .foregroundColor(Palette.dim)
-        .lineLimit(1)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .accessibilityElement(children: .combine)
+    let timer = Text(timerInterval: start...start.addingTimeInterval(DriveClock.span), countsDown: false, showsHours: true)
+    timer
+      .font(.system(size: size, weight: .bold, design: .rounded))
+      .monospacedDigit()
+      .foregroundColor(.white)
+      .multilineTextAlignment(.leading)
+      .lineLimit(1)
+      .minimumScaleFactor(0.6)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text(Copy.driveTime))
+      .accessibilityValue(timer)
   }
 }
 

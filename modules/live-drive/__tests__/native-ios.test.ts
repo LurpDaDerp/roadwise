@@ -284,12 +284,14 @@ describe('live-drive: the widget extension target', () => {
     expect(src).toMatch(/guard let v = v, v\.isFinite else \{ return "-" \}/);
   });
 
-  it('the drive time is iOS’s own timer from the drive’s start (no updates), white, left-aligned, shrinking before the sign', () => {
+  it('the drive time is iOS’s own timer from the drive’s start (no updates), white, left-aligned, shrinking before the sign, with no label', () => {
     const t = view('DriveTime');
-    expect(t).toMatch(/Text\(timerInterval: start\.\.\.start\.addingTimeInterval\(DriveClock\.span\), countsDown: false, showsHours: true\)/);
+    expect(t).toMatch(/let timer = Text\(timerInterval: start\.\.\.start\.addingTimeInterval\(DriveClock\.span\), countsDown: false, showsHours: true\)/);
     expect(t).toMatch(/\.monospacedDigit\(\)\s*\.foregroundColor\(\.white\)\s*\.multilineTextAlignment\(\.leading\)\s*\.lineLimit\(1\)\s*\.minimumScaleFactor\(0\.6\)/);
-    expect(t).toMatch(/Text\(Copy\.driveTime\)/);
     expect(t).toMatch(/\.frame\(maxWidth: \.infinity, alignment: \.leading\)/);
+    // nothing under the timer: "Drive time" is VoiceOver's label only
+    expect(t).not.toMatch(/VStack|Text\(Copy\.driveTime\)\s*\n\s*\.font/);
+    expect(t).toMatch(/\.accessibilityLabel\(Text\(Copy\.driveTime\)\)\s*\.accessibilityValue\(timer\)/);
     expect(widget()).toContain('static let driveTime = "Drive time"');
     // the drive's own start when the app sent it, else the activity's (a pushed one: the drive's start too)
     expect(widget()).toMatch(/Date\(timeIntervalSince1970: \(state\.startedAt \?\? attributes\.startedAt\) \/ 1000\)/);
