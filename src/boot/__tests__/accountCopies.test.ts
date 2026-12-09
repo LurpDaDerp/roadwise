@@ -7,8 +7,11 @@ import {
   ACCOUNT_COPIES_KEY,
   ACCOUNT_COPIES_MAX,
   COPY_VALUE_MAX_CHARS,
+  DELETED_ACCOUNTS_MAX,
+  forgetAccountCopy,
   isCopied,
   readAccountCopies,
+  readDeletedAccounts,
   restoreAccountCopy,
   saveAccountCopy,
 } from '@/boot/accountCopies';
@@ -243,6 +246,28 @@ test('deleting the account drops its copy; other accounts keep theirs', async ()
   expect(await signIn(A)).toBe('first');
   expect(await settings().get('places.saved')).toBeNull();
   expect((await detect.carLinkState()).cars).toEqual([]);
+});
+
+test('a deleted account never gets a copy again, even from a sign-out step that runs after the deletion', async () => {
+  await settings().set('places.saved', [{ id: 'b-home' }]);
+  await saveAccountCopy(db, B, { detect });
+  await wipeThisPhone(db, A);
+  expect(await readDeletedAccounts(db)).toEqual([A]);
+  // A slow sign-out's copy step lands after the deletion: nothing of A is saved.
+  await settings().set('places.saved', [{ id: 'a-home' }]);
+  await pair(civic);
+  await saveAccountCopy(db, A, { detect });
+  expect((await readAccountCopies(db)).map((c) => c.uid)).toEqual([B]);
+  // Other accounts keep saving and restoring, and the deleted list survives both.
+  await saveAccountCopy(db, C, { detect });
+  expect(await restoreAccountCopy(db, B, { detect })).toBe(true);
+  expect((await readAccountCopies(db)).map((c) => c.uid)).toEqual([C]);
+  expect(await readDeletedAccounts(db)).toEqual([A]);
+  // At most DELETED_ACCOUNTS_MAX deleted accounts are remembered, newest first.
+  for (let i = 0; i < DELETED_ACCOUNTS_MAX + 2; i++) await forgetAccountCopy(db, `deleted-${i}`);
+  const remembered = await readDeletedAccounts(db);
+  expect(remembered).toHaveLength(DELETED_ACCOUNTS_MAX);
+  expect(remembered[0]).toBe(`deleted-${DELETED_ACCOUNTS_MAX + 1}`);
 });
 
 test('a typical copy stays small, and an oversized value is left out', async () => {

@@ -31,6 +31,8 @@ import { nativeDriveDetect } from '@/drive/source';
 export const ACCOUNT_COPIES_KEY = 'accounts.copies';
 /** The most accounts whose copy a phone keeps; saving one more drops the oldest. */
 export const ACCOUNT_COPIES_MAX = 3;
+/** The most deleted accounts remembered, so a late sign-out step can never save a copy of one again. */
+export const DELETED_ACCOUNTS_MAX = 10;
 /** A setting whose stored JSON is longer than this is not copied (no setting is near it today). */
 export const COPY_VALUE_MAX_CHARS = 32_768;
 
@@ -92,6 +94,8 @@ export interface AccountCopy {
 interface CopiesRecord {
   v: 1;
   accounts: AccountCopy[];
+  /** Deleted accounts' uids, newest first: no copy of them is ever saved again. */
+  deleted?: string[];
 }
 
 export interface AccountCopyDeps {
@@ -131,13 +135,25 @@ export async function readAccountCopies(db: Db): Promise<AccountCopy[]> {
   return out.sort((a, b) => b.savedAt - a.savedAt);
 }
 
-async function writeAccountCopies(db: Db, accounts: readonly AccountCopy[]): Promise<void> {
+/** The deleted accounts' uids the record holds, newest first. */
+export async function readDeletedAccounts(db: Db): Promise<string[]> {
+  const raw = await createSettingsRepo(db).get<unknown>(ACCOUNT_COPIES_KEY);
+  if (!isRecord(raw) || !Array.isArray(raw.deleted)) return [];
+  return (raw.deleted as unknown[]).filter((u): u is string => typeof u === 'string' && u !== '').slice(0, DELETED_ACCOUNTS_MAX);
+}
+
+function recordOf(accounts: readonly AccountCopy[], deleted: readonly string[]): CopiesRecord | null {
+  if (accounts.length === 0 && deleted.length === 0) return null;
+  return { v: 1, accounts: [...accounts], ...(deleted.length > 0 ? { deleted: [...deleted] } : {}) };
+}
+
+async function writeAccountCopies(db: Db, accounts: readonly AccountCopy[], deleted: readonly string[]): Promise<void> {
   const settings = createSettingsRepo(db);
-  if (accounts.length === 0) {
+  const record = recordOf(accounts, deleted);
+  if (record === null) {
     await settings.remove(ACCOUNT_COPIES_KEY);
     return;
   }
-  const record: CopiesRecord = { v: 1, accounts: [...accounts] };
   await settings.set(ACCOUNT_COPIES_KEY, record);
 }
 
@@ -162,6 +178,9 @@ const carCopyOf = (state: CarLinkState): CarCopy | null =>
 export async function saveAccountCopy(db: Db, uid: string, deps: AccountCopyDeps = {}): Promise<void> {
   const now = deps.now ?? Date.now;
   try {
+    // A deleted account never gets a copy again, whatever order a sign-out's steps run in.
+    const deleted = await readDeletedAccounts(db);
+    if (deleted.includes(uid)) return;
     const { rows } = await db.execute('SELECT key, value_json FROM settings ORDER BY key ASC');
     const current: Record<string, string> = {};
     for (const row of rows) {
@@ -187,7 +206,7 @@ export async function saveAccountCopy(db: Db, uid: string, deps: AccountCopyDeps
       car: car ?? before?.car ?? null,
     };
     if (Object.keys(copy.settings).length === 0 && copy.car === null && !before) return;
-    await writeAccountCopies(db, [copy, ...all.filter((c) => c.uid !== uid)].slice(0, ACCOUNT_COPIES_MAX));
+    await writeAccountCopies(db, [copy, ...all.filter((c) => c.uid !== uid)].slice(0, ACCOUNT_COPIES_MAX), deleted);
   } catch (error) {
     deps.onError?.(error, 'account copy: save');
   }
@@ -206,13 +225,14 @@ export async function restoreAccountCopy(db: Db, uid: string, deps: AccountCopyD
     copy = all.find((c) => c.uid === uid);
     if (!copy) return false;
     const rest = all.filter((c) => c.uid !== uid);
+    const record = recordOf(rest, await readDeletedAccounts(db));
     const restored = copy;
     await db.transaction(async (tx) => {
       for (const [key, json] of Object.entries(restored.settings)) {
         await tx.execute('INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)', [key, json]);
       }
-      if (rest.length === 0) await tx.execute('DELETE FROM settings WHERE key = ?', [ACCOUNT_COPIES_KEY]);
-      else await tx.execute('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)', [ACCOUNT_COPIES_KEY, JSON.stringify({ v: 1, accounts: rest } satisfies CopiesRecord)]);
+      if (record === null) await tx.execute('DELETE FROM settings WHERE key = ?', [ACCOUNT_COPIES_KEY]);
+      else await tx.execute('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)', [ACCOUNT_COPIES_KEY, JSON.stringify(record)]);
     });
   } catch (error) {
     deps.onError?.(error, 'account copy: restore');
@@ -233,12 +253,15 @@ export async function restoreAccountCopy(db: Db, uid: string, deps: AccountCopyD
   return true;
 }
 
-/** `uid`'s copy leaves the phone (the account was deleted). Never rejects. */
+/**
+ * `uid`'s copy leaves the phone (the account was deleted), and `uid` is remembered as deleted so a
+ * sign-out step that runs later can't save its copy again. Never rejects.
+ */
 export async function forgetAccountCopy(db: Db, uid: string, deps: Pick<AccountCopyDeps, 'onError'> = {}): Promise<void> {
   try {
     const all = await readAccountCopies(db);
-    if (!all.some((c) => c.uid === uid)) return;
-    await writeAccountCopies(db, all.filter((c) => c.uid !== uid));
+    const deleted = [uid, ...(await readDeletedAccounts(db)).filter((u) => u !== uid)].slice(0, DELETED_ACCOUNTS_MAX);
+    await writeAccountCopies(db, all.filter((c) => c.uid !== uid), deleted);
   } catch (error) {
     deps.onError?.(error, 'account copy: forget');
   }
