@@ -5,7 +5,8 @@
  */
 import vectors from '../__fixtures__/ble_vectors.json';
 import { fromHex } from '../protocol';
-import { createViewAssembler, fastBase64, jpegDataUri, toBase64, viewOrient, VIEW_MAX_JPEG } from '../view';
+import { jpegHeaderLength } from '../jpeg';
+import { createViewAssembler, fastBase64, jpegDataUri, toBase64, viewOrient, VIEW_MAX_JPEG, VIEW_SLOTS } from '../view';
 
 interface ChunkVector {
   desc: string;
@@ -16,7 +17,13 @@ interface ChunkVector {
   jpeg: string;
   records: string[];
 }
-const chunks = (vectors as unknown as { v3: { view: { chunks: ChunkVector[] } } }).v3.view.chunks;
+interface CompactVectors {
+  streams: { desc: string; header_len: number; records: string[]; images: { frame: number; jpeg: string }[]; acks: number[] }[];
+  headers: { desc: string; jpeg: string; header_len: number | null }[];
+}
+const v3view = (vectors as unknown as { v3: { view: { chunks: ChunkVector[]; compact: CompactVectors } } }).v3.view;
+const chunks = v3view.chunks;
+const compact = v3view.compact;
 
 /** A record as the dashcam builds it. */
 function record(frame: number, total: number, offset: number, data: number[]): number[] {
@@ -56,10 +63,85 @@ describe('the v3 VIEW vectors', () => {
   });
 });
 
+describe('compact pictures (kind 0x02)', () => {
+  it.each(compact.streams.map((c) => [c.desc, c] as const))('%s', (_d, c) => {
+    const a = createViewAssembler();
+    const images: { frame: number; jpeg: string }[] = [];
+    const acks: number[] = [];
+    for (const hex of c.records) {
+      const r = a.put(Uint8Array.from(fromHex(hex)));
+      acks.push(...r.acks);
+      if (r.image) images.push({ frame: r.image.frame, jpeg: Array.from(r.image.jpeg, (b) => b.toString(16).padStart(2, '0')).join('') });
+    }
+    expect(images).toEqual(c.images);
+    expect(acks).toEqual(c.acks);
+    expect(a.headerLength()).toBe(c.header_len);
+    expect(a.open()).toBe(0);
+  });
+
+  it.each(compact.headers.map((h) => [h.desc, h] as const))('the header’s end: %s', (_d, h) => {
+    expect(jpegHeaderLength(fromHex(h.jpeg))).toBe(h.header_len);
+  });
+
+  /** The first stream's whole picture, header and two compact bodies. */
+  const s0 = compact.streams[0]!;
+  const whole = s0.records.slice(0, 3).map((h) => fromHex(h));
+  const compactRecord = (frame: number, body: number[], offset = 0, total = body.length): number[] => [0x02, 0x01, frame, 0x80, total & 0xff, total >> 8, offset & 0xff, offset >> 8, ...body];
+
+  it('start() forgets the header: a compact picture after it is acknowledged and dropped until a whole one comes', () => {
+    const a = createViewAssembler();
+    for (const r of whole) a.put(r);
+    expect(a.headerLength()).toBe(s0.header_len);
+    a.wipe();
+    // the stream stopping keeps it (only a new stream forgets it)
+    expect(a.headerLength()).toBe(s0.header_len);
+    a.start();
+    expect(a.headerLength()).toBe(0);
+    expect(a.put(compactRecord(1, [1, 2, 3, 0xff, 0xd9]))).toEqual({ image: null, acks: [1] });
+  });
+
+  it('a compact picture begun under one header and finished after a new whole picture takes the new header', () => {
+    const a = createViewAssembler();
+    for (const r of whole) a.put(r);
+    expect(a.put(compactRecord(2, [9, 9, 9], 0, 6))).toEqual({ image: null, acks: [] });
+    // frame 3: a whole picture with another quantisation table
+    const other = Array.from(fromHex(s0.images[0]!.jpeg));
+    other[7] = other[7]! ^ 0x55;
+    const r3 = a.put([0x01, 0x01, 3, 0x80, other.length & 0xff, other.length >> 8, 0, 0, ...other.slice(0, 200)]);
+    expect(r3.image).toBeNull();
+    const done3 = a.put([0x01, 0x01, 3, 0x80, other.length & 0xff, other.length >> 8, 200, 0, ...other.slice(200)]);
+    expect(done3.image?.frame).toBe(3);
+    const r2 = a.put(compactRecord(2, [8, 0xff, 0xd9], 3, 6));
+    expect(r2.acks).toEqual([2]);
+    expect(Array.from(r2.image!.jpeg)).toEqual([...other.slice(0, s0.header_len), 9, 9, 9, 8, 0xff, 0xd9]);
+  });
+
+  it('a record of the other kind for an open image gives it up', () => {
+    const a = createViewAssembler();
+    for (const r of whole) a.put(r);
+    a.put(compactRecord(2, [1, 2], 0, 4));
+    expect(a.put([0x01, 0x01, 2, 0x80, 4, 0, 2, 0, 3, 4])).toEqual({ image: null, acks: [2] });
+    expect(a.open()).toBe(0);
+  });
+
+  it('start() and wipe() zero an open compact picture, header bytes included', () => {
+    const bufs: Uint8Array[] = [];
+    const a = createViewAssembler({ alloc: (n) => (bufs.push(new Uint8Array(n)), bufs[bufs.length - 1]!) });
+    for (const r of whole) a.put(r);
+    a.put(compactRecord(2, [7, 7, 7], 0, 10));
+    const open = bufs[bufs.length - 1]!;
+    expect(open.length).toBe(s0.header_len + 10);
+    expect(open.some((b) => b !== 0)).toBe(true);
+    a.wipe();
+    expect(open.every((b) => b === 0)).toBe(true);
+  });
+});
+
 describe('reassembly rules', () => {
   it('ignores another kind or version, frame 0 and a record shorter than its header', () => {
     const a = createViewAssembler();
-    expect(a.put([0x02, 0x01, 1, 0, 4, 0, 0, 0, 1, 2, 3, 4])).toEqual({ image: null, acks: [] });
+    expect(a.put([0x03, 0x01, 1, 0, 4, 0, 0, 0, 1, 2, 3, 4])).toEqual({ image: null, acks: [] });
+    expect(a.put([0x00, 0x01, 1, 0, 4, 0, 0, 0, 1, 2, 3, 4])).toEqual({ image: null, acks: [] });
     expect(a.put([0x01, 0x02, 1, 0, 4, 0, 0, 0, 1, 2, 3, 4])).toEqual({ image: null, acks: [] });
     expect(a.put(record(0, 4, 0, [1, 2, 3, 4]))).toEqual({ image: null, acks: [] });
     expect(a.put([0x01, 0x01, 1, 0, 4, 0, 0])).toEqual({ image: null, acks: [] });
@@ -93,19 +175,18 @@ describe('reassembly rules', () => {
     expect(a.put(recs[0]!)).toEqual({ image: null, acks: [3] });
   });
 
-  it('keeps 2 images open; a third gives up the oldest; interleaved images both complete', () => {
+  it('keeps 4 images open; a fifth gives up the oldest; interleaved images all complete', () => {
+    expect(VIEW_SLOTS).toBe(4);
     const a = createViewAssembler();
-    const i1 = cut(1, bytes(200, 1), 100);
-    const i2 = cut(2, bytes(200, 2), 100);
-    const i3 = cut(3, bytes(200, 3), 100);
-    a.put(i1[0]!);
-    a.put(i2[0]!);
-    expect(a.open()).toBe(2);
-    expect(a.put(i3[0]!)).toEqual({ image: null, acks: [1] });
-    expect(a.put(i2[1]!).image?.frame).toBe(2);
-    const r3 = a.put(i3[1]!);
-    expect(r3.image?.frame).toBe(3);
-    expect(Array.from(r3.image!.jpeg)).toEqual(bytes(200, 3));
+    const imgs = [1, 2, 3, 4, 5].map((f) => cut(f, bytes(200, f), 100));
+    for (const i of imgs.slice(0, 4)) a.put(i[0]!);
+    expect(a.open()).toBe(4);
+    expect(a.put(imgs[4]![0]!)).toEqual({ image: null, acks: [1] });
+    for (const f of [3, 2, 5, 4]) {
+      const r = a.put(imgs[f - 1]![1]!);
+      expect(r.image?.frame).toBe(f);
+      expect(Array.from(r.image!.jpeg)).toEqual(bytes(200, f));
+    }
     expect(a.open()).toBe(0);
   });
 

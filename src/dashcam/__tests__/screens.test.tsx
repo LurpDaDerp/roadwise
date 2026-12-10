@@ -255,7 +255,7 @@ describe('Settings › DashPal', () => {
     expect(screen.queryByTestId('dashcam-reaim-needed')).toBeNull();
     await tap('dashcam-recalibrate');
     expect(await screen.findByTestId('reaim-sheet')).toBeTruthy();
-    await waitFor(() => expect(rt.log).toEqual(['subscribePairedView', 'command:10:1']));
+    await waitFor(() => expect(rt.log).toEqual(['subscribePairedView', 'command:10:3']));
     expect(view.subscribed()).toBe(true);
     await act(async () => rt.viewFrame({ type: 'VIEW_STATE', on: 0, reason: 3, leftS: 600 }));
     expect(await screen.findByTestId('reaim-refused')).toHaveTextContent(dashpalCopy.screen.reaim.refused.drive);

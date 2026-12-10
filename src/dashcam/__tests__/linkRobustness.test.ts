@@ -496,7 +496,7 @@ describe('a disconnect at the wrong moment', () => {
     const r = rig('android');
     await up(r);
     const records: number[][] = [];
-    await r.t.subscribePairedView((rec) => records.push(rec));
+    await r.t.subscribePairedView((rec) => records.push(Array.from(rec)));
     expect(r.ble.calls.at(-1)).toBe(`requestConnectionPriority:${PID}:${PRIORITY_HIGH}`);
     const oldKdp = r.cam.conn()!.kdp!;
     r.ble.drop(PID);

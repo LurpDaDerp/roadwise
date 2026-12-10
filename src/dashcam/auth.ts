@@ -255,29 +255,47 @@ export function openRaw(key: Uint8Array, dir: number, wire: ArrayLike<number>): 
 export interface ReplayWindow {
   have: boolean;
   hi: number;
-  /** bit d: counter hi - d seen */
-  map: bigint;
+  /** bit d (0-31): counter hi - d seen */
+  lo32: number;
+  /** bit d - 32 (d 32-63): counter hi - d seen */
+  hi32: number;
 }
 
-export const newWindow = (): ReplayWindow => ({ have: false, hi: 0, map: 0n });
+export const newWindow = (): ReplayWindow => ({ have: false, hi: 0, lo32: 0, hi32: 0 });
 
 /** Accept `ctr` into the window (true) or refuse it as a replay (false). Mutates the window only on accept. */
 export function acceptCounter(w: ReplayWindow, ctr: number): boolean {
   if (!w.have) {
     w.have = true;
     w.hi = ctr;
-    w.map = 1n;
+    w.lo32 = 1;
+    w.hi32 = 0;
     return true;
   }
   if (ctr > w.hi) {
     const d = ctr - w.hi;
-    w.map = d >= REPLAY_WINDOW ? 1n : ((w.map << BigInt(d)) | 1n) & 0xffffffffffffffffn;
+    if (d >= REPLAY_WINDOW) {
+      w.lo32 = 1;
+      w.hi32 = 0;
+    } else if (d >= 32) {
+      w.hi32 = d === 32 ? w.lo32 : (w.lo32 << (d - 32)) >>> 0;
+      w.lo32 = 1;
+    } else {
+      w.hi32 = ((w.hi32 << d) | (w.lo32 >>> (32 - d))) >>> 0;
+      w.lo32 = ((w.lo32 << d) | 1) >>> 0;
+    }
     w.hi = ctr;
     return true;
   }
   const d = w.hi - ctr;
-  if (d === 0 || d > REPLAY_WINDOW - 1 || ((w.map >> BigInt(d)) & 1n) === 1n) return false;
-  w.map |= 1n << BigInt(d);
+  if (d === 0 || d > REPLAY_WINDOW - 1) return false;
+  if (d < 32) {
+    if ((w.lo32 >>> d) & 1) return false;
+    w.lo32 = (w.lo32 | (1 << d)) >>> 0;
+  } else {
+    if ((w.hi32 >>> (d - 32)) & 1) return false;
+    w.hi32 = (w.hi32 | (1 << (d - 32))) >>> 0;
+  }
   return true;
 }
 
@@ -290,6 +308,9 @@ export interface SealerKeys {
 
 export type OpenResult = { ok: true; frame: number[] } | { ok: false; why: 'bad' | 'replay' };
 
+/** A VIEW record opened: its bytes as decrypted (no copy), or why not. */
+export type ViewOpenResult = { ok: true; frame: Uint8Array } | { ok: false; why: 'bad' | 'replay' };
+
 export interface Sealer {
   /** Seal a frame with the next counter, or 'spent' when every counter has been used (end the link). */
   seal(frame: ArrayLike<number>): Uint8Array | 'spent';
@@ -298,7 +319,7 @@ export interface Sealer {
    * Open a VIEW notification (direction 3, the aiming picture's records) under the session's receive
    * key, with a replay window of its own (the dashcam counts VIEW apart from TX).
    */
-  openView(wire: ArrayLike<number>): OpenResult;
+  openView(wire: ArrayLike<number>): ViewOpenResult;
   /**
    * A re-handshake's keys once the dashcam's proof checked: received frames try them first (the
    * dashcam switches when its FIN verifies) and the current key after; sending stays on the current.
@@ -318,29 +339,42 @@ interface RecvKey {
   window: ReplayWindow;
   /** VIEW records' own window (their counter restarts with every key) */
   view: ReplayWindow;
-  /** the VIEW records' opener, its tables built once on the key's first record */
-  viewOpener: GcmOpener | null;
+  /** the key's cached cipher (frames and VIEW records), its tables built once on the first message */
+  opener: GcmOpener | null;
 }
 
-const recvKey = (key: ArrayLike<number>): RecvKey => ({ key: Uint8Array.from(key), window: newWindow(), view: newWindow(), viewOpener: null });
+const recvKey = (key: ArrayLike<number>): RecvKey => ({ key: Uint8Array.from(key), window: newWindow(), view: newWindow(), opener: null });
 
-/** A receive key no longer used: the key and its opener's tables zeroed. */
+/** A receive key no longer used: the key and its cipher's tables zeroed. */
 function dropRecv(k: RecvKey): void {
   wipe(k.key);
-  k.viewOpener?.dispose();
-  k.viewOpener = null;
+  k.opener?.dispose();
+  k.opener = null;
 }
 
-const VIEW_AAD = Uint8Array.from([AUTH_VERSION, DIR_VIEW]);
+const AAD = [aadOf(0), aadOf(1), aadOf(2), aadOf(3)];
 
-/** Open a VIEW record with the key's cached opener (the same result as `openRaw(key, DIR_VIEW, wire)`). */
-function openViewRaw(k: RecvKey, wire: ArrayLike<number>): { ctr: number; frame: Uint8Array } | null {
+/** Open a frame (`dir` 1) or a VIEW record (`dir` 3) with the key's cached cipher (the same result as `openRaw(key, dir, wire)`). */
+function openCached(k: RecvKey, dir: number, wire: ArrayLike<number>): { ctr: number; frame: Uint8Array } | null {
   if (wire.length < SEALED_MIN) return null;
   const w = Uint8Array.from(wire);
   const ctr = (w[0]! | (w[1]! << 8) | (w[2]! << 16) | (w[3]! << 24)) >>> 0;
-  k.viewOpener ??= createGcmOpener(k.key);
-  const frame = k.viewOpener.open(nonceOf(DIR_VIEW, ctr), VIEW_AAD, w.subarray(4));
+  k.opener ??= createGcmOpener(k.key);
+  const frame = k.opener.open(nonceOf(dir, ctr), AAD[dir]!, w.subarray(4));
   return frame ? { ctr, frame } : null;
+}
+
+/** Seal a frame at `ctr` with a cached cipher (the same bytes as `sealRaw(key, dir, ctr, frame)`). */
+function sealCached(c: GcmOpener, dir: number, ctr: number, frame: ArrayLike<number>): Uint8Array {
+  if (frame.length < 2 || frame.length > 20) throw new Error('a frame is 2-20 bytes');
+  const sealed = c.seal(nonceOf(dir, ctr), AAD[dir]!, Uint8Array.from(frame));
+  const out = new Uint8Array(4 + sealed.length);
+  out[0] = ctr & 0xff;
+  out[1] = (ctr >>> 8) & 0xff;
+  out[2] = (ctr >>> 16) & 0xff;
+  out[3] = (ctr >>> 24) & 0xff;
+  out.set(sealed, 4);
+  return out;
 }
 
 /**
@@ -349,6 +383,8 @@ function openViewRaw(k: RecvKey, wire: ArrayLike<number>): { ctr: number; frame:
  */
 export function createSealer(keys: SealerKeys, opts: { firstCounter?: number } = {}): Sealer {
   let send: Uint8Array = Uint8Array.from(keys.send);
+  /** the send key's cached cipher, built on the first frame sealed */
+  let sendCipher: GcmOpener | null = null;
   let ctr = opts.firstCounter ?? 0;
   let recv: RecvKey = recvKey(keys.recv);
   /** a staged or committed newer receive key, tried first */
@@ -356,17 +392,25 @@ export function createSealer(keys: SealerKeys, opts: { firstCounter?: number } =
   let staged: SealerKeys | null = null;
   let committed = false;
 
-  function tryKey(k: RecvKey, wire: ArrayLike<number>, dir: number = DIR_DP): OpenResult | null {
-    const o = dir === DIR_VIEW ? openViewRaw(k, wire) : openRaw(k.key, dir, wire);
+  function tryKey(k: RecvKey, wire: ArrayLike<number>): OpenResult | null {
+    const o = openCached(k, DIR_DP, wire);
     if (!o) return null;
-    if (!acceptCounter(dir === DIR_VIEW ? k.view : k.window, o.ctr)) return { ok: false, why: 'replay' };
+    if (!acceptCounter(k.window, o.ctr)) return { ok: false, why: 'replay' };
     return { ok: true, frame: Array.from(o.frame) };
+  }
+
+  function tryView(k: RecvKey, wire: ArrayLike<number>): ViewOpenResult | null {
+    const o = openCached(k, DIR_VIEW, wire);
+    if (!o) return null;
+    if (!acceptCounter(k.view, o.ctr)) return { ok: false, why: 'replay' };
+    return { ok: true, frame: o.frame };
   }
 
   return {
     seal(frame) {
       if (ctr > CTR_LAST) return 'spent';
-      const out = sealRaw(send, DIR_PD, ctr, frame);
+      sendCipher ??= createGcmOpener(send);
+      const out = sealCached(sendCipher, DIR_PD, ctr, frame);
       ctr += 1;
       return out;
     },
@@ -387,7 +431,7 @@ export function createSealer(keys: SealerKeys, opts: { firstCounter?: number } =
       return tryKey(recv, wire) ?? { ok: false, why: 'bad' };
     },
     openView(wire) {
-      return (newer ? tryKey(newer, wire, DIR_VIEW) : null) ?? tryKey(recv, wire, DIR_VIEW) ?? { ok: false, why: 'bad' };
+      return (newer ? tryView(newer, wire) : null) ?? tryView(recv, wire) ?? { ok: false, why: 'bad' };
     },
     stage(next) {
       if (newer && committed) {
@@ -408,6 +452,8 @@ export function createSealer(keys: SealerKeys, opts: { firstCounter?: number } =
     commit() {
       if (!staged) return;
       wipe(send);
+      sendCipher?.dispose();
+      sendCipher = null;
       send = staged.send;
       ctr = 0;
       staged = null;
@@ -427,6 +473,8 @@ export function createSealer(keys: SealerKeys, opts: { firstCounter?: number } =
     nextCounter: () => ctr,
     dispose() {
       wipe(send);
+      sendCipher?.dispose();
+      sendCipher = null;
       dropRecv(recv);
       if (newer) dropRecv(newer);
       if (staged) {

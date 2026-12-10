@@ -217,6 +217,30 @@ test('frames travel sealed both ways: RX written whole (maxByteSize 64) and open
   expect(r.k.frames.map((f) => f[0])).toEqual([0x01, 0x02]);
 });
 
+test.each(['ios', 'android'] as const)('%s: an urgent write without response (a VIEW_ACK) while a write with response waits for its answer: at once on iOS, after it on Android', async (platform) => {
+  const r = rig(platform);
+  await up(r, platform);
+  let release!: () => void;
+  const write = r.ble.write.bind(r.ble);
+  r.ble.write = async (...a) => {
+    await new Promise<void>((resolve) => (release = resolve));
+    return write(...a);
+  };
+  const order: string[] = [];
+  const p1 = r.t.write(encodeRx({ type: 'COMMAND', op: 7, arg: 0 }), { withResponse: true }).then(() => order.push('with response'));
+  await flush();
+  const p2 = r.t.write(encodeRx({ type: 'COMMAND', op: 11, arg: 4 }), { withResponse: false, urgent: true }).then(() => order.push('ack'));
+  await flush();
+  const acked = r.ble.calls.some((c) => c.startsWith(`writeWithoutResponse:${PID}:0005`));
+  expect(acked).toBe(platform === 'ios');
+  release();
+  await Promise.all([p1, p2]);
+  expect(order).toEqual(platform === 'ios' ? ['ack', 'with response'] : ['with response', 'ack']);
+  // both sealed, each with a counter of its own
+  const ctrs = r.ble.writes.filter((w) => w.characteristic === RX_CHAR).map((w) => (w.bytes[0]! | (w.bytes[1]! << 8)) >>> 0);
+  expect(new Set(ctrs).size).toBe(ctrs.length);
+});
+
 test('an urgent write (ALERT_ACK) jumps the queue and takes the next counter when it runs', async () => {
   const r = rig('android');
   await up(r);
@@ -951,7 +975,7 @@ describe('the aiming picture on a setup connection (VIEW)', () => {
   test('subscribeView starts VIEW notifications and hands each opened record to its listener; replays and TX frames on VIEW are dropped', async () => {
     const { r, kdp } = await viewRig();
     const got: number[][] = [];
-    await r.t.subscribeView(PID, (rec) => got.push(rec));
+    await r.t.subscribeView(PID, (rec) => got.push(Array.from(rec)));
     expect(r.ble.calls).toContain(`startNotification:${PID}:0007`);
     const rec = [1, 1, 1, 0, 3, 0, 0, 0, 0xff, 0xd8, 0xd9];
     const w0 = Array.from(sealView(kdp, 0, rec));
@@ -971,7 +995,7 @@ describe('the aiming picture on a setup connection (VIEW)', () => {
     const { r, kdp } = await viewRig();
     const got: number[][] = [];
     r.ble.notifyView(PID, Array.from(sealView(kdp, 0, [1, 1, 1, 0, 1, 0, 0, 0, 7])));
-    await r.t.subscribeView(PID, (rec) => got.push(rec));
+    await r.t.subscribeView(PID, (rec) => got.push(Array.from(rec)));
     expect(got).toEqual([]);
     await r.t.unsubscribeView(PID);
     expect(r.ble.calls).toContain(`stopNotification:${PID}:0007`);
@@ -1018,7 +1042,7 @@ describe('the aiming picture on the paired link (a re-aim)', () => {
     const { r, kdp } = await pairedRig();
     const got: number[][] = [];
     r.ble.notifyView(PID, Array.from(sealView(kdp, 0, REC)));                 // before a listener: never kept
-    await r.t.subscribePairedView((rec) => got.push(rec));
+    await r.t.subscribePairedView((rec) => got.push(Array.from(rec)));
     expect(r.ble.calls).toContain(`startNotification:${PID}:0007`);
     r.ble.notifyView(PID, Array.from(sealView(kdp, 1, REC)));
     r.ble.notifyView(PID, Array.from(sealView(kdp, 1, REC)));                 // a replay
@@ -1036,7 +1060,7 @@ describe('the aiming picture on the paired link (a re-aim)', () => {
     await expect(r.t.subscribePairedView(() => {})).rejects.toThrow(/not linked/);
     const p = await pairedRig();
     const got: number[][] = [];
-    await p.r.t.subscribePairedView((rec) => got.push(rec));
+    await p.r.t.subscribePairedView((rec) => got.push(Array.from(rec)));
     p.r.ble.drop(PID);
     await flush();
     await p.r.clock.advance(60_000);

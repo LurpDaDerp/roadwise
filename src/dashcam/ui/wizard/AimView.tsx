@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 
@@ -58,6 +58,9 @@ function layersWithImage(l: Layers, uri: string): Layers {
 }
 
 /** The back layer finished (loaded, or failed: then it is not shown); the waiting image loads next. */
+/** The layers with `uri` (an image that waited outside the state) as the one waiting to load next. */
+const withWaiting = (l: Layers, uri: string | null): Layers => (uri !== null && l.loading ? { ...l, next: uri } : l);
+
 function layersSettled(l: Layers, key: 'a' | 'b', uri: string, loaded: boolean): Layers {
   if (key !== backOf(l) || l[key] !== uri || !l.loading) return l;
   const shown: Layers = loaded ? { ...l, front: key, loading: false } : { ...l, loading: false };
@@ -96,6 +99,21 @@ const AimPicture = memo(function AimPicture({
 }) {
   const th = useTheme();
   const [layers, setLayers] = useState<Layers>(EMPTY);
+  /**
+   * An image that arrived while the back layer still decodes waits here, not in the state: it would
+   * only take `next`'s place, which nothing draws, so it costs no render. The load that ends the
+   * decode takes it (and an image still waiting once nothing loads is shown then).
+   */
+  const waiting = useRef<string | null>(null);
+  /** the back layer is decoding, as last rendered */
+  const decoding = useRef(false);
+  useLayoutEffect(() => {
+    decoding.current = layers.loading;
+    if (layers.loading || waiting.current === null) return;
+    const uri = waiting.current;
+    waiting.current = null;
+    setLayers((l) => layersWithImage(l, uri));
+  }, [layers.loading]);
   const shape = useRef<Size | null>(null);
   /** each image's number for `aimPerf` and its orientation (the newest few; this component's memory only) */
   const seen = useRef(new Map<string, { id: number; orient: ViewOrient }>());
@@ -117,7 +135,8 @@ const AimPicture = memo(function AimPicture({
         const m = seen.current;
         m.set(uri, { id: aimPerf.arrived(), orient: orient ?? null });
         if (m.size > 4) m.delete(m.keys().next().value as string);
-        setLayers((l) => layersWithImage(l, uri));
+        if (decoding.current) waiting.current = uri;
+        else setLayers((l) => layersWithImage(l, uri));
       }),
     [flow, onSize]
   );
@@ -132,8 +151,16 @@ const AimPicture = memo(function AimPicture({
     turn.value = th.reduceMotion ? 0 : withSequence(withTiming(from, { duration: 0 }), withTiming(0, { duration: AIM_TURN_MS, easing: Easing.inOut(Easing.cubic) }));
   };
 
+  /** The image waiting for the decode to end, taken. */
+  const takeWaiting = (): string | null => {
+    const uri = waiting.current;
+    waiting.current = null;
+    return uri;
+  };
+
   /** No picture left: the next one is shown upright, as it comes. */
   const forget = (): void => {
+    waiting.current = null;
     shownOrient.current = null;
     cancelAnimation(turn);
     turn.value = 0;
@@ -175,9 +202,13 @@ const AimPicture = memo(function AimPicture({
           if (info !== undefined) aimPerf.shown(info.id);
           // the back layer's picture loaded (the layers as last rendered): it becomes the front one now
           if (key === backOf(layers) && layers[key] === uri && layers.loading) showing(info?.orient ?? null);
-          setLayers((x) => layersSettled(x, key, uri, true));
+          const next = takeWaiting();
+          setLayers((x) => layersSettled(withWaiting(x, next), key, uri, true));
         }}
-        onError={() => setLayers((l) => layersSettled(l, key, uri, false))}
+        onError={() => {
+          const next = takeWaiting();
+          setLayers((x) => layersSettled(withWaiting(x, next), key, uri, false));
+        }}
         style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: isFront ? (status === 'stalled' ? 0.5 : 1) : 0, transform: [{ scaleX: -1 }] }}
         accessibilityElementsHidden
         importantForAccessibility="no"

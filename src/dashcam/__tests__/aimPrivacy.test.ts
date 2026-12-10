@@ -19,8 +19,10 @@ describe('the aiming picture stays in memory', () => {
   it.each(PICTURE)('%s imports no storage, file, secure store or app store module and logs nothing', (file) => {
     const text = src(...file.split('/'));
     const imports = [...text.matchAll(/from '([^']+)'|require\('([^']+)'\)/g)].map((m) => m[1] ?? m[2]);
-    // view.ts and jpeg.ts import nothing at all.
-    if (file !== 'view.ts' && file !== 'jpeg.ts') expect(imports.length).toBeGreaterThan(0);
+    // jpeg.ts imports nothing at all, view.ts only jpeg.ts.
+    if (file === 'jpeg.ts') expect(imports).toEqual([]);
+    else if (file === 'view.ts') expect(imports).toEqual(['./jpeg']);
+    else expect(imports.length).toBeGreaterThan(0);
     for (const i of imports) expect(i).not.toMatch(/sqlite|file-system|secure-store|async-storage|\/store$|\/secure$|\/data\/|supabase|telemetry|sentry|media-library|sharing|view-shot/i);
     expect(text).not.toMatch(/console\./);
   });

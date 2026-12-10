@@ -16,7 +16,7 @@ import type { DashcamLink } from './link';
 import { AIM_ARG, COMMAND, viewReason, type AimFrame, type ViewReason } from './protocol';
 import type { DashcamTransport } from './transport';
 import { createAimAutoRetry } from './aimRetry';
-import { createViewAssembler, type ViewOrient } from './view';
+import { createCompactStart, createViewAssembler, type ViewOrient } from './view';
 
 /** No image this long after the start, or this long after the last one: stalled (the start sent again, every `REAIM_STALL_MS`). */
 export const REAIM_FIRST_MS = 4000;
@@ -76,6 +76,8 @@ export function supportsReaim(firmware: string | null): boolean | null {
 export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
   const report = (e: unknown, ctx: string) => deps.onError?.(e, `reaim ${ctx}`);
   const assembler = createViewAssembler();
+  /** COMMAND 10 `arg` 3 (compact pictures) on this connection until the DashPal leaves one unanswered */
+  const compactStart = createCompactStart();
   const phaseListeners = new Set<(p: ReaimPhase) => void>();
   const frameListeners = new Set<(jpeg: Uint8Array, orient?: ViewOrient) => void>();
   const aimListeners = new Set<(a: AimFrame | null) => void>();
@@ -120,7 +122,7 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
     }
   }
 
-  function onRecord(rec: number[]): void {
+  function onRecord(rec: Uint8Array): void {
     if (!wanted) return;
     const r = assembler.put(rec);
     for (const f of r.acks) void deps.link.command(COMMAND.VIEW_ACK, f, { withResponse: false, urgent: true }).catch((e: unknown) => report(e, 'view ack'));
@@ -141,6 +143,7 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
       emitAim(f);
       return;
     }
+    compactStart.answered();
     streamOn = f.on === 1;
     if (streamOn) everOn = true;
     else if (f.reason !== 0) refusal = viewReason(f.reason);
@@ -161,7 +164,7 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
     if (!wanted || !appActive) return;
     if (!streamOn) assembler.start();
     lastStartAt = deps.now();
-    await deps.link.command(COMMAND.AIM, AIM_ARG.START).catch((e: unknown) => {
+    await deps.link.command(COMMAND.AIM, compactStart.arg(lastStartAt) === 3 ? AIM_ARG.COMPACT : AIM_ARG.START).catch((e: unknown) => {
       report(e, 'start');
       return false;
     });
@@ -247,6 +250,8 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
     if (!wanted) return;
     const now = deps.now();
     if (!linked()) {
+      // the next connection asks for compact pictures again
+      compactStart.reset();
       await stop({ send: false });
       set({ status: 'offline', reason: null });
       awaitLink();
@@ -256,6 +261,10 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
       const reason = refusal;
       await stop({ send: false });
       stoppedFor(reason);
+      return;
+    }
+    if (compactStart.expired(now)) {
+      await askStart();
       return;
     }
     const since = lastImageAt ?? startedAt;

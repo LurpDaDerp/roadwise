@@ -416,7 +416,7 @@ describe('VIEW records (direction 3)', () => {
     const first = V3.view.sealed[0]!;
     // a TX frame at the same counter does not use up the VIEW counter
     expect(s.open(sealRaw(kdp, DIR_DP, first.ctr, [1, 1, 2, 3]))).toEqual({ ok: true, frame: [1, 1, 2, 3] });
-    expect(s.openView(b(first.wire))).toEqual({ ok: true, frame: Array.from(b(first.record)) });
+    expect(s.openView(b(first.wire))).toEqual({ ok: true, frame: Uint8Array.from(b(first.record)) });
     expect(s.openView(b(first.wire))).toEqual({ ok: false, why: 'replay' });
     expect(s.open(b(first.wire))).toEqual({ ok: false, why: 'bad' });
     expect(s.openView(sealRaw(kdp, DIR_DP, 9, [1, 1, 2, 3]))).toEqual({ ok: false, why: 'bad' });

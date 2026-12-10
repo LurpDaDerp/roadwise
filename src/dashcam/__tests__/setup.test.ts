@@ -1001,6 +1001,8 @@ describe('screen 3: the live picture', () => {
   const ID = idOf('android', 0xd5);
   const jpeg = (len: number, seed: number) => Array.from({ length: len }, (_, i) => (i * 31 + seed * 7) & 0xff);
   /** Every COMMAND 8, 9, 10 and 11 the dashcam received, as `op:arg`. */
+  /** The start the phone sends: compact pictures accepted (COMMAND 10 `arg` 3). */
+  const START = '10:3';
   const aimOps = (r: Rig) =>
     r
       .cam()
@@ -1056,7 +1058,7 @@ describe('screen 3: the live picture', () => {
     expect(r.ble.calls.filter((c) => c === `writeWithoutResponse:${ID}:0005`).length).toBeGreaterThanOrEqual(2);
     r.flow.next();
     expect(await untilEnd(r)).toMatchObject({ kind: 'done', aimedElsewhere: false });
-    expect(aimOps(r)).toEqual(['10:2', '10:1', '11:1', '11:2', '10:0', '8:0']);
+    expect(aimOps(r)).toEqual(['10:2', START, '11:1', '11:2', '10:0', '8:0']);
     expect(r.ble.calls).toContain(`stopNotification:${ID}:0007`);
     expect(seen.aims.at(-1)).toBeNull();
     expect([...new Set(kinds(r))]).toEqual(['permission', 'search', 'confirm', 'connecting', 'connected', 'instructions', 'aim', 'finishing', 'done']);
@@ -1252,7 +1254,7 @@ describe('screen 3: the live picture', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     await new Promise<void>((resolve) => setImmediate(resolve));
     r.setActive(true);
-    await waitUntil(r, () => r.cam().view.stops === 1 && r.cam().view.on && aimOps(r).at(-1) === '10:1', 'stopped, then started again');
+    await waitUntil(r, () => r.cam().view.stops === 1 && r.cam().view.on && aimOps(r).at(-1) === START, 'stopped, then started again');
     await idle(r, 300);
     expect(viewCalls(r)).toEqual(['startNotification', 'stopNotification', 'startNotification']);
     r.cam().sendImage(1, jpeg(300, 3));

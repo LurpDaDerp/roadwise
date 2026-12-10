@@ -4,8 +4,10 @@
 //   npx jest --testMatch '**/__bench__/**/*.bench.ts' src/dashcam/__bench__
 // and under an interpreter (closer to Hermes, which has no JIT):
 //   node --jitless node_modules/jest/bin/jest.js --testMatch '**/__bench__/**/*.bench.ts' src/dashcam/__bench__
-// It measures JavaScript only: not the radio, not the native JPEG decode or the draw.
+// It measures JavaScript only: not the radio, not the native JPEG decode or the draw. `ack` is the
+// sealing of the image's acknowledgement (COMMAND 11), the phone's one outgoing frame per picture.
 import { createSealer, sealView } from '../auth';
+import { COMMAND, encodeRx } from '../protocol';
 import { createViewAssembler, jpegDataUri, VIEW_HDR } from '../view';
 
 const IMAGE = 6144;
@@ -33,6 +35,7 @@ test('view pipeline: JS ms per image and the images per second JS alone could ke
   let open = 0;
   let put = 0;
   let uri = 0;
+  let ack = 0;
   let images = 0;
   for (const img of wires) {
     for (const w of img) {
@@ -43,6 +46,12 @@ test('view pipeline: JS ms per image and the images per second JS alone could ke
       t = performance.now();
       const p = asm.put(r.frame);
       put += performance.now() - t;
+      for (const f of p.acks) {
+        t = performance.now();
+        const sealed = sealer.seal(encodeRx({ type: 'COMMAND', op: COMMAND.VIEW_ACK, arg: f }));
+        ack += performance.now() - t;
+        if (sealed === 'spent') throw new Error('spent');
+      }
       if (p.image) {
         t = performance.now();
         const u = jpegDataUri(p.image.jpeg);
@@ -53,8 +62,8 @@ test('view pipeline: JS ms per image and the images per second JS alone could ke
     }
   }
   expect(images).toBe(IMAGES);
-  const per = (open + put + uri) / images;
+  const per = (open + put + ack + uri) / images;
   console.log(
-    `records/image ${wires[0]!.length} (${VIEW_HDR}-byte header) | per image: open ${(open / images).toFixed(2)} ms, reassemble ${(put / images).toFixed(2)} ms, uri ${(uri / images).toFixed(2)} ms, total ${per.toFixed(2)} ms | JS ceiling ${(1000 / per).toFixed(0)} images/s`
+    `records/image ${wires[0]!.length} (${VIEW_HDR}-byte header) | per image: open ${(open / images).toFixed(2)} ms, reassemble ${(put / images).toFixed(2)} ms, ack ${(ack / images).toFixed(2)} ms, uri ${(uri / images).toFixed(2)} ms, total ${per.toFixed(2)} ms | JS ceiling ${(1000 / per).toFixed(0)} images/s`
   );
 });

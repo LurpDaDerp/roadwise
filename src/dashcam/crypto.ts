@@ -80,15 +80,18 @@ export function gcmOpen(key: Uint8Array, nonce: Uint8Array, aad: Uint8Array, sea
 }
 
 /**
- * AES-128-GCM opening for many short messages under one key (the aiming picture's VIEW records, up
- * to hundreds a second): the AES round keys and an 8-bit GHASH table (16 x 256 entries of H times
- * each byte at each position) are computed once per key, so each record costs its CTR blocks and
- * 16 table lookups per GHASH block. noble's `gcm()` rebuilds both for every message. The same
- * result as `gcmOpen` (the tests hold them equal); the tag is compared in constant time.
+ * AES-128-GCM for many short messages under one key (the aiming picture's VIEW records, up to
+ * hundreds a second, and the frames a session seals and opens): the AES round keys and an 8-bit
+ * GHASH table (16 x 256 entries of H times each byte at each position) are computed once per key, so
+ * each message costs its CTR blocks and 16 table lookups per GHASH block. noble's `gcm()` rebuilds
+ * both for every message. The same result as `gcmSeal` and `gcmOpen` (the tests hold them equal);
+ * the tag is compared in constant time.
  */
 export interface GcmOpener {
   /** Open ciphertext + 16-byte tag under a 12-byte nonce and `aad`; null when the tag does not verify. */
   open(nonce: Uint8Array, aad: Uint8Array, sealed: Uint8Array): Uint8Array | null;
+  /** Seal `plain` under a 12-byte nonce and `aad`: ciphertext + 16-byte tag. */
+  seal(nonce: Uint8Array, aad: Uint8Array, plain: Uint8Array): Uint8Array;
   /** The round keys and the table zeroed. */
   dispose(): void;
 }
@@ -157,46 +160,83 @@ export function createGcmOpener(key: Uint8Array): GcmOpener {
     s[3] = z3;
   }
 
+  /** a partial last block, zero-padded */
+  const last = new Uint8Array(16);
+
   /** GHASH over `data`, zero-padded to whole blocks. */
   function absorb(data: Uint8Array): void {
     const n = data.length;
     const whole = n - (n % 16);
     for (let i = 0; i < whole; i += 16) mix(be32(data, i), be32(data, i + 4), be32(data, i + 8), be32(data, i + 12));
     if (whole < n) {
-      const last = new Uint8Array(16);
+      last.fill(0);
       last.set(data.subarray(whole));
       mix(be32(last, 0), be32(last, 4), be32(last, 8), be32(last, 12));
     }
   }
 
+  /** The tag's mask E(J0) xor'ed with GHASH's result, byte `i`. */
+  const tagByte = (mask: Uint8Array, i: number): number => (mask[i]! ^ ((s[i >> 2]! >>> (24 - 8 * (i & 3))) & 0xff)) & 0xff;
+
+  /** E(J0) for `nonce` (J0 = nonce || 0x00000001). */
+  function tagMask(nonce: Uint8Array): Uint8Array {
+    const j = new Uint8Array(16);
+    j.set(nonce);
+    j[15] = 1;
+    return aesInternals.ctr32(xk, false, j, new Uint8Array(16));
+  }
+
+  /** The CTR keystream from counter 2 over `data` (its 32-bit view needs a 4-aligned offset). */
+  function ctr(nonce: Uint8Array, data: Uint8Array): Uint8Array {
+    const c = new Uint8Array(16);
+    c.set(nonce);
+    c[15] = 2;
+    return aesInternals.ctr32(xk, false, c, data);
+  }
+
+  const aligned = (b: Uint8Array): boolean => b.byteOffset % 4 === 0;
+
   return {
     open(nonce, aad, sealed) {
       if (nonce.length !== 12 || sealed.length < 16) return null;
       const n = sealed.length - 16;
-      // a copy of its own: aligned for the CTR's 32-bit view
-      const data = sealed.slice(0, n);
+      // read in place when aligned for the CTR's 32-bit view, else a copy of its own
+      const own = !aligned(sealed);
+      const data = own ? sealed.slice(0, n) : sealed.subarray(0, n);
       s.fill(0);
       absorb(aad);
       absorb(data);
       mix(0, (aad.length * 8) >>> 0, 0, (n * 8) >>> 0);
-      const j = new Uint8Array(16);
-      j.set(nonce);
-      j[15] = 1;
-      const mask = aesInternals.ctr32(xk, false, j, new Uint8Array(16));
+      const mask = tagMask(nonce);
       let d = 0;
-      for (let i = 0; i < 16; i++) d |= (mask[i]! ^ ((s[i >> 2]! >>> (24 - 8 * (i & 3))) & 0xff) ^ sealed[n + i]!) & 0xff;
+      for (let i = 0; i < 16; i++) d |= tagByte(mask, i) ^ sealed[n + i]!;
       mask.fill(0);
       s.fill(0);
       y.fill(0);
+      last.fill(0);
       if (d !== 0) {
-        data.fill(0);
+        if (own) data.fill(0);
         return null;
       }
-      const ctr = new Uint8Array(16);
-      ctr.set(nonce);
-      ctr[15] = 2;
-      const out = aesInternals.ctr32(xk, false, ctr, data);
-      data.fill(0);
+      const out = ctr(nonce, data);
+      if (own) data.fill(0);
+      return out;
+    },
+    seal(nonce, aad, plain) {
+      if (nonce.length !== 12) throw new Error('a GCM nonce is 12 bytes');
+      const n = plain.length;
+      const out = new Uint8Array(n + 16);
+      if (n > 0) out.set(ctr(nonce, aligned(plain) ? plain : plain.slice()));
+      s.fill(0);
+      absorb(aad);
+      absorb(out.subarray(0, n));
+      mix(0, (aad.length * 8) >>> 0, 0, (n * 8) >>> 0);
+      const mask = tagMask(nonce);
+      for (let i = 0; i < 16; i++) out[n + i] = tagByte(mask, i);
+      mask.fill(0);
+      s.fill(0);
+      y.fill(0);
+      last.fill(0);
       return out;
     },
     dispose() {

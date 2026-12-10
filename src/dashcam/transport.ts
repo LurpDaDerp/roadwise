@@ -192,7 +192,7 @@ export interface DashcamTransport {
    * the session (direction 3, its own replay window) and handed to `onRecord`. One listener; with
    * none, records are dropped (never buffered).
    */
-  subscribeView(peripheralId: string, onRecord: (record: number[]) => void): Promise<void>;
+  subscribeView(peripheralId: string, onRecord: (record: Uint8Array) => void): Promise<void>;
   /** The listener goes and `stopNotification` on VIEW. */
   unsubscribeView(peripheralId: string): Promise<void>;
   /**
@@ -201,13 +201,13 @@ export interface DashcamTransport {
    * handed to `onRecord`; records that do not open are dropped. One listener, gone when the link goes
    * down. Rejects when not linked.
    */
-  subscribePairedView(onRecord: (record: number[]) => void): Promise<void>;
+  subscribePairedView(onRecord: (record: Uint8Array) => void): Promise<void>;
   /** The paired picture's listener goes and, while linked, `stopNotification` on VIEW. */
   unsubscribePairedView(): Promise<void>;
   /**
    * One sealed frame to the setup connection's RX (with response unless `withResponse` is false: the
    * aiming picture's acknowledgements, which also go `urgent`, ahead of queued ops: the dashcam sends
-   * a new picture only while fewer than 2 are unacknowledged).
+   * a new picture only while fewer than 4 are unacknowledged).
    */
   writeSealed(peripheralId: string, bytes: number[], opts?: { withResponse?: boolean; urgent?: boolean }): Promise<void>;
   disconnect(peripheralId: string): Promise<void>;
@@ -272,7 +272,7 @@ export const AUTH_MAX_BYTES = 128;
 const IOS_BOND_LOST_CODE = 14; // CBError.peerRemovedPairingInformation
 const ATT_AUTH_CODES = new Set([5, 15]); // insufficient authentication / encryption
 
-const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+const same = (a: string, b: string): boolean => a === b || a.toLowerCase() === b.toLowerCase();
 
 const STATES: readonly BluetoothState[] = ['unknown', 'resetting', 'unsupported', 'unauthorized', 'off', 'on', 'turning_on', 'turning_off'];
 export const asBluetoothState = (s: unknown): BluetoothState => (STATES.includes(s as BluetoothState) ? (s as BluetoothState) : 'unknown');
@@ -343,9 +343,9 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
   const setupSealers = new Map<string, Sealer>();
   const setupFrames = new Map<string, (bytes: number[]) => void>();
   /** the aiming picture's listener per setup connection, and the records that failed to open there */
-  const setupViews = new Map<string, (record: number[]) => void>();
+  const setupViews = new Map<string, (record: Uint8Array) => void>();
   /** the paired dashcam's aiming picture listener (a re-aim), only while its link is up */
-  let pairedView: ((record: number[]) => void) | null = null;
+  let pairedView: ((record: Uint8Array) => void) | null = null;
   const setupFails = new Map<string, number>();
   let scanHit: ((e: BlePeripheralEvent) => void) | null = null;
   /** Connected peripherals this phone disconnected whose disconnect event has not come (lowercase id). */
@@ -411,7 +411,21 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
   const ops: Op[] = [];
   let current: Op | null = null;
 
-  function gatt<T>(what: string, owner: string, run: () => Promise<T>, o: { urgent?: boolean; timeoutMs?: number } = {}): Promise<T> {
+  /**
+   * One GATT op, queued. `alongside` (an urgent write without response: a VIEW_ACK, the aiming
+   * STATE) runs at once on iOS even with an op in flight: Core Bluetooth takes a write without
+   * response while a write with response waits for its answer, and the library answers it at once.
+   * Android's library runs every GATT op through one queue of its own (the platform allows one at a
+   * time), so there it keeps its place in this queue, ahead of the ordinary ops.
+   */
+  function gatt<T>(what: string, owner: string, run: () => Promise<T>, o: { urgent?: boolean; alongside?: boolean; timeoutMs?: number } = {}): Promise<T> {
+    if (o.alongside === true && o.urgent === true && platform === 'ios') {
+      try {
+        return bounded(run(), o.timeoutMs ?? OP_TIMEOUT_MS, what);
+      } catch (e) {
+        return Promise.reject(e);
+      }
+    }
     return new Promise<T>((resolve, reject) => {
       const op: Op = { owner: owner.toLowerCase(), run: () => bounded(run(), o.timeoutMs ?? OP_TIMEOUT_MS, what), resolve: resolve as (v: unknown) => void, reject, what };
       (o.urgent === true ? urgentOps : ops).push(op);
@@ -905,16 +919,17 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
     api.onDidUpdateValueForCharacteristic((e) => {
       pump();
       if (same(e.characteristic, VIEW_CHAR)) {
-        if ([...setupViews.keys()].some((id) => same(id, e.peripheral))) onSetupView(e.peripheral, e.value);
+        const listener = byPeripheral(setupViews, e.peripheral);
+        if (listener) onSetupView(e.peripheral, e.value, listener);
         else onPairedView(e.peripheral, e.value);
         return;
       }
       if (!same(e.characteristic, TX_CHAR)) return;
-      const setup = [...setupFrames.entries()].find(([id]) => same(id, e.peripheral));
+      const setup = byPeripheral(setupFrames, e.peripheral);
       if (setup) {
-        const s = [...setupSealers.entries()].find(([id]) => same(id, e.peripheral))?.[1];
+        const s = byPeripheral(setupSealers, e.peripheral);
         const r = s?.open(e.value);
-        if (r?.ok) setup[1](r.frame);
+        if (r?.ok) setup(r.frame);
         else if (r && r.why === 'bad') setupFailed(e.peripheral);
         return;
       }
@@ -938,11 +953,20 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
     hangUp(peripheral).catch((err: unknown) => report(err, 'disconnect (setup seal)'));
   }
 
+  /**
+   * A setup connection's entry in `m`: by its id as given (no allocation per notification), else by
+   * the same id in another case.
+   */
+  function byPeripheral<V>(m: Map<string, V>, peripheral: string): V | undefined {
+    const v = m.get(peripheral);
+    if (v !== undefined || m.size === 0) return v;
+    for (const [id, x] of m) if (same(id, peripheral)) return x;
+    return undefined;
+  }
+
   /** A VIEW notification: opened under the setup session and handed to its listener; nothing without one. */
-  function onSetupView(peripheral: string, value: number[]): void {
-    const listener = [...setupViews.entries()].find(([id]) => same(id, peripheral))?.[1];
-    if (!listener) return;
-    const s = [...setupSealers.entries()].find(([id]) => same(id, peripheral))?.[1];
+  function onSetupView(peripheral: string, value: number[], listener: (record: Uint8Array) => void): void {
+    const s = byPeripheral(setupSealers, peripheral);
     if (!s) return;
     const r = s.openView(value);
     if (r.ok) listener(r.frame);
@@ -1130,7 +1154,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
           const data = Array.from(wire);
           return o.withResponse ? api.write(id, DASHPAL_SERVICE, RX_CHAR, data, RX_MAX_BYTES) : api.writeWithoutResponse(id, DASHPAL_SERVICE, RX_CHAR, data, RX_MAX_BYTES);
         },
-        { urgent: o.urgent === true }
+        { urgent: o.urgent === true, alongside: !o.withResponse }
       ).then(
         () => undefined,
         (e: unknown) => {
@@ -1289,7 +1313,7 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
         return withResponse
           ? api.write(peripheralId, DASHPAL_SERVICE, RX_CHAR, Array.from(wire), RX_MAX_BYTES)
           : api.writeWithoutResponse(peripheralId, DASHPAL_SERVICE, RX_CHAR, Array.from(wire), RX_MAX_BYTES);
-      }, { urgent: opts.urgent === true });
+      }, { urgent: opts.urgent === true, alongside: !withResponse });
     },
 
     async disconnect(peripheralId) {

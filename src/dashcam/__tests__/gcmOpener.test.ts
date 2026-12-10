@@ -1,11 +1,12 @@
 /**
- * The cached AES-128-GCM opener the aiming picture's VIEW records use: the same plaintext as noble's
- * `gcm` for every length and AAD, null for any changed byte of the ciphertext, tag, nonce or AAD,
+ * The cached AES-128-GCM cipher the session's frames and the aiming picture's VIEW records use: the
+ * same ciphertext and tag as noble's `gcm` when sealing (the sealer's frames byte for byte as
+ * `sealRaw`, across a re-key), the same plaintext as noble's `gcm` for every length and AAD, null for any changed byte of the ciphertext, tag, nonce or AAD,
  * the NIST test vector, and the VIEW path in the sealer opening what the dashcam seals.
  */
 import { gcm } from '@noble/ciphers/aes';
 
-import { createSealer, sealView } from '../auth';
+import { createSealer, DIR_PD, sealRaw, sealView } from '../auth';
 import { createGcmOpener, gcmOpen, gcmSeal } from '../crypto';
 
 /** A small deterministic generator, so a failure names its case. */
@@ -79,7 +80,7 @@ test('the sealer opens the dashcam’s VIEW records through it, unaligned and in
   const recs = [5, 0, 3, 1].map((ctr) => ({ ctr, rec: [0x01, 1, ctr + 1, 0x80, 10, 0, 0, 0, ...bytes(1 + ctr * 37, ctr)] }));
   for (const { ctr, rec } of recs) {
     const r = sealer.openView(Array.from(sealView(kdp, ctr, rec)));
-    expect(r).toEqual({ ok: true, frame: rec });
+    expect(r).toEqual({ ok: true, frame: Uint8Array.from(rec) });
   }
   // a replay is refused, a forged one is bad
   expect(sealer.openView(Array.from(sealView(kdp, 3, recs[2]!.rec)))).toEqual({ ok: false, why: 'replay' });
@@ -87,4 +88,39 @@ test('the sealer opens the dashcam’s VIEW records through it, unaligned and in
   forged[6] = forged[6]! ^ 1;
   expect(sealer.openView(forged)).toEqual({ ok: false, why: 'bad' });
   sealer.dispose();
+});
+
+test('seal: the same bytes as noble for every length 0-500 and AAD 0-40, aligned or not', () => {
+  const key = bytes(16, 11);
+  const c = createGcmOpener(key);
+  for (let n = 0; n <= 500; n += n < 40 ? 1 : 13) {
+    for (const a of [0, 2, 16, 17, 40]) {
+      const nonce = bytes(12, n * 7 + a);
+      const aad = bytes(a, n + 3 * a);
+      const plain = bytes(n, n + a + 1);
+      const want = gcm(key, nonce, aad).encrypt(plain);
+      expect(c.seal(nonce, aad, plain)).toEqual(want);
+      const off = new Uint8Array(n + 1);
+      off.set(plain, 1);
+      expect(c.seal(nonce, aad, off.subarray(1))).toEqual(want);
+    }
+  }
+  expect(() => c.seal(bytes(8, 1), new Uint8Array(0), bytes(4, 1))).toThrow();
+});
+
+test('the sealer’s frames are sealRaw’s byte for byte, before and after a re-key', () => {
+  const send = bytes(16, 21);
+  const s = createSealer({ send, recv: bytes(16, 22) }, { firstCounter: 0xfffffff0 });
+  for (let i = 0; i < 5; i++) {
+    const frame = Array.from(bytes(2 + i * 4, i));
+    expect(s.seal(frame)).toEqual(sealRaw(send, DIR_PD, 0xfffffff0 + i, frame));
+  }
+  const next = { send: bytes(16, 23), recv: bytes(16, 24) };
+  s.stage(next);
+  s.commit();
+  for (let i = 0; i < 3; i++) {
+    const frame = Array.from(bytes(20, i + 9));
+    expect(s.seal(frame)).toEqual(sealRaw(next.send, DIR_PD, i, frame));
+  }
+  s.dispose();
 });

@@ -61,7 +61,7 @@ test('the live picture: the image as a mirror, a good aim says select Done; scre
   const { rt, view } = connected();
   const onClose = jest.fn();
   await renderSheet(onClose);
-  await waitFor(() => expect(rt.log).toContain('command:10:1'));
+  await waitFor(() => expect(rt.log).toContain('command:10:3'));
   expect(capture.preventScreenCaptureAsync).toHaveBeenCalledWith(expect.stringMatching(/^dashpal-reaim-\d+$/));
   expect(dialogs.secureDialogs).toHaveBeenCalledWith(capture.preventScreenCaptureAsync.mock.calls[0]![0], true);
   await act(async () => {
@@ -83,7 +83,7 @@ test('the live picture: the image as a mirror, a good aim says select Done; scre
 test('the body scrolls inside the sheet, so Done and Try again stay in reach with large text or a small screen', async () => {
   const { rt } = connected();
   await renderSheet();
-  await waitFor(() => expect(rt.log).toContain('command:10:1'));
+  await waitFor(() => expect(rt.log).toContain('command:10:3'));
   await act(async () => rt.viewFrame({ type: 'VIEW_STATE', on: 0, reason: 2, leftS: 600 }));
   await screen.findByTestId('reaim-retry');
   const scrolls = (id: string): boolean => {
@@ -100,13 +100,13 @@ test('the body scrolls inside the sheet, so Done and Try again stay in reach wit
 test('a refusal Try again can help with offers it, and it asks once more', async () => {
   const { rt } = connected();
   await renderSheet();
-  await waitFor(() => expect(rt.log).toContain('command:10:1'));
+  await waitFor(() => expect(rt.log).toContain('command:10:3'));
   await act(async () => rt.viewFrame({ type: 'VIEW_STATE', on: 0, reason: 2, leftS: 600 }));
   expect(await screen.findByTestId('reaim-refused')).toHaveTextContent(copy.refused.moving);
   await act(async () => {
     fireEvent.press(screen.getByTestId('reaim-retry'));
   });
-  await waitFor(() => expect(rt.log.filter((c) => c === 'command:10:1')).toHaveLength(2));
+  await waitFor(() => expect(rt.log.filter((c) => c === 'command:10:3')).toHaveLength(2));
 });
 
 test('firmware before 3.6: no picture asked, the update said; Done recalibrates', async () => {

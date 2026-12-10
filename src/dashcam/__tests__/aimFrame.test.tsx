@@ -20,13 +20,21 @@ import { jpegSize } from '../jpeg';
 import type { AimFrame } from '../protocol';
 import { AIM_DEFAULT_SIZE, AIM_MAX_HEIGHT_SHARE } from '../ui/wizard/AimView';
 import { StepAim } from '../ui/wizard/StepAim';
+import { jpegDataUri } from '../view';
 
 jest.mock('expo-haptics', () => ({ notificationAsync: jest.fn(async () => {}), NotificationFeedbackType: { Success: 'success' } }));
 jest.mock('expo-screen-capture', () => ({ preventScreenCaptureAsync: jest.fn(async () => {}), allowScreenCaptureAsync: jest.fn(async () => {}) }));
+/** Every render of a picture layer. */
+let mockImageRenders = 0;
 jest.mock('expo-image', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- inside the mock factory
   const { View } = require('react-native') as typeof import('react-native');
-  return { Image: (p: Record<string, unknown>) => <View {...p} /> };
+  return {
+    Image: (p: Record<string, unknown>) => {
+      mockImageRenders += 1;
+      return <View {...p} />;
+    },
+  };
 });
 /** Every render of the screen's Text (the hint line is one): a render of AimView shows here. */
 let mockTextRenders = 0;
@@ -166,6 +174,21 @@ test('a new picture renders the picture’s layers only: not the frame, the hint
   for (let i = 2; i < 22; i++) await f.image(jpeg(192, 144, i));
   expect(mockTextRenders - before).toBe(0);
   expect(screen.getByTestId('aim-frame', HIDDEN)).toBe(ring);
+});
+
+test('pictures arriving while the back layer still decodes render nothing; its load shows the newest of them', async () => {
+  const f = feed();
+  await show(f, PHONES[1]);
+  await f.image(jpeg(192, 144, 1));
+  const back = () =>
+    ['a', 'b'].map((k) => screen.queryByTestId(`aim-layer-${k}`, HIDDEN)).find((l) => l !== null && (RN.StyleSheet.flatten(l.props.style as object) as { opacity?: number }).opacity === 0)!;
+  const uri = (el: { props: Record<string, unknown> }) => (el.props.source as { uri: string }).uri;
+  const before = mockImageRenders;
+  for (let i = 2; i < 12; i++) await f.image(jpeg(192, 144, i));
+  expect(mockImageRenders - before).toBe(0);
+  await act(() => (back().props as { onLoad(): void }).onLoad());
+  // the first picture is the front one now, and the newest waiting one loads behind it
+  expect(uri(back())).toBe(jpegDataUri(Uint8Array.from(jpeg(192, 144, 11))));
 });
 
 describe('DashPal turning the picture', () => {

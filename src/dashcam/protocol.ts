@@ -236,8 +236,8 @@ export const COMMAND = {
   VIEW_ACK: 11,
 } as const;
 
-/** COMMAND 10 `arg`. */
-export const AIM_ARG = { STOP: 0, START: 1, QUERY: 2 } as const;
+/** COMMAND 10's `arg`: START asks for whole pictures; COMPACT starts the same stream and says the phone accepts compact ones (VIEW kind 0x02). */
+export const AIM_ARG = { STOP: 0, START: 1, QUERY: 2, COMPACT: 3 } as const;
 
 /** VIEW_STATE `reason`: why the aiming stream is refused or stopped (0: on, or stopped by the phone). */
 export const VIEW_REASONS = ['ok', 'not_allowed', 'moving', 'drive', 'budget', 'busy', 'camera', 'memory', 'no_state', 'hold_ended', 'mtu'] as const;

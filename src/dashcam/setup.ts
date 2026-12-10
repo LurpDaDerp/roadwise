@@ -45,7 +45,7 @@ import {
 import type { DashpalSecrets, StoredAuth } from './secure';
 import { createSetupSpeed, type SetupSpeed } from './setupSpeed';
 import { isIosBondLoss, type DashcamTransport, type ScanHit } from './transport';
-import { createViewAssembler, type ViewOrient } from './view';
+import { createCompactStart, createViewAssembler, type ViewOrient } from './view';
 import { createAimAutoRetry } from './aimRetry';
 
 /** Search mode: the scan for DashPals in pairing mode, and its stop after the first one heard. */
@@ -305,6 +305,8 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
 
   // ——— screen 3's picture (memory only) ———
   const assembler = createViewAssembler();
+  /** COMMAND 10 `arg` 3 (compact pictures) on this connection until the DashPal leaves one unanswered */
+  const compactStart = createCompactStart();
   const frameListeners = new Set<(jpeg: Uint8Array, orient?: ViewOrient) => void>();
   const aimListeners = new Set<(a: AimFrame | null) => void>();
   /** the phone asked for the picture and takes its records and AIM frames */
@@ -426,6 +428,7 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
       if (phase.kind === 'instructions' && phase.aimAllowed !== aimAllowed) set({ ...phase, aimAllowed });
       // Only the answers to this phone's own start count (the query's on 1 says only that it would start).
       if (aimWanted) {
+        compactStart.answered();
         streamOn = f.on === 1;
         if (f.on === 0 && f.reason !== 0) viewRefusal = viewReason(f.reason);
       }
@@ -445,10 +448,10 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
   }
 
   /** One opened VIEW record: an image completed goes to the screen; finished images are acknowledged. */
-  function onRecord(rec: number[]): void {
+  function onRecord(rec: Uint8Array): void {
     if (!aimWanted) return;
     const r = assembler.put(rec);
-    // Ahead of queued writes: the DashPal sends a new picture only while fewer than 2 wait for this.
+    // Ahead of queued writes: the DashPal sends a new picture only while fewer than 4 wait for this.
     for (const f of r.acks) void command(COMMAND.VIEW_ACK, f, { withResponse: false, urgent: true });
     if (!r.image) return;
     lastImageAt = deps.now();
@@ -513,12 +516,16 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     } else set({ kind: 'aim', status, reason, holdLeftS: phase.kind === 'instructions' ? phase.holdLeftS : null, reconnecting: false });
   }
 
-  /** COMMAND 10 arg 1 (not once the picture was stopped or RoadWise left the front); a stream that is not on numbers its images from 1 again, so the finished ones are forgotten. */
+  /**
+   * COMMAND 10 `arg` 3, compact pictures accepted (`arg` 1 once this connection's DashPal left that
+   * unanswered for 1 s), not once the picture was stopped or RoadWise left the front; a stream that
+   * is not on numbers its images from 1 again, so the finished ones (and the header) are forgotten.
+   */
   async function askStart(): Promise<void> {
     if (!aimWanted || !appActive) return;
     if (!streamOn) assembler.start();
     lastStartAt = deps.now();
-    await command(COMMAND.AIM, AIM_ARG.START);
+    await command(COMMAND.AIM, compactStart.arg(lastStartAt) === 3 ? AIM_ARG.COMPACT : AIM_ARG.START);
   }
 
   /** The picture's BLE steps run in the order asked, never two at once. */
@@ -589,10 +596,14 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     setAim('stalled');
   }
 
-  /** One look at the picture: a refusal, the first image, a stall (Start again), giving up. */
+  /** One look at the picture: a refusal, a compact start unanswered (start with `arg` 1), the first image, a stall (Start again), giving up. */
   async function watchAim(): Promise<void> {
     if (!aimWanted || phase.kind !== 'aim') return;
     const now = deps.now();
+    if (compactStart.expired(now)) {
+      await askStart();
+      return;
+    }
     if (viewRefusal) {
       const reason = viewRefusal;
       await stopStream({ send: false });
@@ -644,6 +655,7 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
   /** The session on the setup connection is up: frames, hello and the STATE cadence. */
   async function sessionStarted(): Promise<void> {
     sessionUp = true;
+    compactStart.reset();
     unsubscribe?.();
     unsubscribe = await t!.subscribeSealed(cand!.id, onFrame);
     await command(COMMAND.HELLO);

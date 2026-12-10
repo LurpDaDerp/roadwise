@@ -20,7 +20,7 @@ const JPEG = [0xff, 0xd8, 0x01, 0x02, 0xff, 0xd9];
 function rig(o: { firmware?: string | null; lifecycle?: LinkSnapshot['lifecycle'] } = {}) {
   const sent: string[] = [];
   let viewFn: ((f: AimFrame | ViewStateFrame) => void) | null = null;
-  let recordFn: ((r: number[]) => void) | null = null;
+  let recordFn: ((r: Uint8Array) => void) | null = null;
   const snap = { lifecycle: o.lifecycle ?? 'connected', firmware: o.firmware === undefined ? 'dms-core 3.6' : o.firmware };
   let t = 0;
   let seq = 0;
@@ -84,7 +84,7 @@ function rig(o: { firmware?: string | null; lifecycle?: LinkSnapshot['lifecycle'
     snap,
     failing,
     view: (f: AimFrame | ViewStateFrame) => viewFn?.(f),
-    rec: (r: number[]) => recordFn?.(r),
+    rec: (r: number[]) => recordFn?.(Uint8Array.from(r)),
     async advance(ms: number) {
       const end = t + ms;
       for (;;) {
@@ -101,6 +101,8 @@ function rig(o: { firmware?: string | null; lifecycle?: LinkSnapshot['lifecycle'
   };
 }
 
+/** The start the phone sends: compact pictures accepted (COMMAND 10 `arg` 3). */
+const START = `${COMMAND.AIM}:3`;
 const VIEW_ON: ViewStateFrame = { type: 'VIEW_STATE', on: 1, reason: 0, leftS: 600 };
 const AIM: AimFrame = { type: 'AIM', seq: 1, score: 93, hint: 0, flags: 7, iod: 52, yaw: -3, pitch: 2 };
 
@@ -108,7 +110,7 @@ test('start: VIEW subscribed, then COMMAND 10 arg 1; the first image makes it li
   const r = rig();
   await r.flow.start();
   expect(r.subs).toEqual(['sub']);
-  expect(r.sent).toEqual([`${COMMAND.AIM}:1`]);
+  expect(r.sent).toEqual([START]);
   expect(r.flow.phase().status).toBe('starting');
   r.view(VIEW_ON);
   r.rec(record(1, JPEG));
@@ -128,9 +130,9 @@ test('no image: stalled after 4 s (start again), again every 3 s; 10 s stalled r
   r.view(VIEW_ON);
   await r.advance(REAIM_FIRST_MS);
   expect(r.flow.phase().status).toBe('stalled');
-  expect(r.sent.filter((c) => c === `${COMMAND.AIM}:1`)).toHaveLength(2);
+  expect(r.sent.filter((c) => c === START)).toHaveLength(2);
   await r.advance(REAIM_STALL_MS);
-  expect(r.sent.filter((c) => c === `${COMMAND.AIM}:1`)).toHaveLength(3);
+  expect(r.sent.filter((c) => c === START)).toHaveLength(3);
   await r.advance(REAIM_GIVE_UP_MS - REAIM_STALL_MS);
   // stopped and restarted by itself: no Try again yet, the picture still marked stalled
   expect(r.flow.phase()).toEqual({ status: 'stalled', reason: null });
@@ -139,7 +141,7 @@ test('no image: stalled after 4 s (start again), again every 3 s; 10 s stalled r
   expect(r.streams).toEqual([true, false]);
   await r.advance(AIM_RETRY_BACKOFF_MS[0]!);
   expect(r.subs.at(-1)).toBe('sub');
-  expect(r.sent.at(-1)).toBe(`${COMMAND.AIM}:1`);
+  expect(r.sent.at(-1)).toBe(START);
   expect(r.flow.phase()).toEqual({ status: 'stalled', reason: null });
   await r.advance(REAIM_GIVE_UP_MS + AIM_RETRY_BACKOFF_MS[1]! + REAIM_GIVE_UP_MS + AIM_RETRY_BACKOFF_MS[2]! + REAIM_GIVE_UP_MS + 1000);
   expect(r.flow.phase()).toMatchObject({ status: 'refused', reason: 'camera' });
@@ -200,7 +202,7 @@ test('a refusal: refused with its reason, the picture listener gone; Try again s
   expect(r.subs.at(-1)).toBe('unsub');
   await r.flow.start();
   expect(r.flow.phase().status).toBe('starting');
-  expect(r.sent.filter((c) => c === `${COMMAND.AIM}:1`)).toHaveLength(2);
+  expect(r.sent.filter((c) => c === START)).toHaveLength(2);
 });
 
 test('Done after a picture: COMMAND 10 arg 0 and VIEW off, never COMMAND 2 (DashPal recalibrates at the stop); the images stop', async () => {
@@ -217,7 +219,7 @@ test('Done after a picture: COMMAND 10 arg 0 and VIEW off, never COMMAND 2 (Dash
   r.rec(record(2, JPEG));
   expect(r.images).toHaveLength(1);
   await r.flow.start();                                                         // closed: nothing more
-  expect(r.sent.filter((c) => c === `${COMMAND.AIM}:1`)).toHaveLength(1);
+  expect(r.sent.filter((c) => c === START)).toHaveLength(1);
 });
 
 test('Done with no picture ever (refused): COMMAND 2, so Recalibrate still recalibrates', async () => {
@@ -261,7 +263,7 @@ test('opened with no link: the picture starts on its own once DashPal connects',
   await r.advance(250);
   expect(r.flow.phase().status).toBe('starting');
   expect(r.subs).toEqual(['sub']);
-  expect(r.sent).toEqual([`${COMMAND.AIM}:1`]);
+  expect(r.sent).toEqual([START]);
 });
 
 test('Done when the stop fails: once more, and COMMAND 2 when it never went through', async () => {
@@ -291,7 +293,7 @@ test('the link going down while live: offline, the picture dropped; RoadWise lea
   expect(r.flow.phase().status).toBe('starting');
   r.flow.setAppActive(true);
   await flush();
-  expect(r.sent.at(-1)).toBe(`${COMMAND.AIM}:1`);
+  expect(r.sent.at(-1)).toBe(START);
   r.snap.lifecycle = 'idle';
   await r.advance(250);
   expect(r.flow.phase().status).toBe('offline');
@@ -299,7 +301,7 @@ test('the link going down while live: offline, the picture dropped; RoadWise lea
   r.snap.lifecycle = 'connected';                                               // back: the picture again
   await r.advance(250);
   expect(r.flow.phase().status).toBe('starting');
-  expect(r.sent.at(-1)).toBe(`${COMMAND.AIM}:1`);
+  expect(r.sent.at(-1)).toBe(START);
 });
 
 test('supportsReaim reads the DIS / INFO firmware', () => {
