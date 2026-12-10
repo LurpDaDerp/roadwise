@@ -82,11 +82,20 @@ describe('the goals', () => {
     expect(order.map((g) => g.id)).toEqual(['places', 'friend', 'emergency', 'dashpal']);
   });
 
+  it('permit hours always come first, open or done', () => {
+    const goals = [
+      { id: 'emergency', done: false },
+      { id: 'places', done: true },
+    ] as const;
+    expect(orderGoals([...goals, { id: 'permit', done: true }]).map((g) => g.id)).toEqual(['permit', 'emergency', 'places']);
+    expect(orderGoals([...goals, { id: 'permit', done: false }]).map((g) => g.id)).toEqual(['permit', 'emergency', 'places']);
+  });
+
   it('offers emergency contacts, places, DashPal and a first friend, with no car tile where the car link is not supported', async () => {
     const w = await appWorld();
     await w.render(<HomeSetupGoals hidden={false} />);
     expect(await screen.findByText(homeCopy.setup.title)).toBeOnTheScreen();
-    expect(tileIds()).toEqual(['home-setup-emergency', 'home-setup-places', 'home-setup-dashpal', 'home-setup-friend', 'home-setup-permit']);
+    expect(tileIds()).toEqual(['home-setup-permit', 'home-setup-emergency', 'home-setup-places', 'home-setup-dashpal', 'home-setup-friend']);
     expect(screen.getByTestId('home-setup-count')).toHaveTextContent('0 of 5');
   });
 
@@ -97,7 +106,7 @@ describe('the goals', () => {
     const w = await appWorld({ settings: { [EMERGENCY_CONTACTS_KEY]: [MOM] } });
     await w.render(<HomeSetupGoals hidden={false} />);
     await screen.findByTestId('home-setup');
-    expect(tileIds()).toEqual(['home-setup-places', 'home-setup-permit', 'home-setup-emergency', 'home-setup-car', 'home-setup-dashpal', 'home-setup-friend']);
+    expect(tileIds()).toEqual(['home-setup-permit', 'home-setup-places', 'home-setup-emergency', 'home-setup-car', 'home-setup-dashpal', 'home-setup-friend']);
     expect(screen.getByTestId('home-setup-count')).toHaveTextContent('4 of 6');
     expect(screen.getByTestId('home-setup-emergency-done', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(screen.queryByTestId('home-setup-places-done', { includeHiddenElements: true })).toBeNull();
@@ -118,7 +127,7 @@ describe('the goals', () => {
     const w = await appWorld();
     await w.render(<HomeSetupGoals hidden={false} />);
     await screen.findByTestId('home-setup');
-    expect(tileIds()).toEqual(['home-setup-emergency', 'home-setup-places', 'home-setup-dashpal', 'home-setup-permit']);
+    expect(tileIds()).toEqual(['home-setup-permit', 'home-setup-emergency', 'home-setup-places', 'home-setup-dashpal']);
     expect(screen.getByTestId('home-setup-count')).toHaveTextContent('0 of 4');
   });
 
@@ -187,17 +196,17 @@ describe('Log permit hours', () => {
     const w = await appWorld({ settings: { ...ON, ...TARGETS, [SETUP_GOALS_HIDDEN_KEY]: ['places', 'permit'] } });
     await w.render(<HomeSetupGoals hidden={false} />);
     await screen.findByTestId('home-setup');
-    expect(tileIds()).toEqual(['home-setup-emergency', 'home-setup-dashpal', 'home-setup-friend', 'home-setup-permit']);
+    expect(tileIds()).toEqual(['home-setup-permit', 'home-setup-emergency', 'home-setup-dashpal', 'home-setup-friend']);
     await waitFor(async () => expect(await w.settings.get(SETUP_GOALS_HIDDEN_KEY)).toEqual(['places']));
   });
 
-  it('is done once the hours are met (a check, at the end, counted as done)', async () => {
+  it('is done once the hours are met (a check, still first, counted as done)', async () => {
     const w = await appWorld({ settings: { ...ON, ...TARGETS, [PERMIT_KEYS.startingHours]: { totalH: 50, nightH: 10 } } });
     await w.render(<HomeSetupGoals hidden={false} />);
     await screen.findByTestId('home-setup');
     expect(screen.getByTestId('home-setup-permit-check')).toBeOnTheScreen();
     expect(screen.getByTestId('home-setup-permit-done', { includeHiddenElements: true })).toBeOnTheScreen();
-    expect(tileIds()).toEqual(['home-setup-emergency', 'home-setup-places', 'home-setup-dashpal', 'home-setup-friend', 'home-setup-permit']);
+    expect(tileIds()).toEqual(['home-setup-permit', 'home-setup-emergency', 'home-setup-places', 'home-setup-dashpal', 'home-setup-friend']);
     expect(screen.getByTestId('home-setup-count')).toHaveTextContent('1 of 5');
     expect(screen.getByLabelText('Log permit hours, done. 50.0 of 50 hours')).toBeOnTheScreen();
   });
@@ -245,11 +254,11 @@ describe("each tile's ✕ or check", () => {
 
     // The done one goes and still counts as done.
     await tap('home-setup-emergency-hide');
-    expect(tileIds()).toEqual(['home-setup-places', 'home-setup-dashpal', 'home-setup-friend', 'home-setup-permit']);
+    expect(tileIds()).toEqual(['home-setup-permit', 'home-setup-places', 'home-setup-dashpal', 'home-setup-friend']);
     expect(screen.getByTestId('home-setup-count')).toHaveTextContent('1 of 5');
     // An open one goes and leaves the count.
     await tap('home-setup-places-hide');
-    expect(tileIds()).toEqual(['home-setup-dashpal', 'home-setup-friend', 'home-setup-permit']);
+    expect(tileIds()).toEqual(['home-setup-permit', 'home-setup-dashpal', 'home-setup-friend']);
     expect(screen.getByTestId('home-setup-count')).toHaveTextContent('1 of 4');
     expect(mockPush).not.toHaveBeenCalled();
     await waitFor(async () => expect(await w.settings.get(SETUP_GOALS_HIDDEN_KEY)).toEqual(['emergency', 'places']));
@@ -260,7 +269,7 @@ describe("each tile's ✕ or check", () => {
     const w = await appWorld({ settings: { [SETUP_GOALS_HIDDEN_KEY]: ['places', 'nope'] } });
     await w.render(<HomeSetupGoals hidden={false} />);
     await screen.findByTestId('home-setup');
-    expect(tileIds()).toEqual(['home-setup-emergency', 'home-setup-dashpal', 'home-setup-friend', 'home-setup-permit']);
+    expect(tileIds()).toEqual(['home-setup-permit', 'home-setup-emergency', 'home-setup-dashpal', 'home-setup-friend']);
     expect(parseHiddenGoals('places')).toEqual([]);
     expect(parseHiddenGoals(['friend', 'car', 7])).toEqual(['car', 'friend']);
   });

@@ -27,6 +27,7 @@ export const profileCopy = {
   },
 
   rows: {
+    permit: { title: 'Log driving hours', subtitle: 'Your permit practice log' },
     friends: { title: 'Friends', subtitle: 'All your friends' },
     wrapped: { title: 'Wrapped', subtitle: 'Your monthly recaps' },
     heatmap: { title: 'Heat map', subtitle: 'Who can see your routes' },

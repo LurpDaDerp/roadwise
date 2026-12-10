@@ -1,7 +1,7 @@
 /**
  * Home's "Get set up" row: a few one-time things, each a tile in a row that scrolls sideways
- * (emergency contacts, your places, your car on a build with the car link, DashPal, a first
- * friend, permit hours). A tap opens its screen. Each tile has a ✕ in its top right corner, a check once its goal
+ * (permit hours, always first, then emergency contacts, your places, your car on a build with the
+ * car link, DashPal, a first friend). A tap opens its screen. Each tile has a ✕ in its top right corner, a check once its goal
  * is done (the tile then moves to the end), both muted and the same size; either removes the tile for good
  * (until a sign-out). While Permit mode is on, the permit tile's ring fills with the hours that count
  * toward the hours needed (day and night), and it has neither until those hours are met (then a check)
@@ -78,9 +78,10 @@ const HREFS: Record<SetupGoalId, Href> = {
   permit: SETTINGS_HREFS.permit,
 };
 
-/** The open goals first, then the done ones, each in the order given. */
+/** Permit hours always first; then the open goals, then the done ones, each in the order given. */
 export function orderGoals(goals: readonly SetupGoal[]): SetupGoal[] {
-  return [...goals.filter((g) => !g.done), ...goals.filter((g) => g.done)];
+  const rest = goals.filter((g) => g.id !== 'permit');
+  return [...goals.filter((g) => g.id === 'permit'), ...rest.filter((g) => !g.done), ...rest.filter((g) => g.done)];
 }
 
 /**
@@ -288,13 +289,13 @@ export function HomeSetupGoals({ hidden }: { hidden: boolean }) {
   if (hidden || hiddenIds === null || contacts === undefined || places === undefined || permit === undefined || permitGoal === null) return null;
   if (car.view.status === 'loading' || dashpal === null || friendsLoading) return null;
   const goals: SetupGoal[] = [
+    permitGoal,
     { id: 'emergency', done: contacts.length > 0 },
     { id: 'places', done: places.length > 0 },
     ...(car.view.status === 'ready' ? [{ id: 'car' as const, done: car.view.state.cars.length > 0 }] : []),
     { id: 'dashpal', done: dashpal },
     // Friends that could not be read (offline, an error, signed out) leave their tile out.
     ...(friends.data ? [{ id: 'friend' as const, done: friends.data.friends.length >= 1 }] : []),
-    permitGoal,
   ];
   if (goals.every((g) => g.done) || goals.every((g) => !g.pinned && hiddenIds.includes(g.id))) return null;
   return (

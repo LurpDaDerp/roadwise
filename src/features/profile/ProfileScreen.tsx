@@ -100,6 +100,7 @@ export function ProfileScreen() {
         </View>
 
         <Section>
+          <LinkRow icon="school-outline" title={copy.rows.permit.title} subtitle={copy.rows.permit.subtitle} onPress={() => router.push(SETTINGS_HREFS.permit)} testID="profile-permit" />
           <LinkRow
             icon="people-outline"
             title={copy.rows.friends.title}
