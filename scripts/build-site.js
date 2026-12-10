@@ -162,7 +162,7 @@ function storesHtml(config) {
   if (config.appStoreId) {
     const url = appStoreUrl(config.appStoreId);
     buttons.push(`<div class="app-qr">
-          <a href="${url}" tabindex="-1" aria-hidden="true"><img src="/app-store-qr.svg" alt="" width="132" height="132"></a>
+          <a href="${url}" tabindex="-1" aria-hidden="true"><img src="/app-store-qr.svg" alt="" width="184" height="184"></a>
           <a class="app-qr-link" href="${url}">Download on the App Store</a>
         </div>`);
   }
@@ -213,7 +213,7 @@ ${body.trimEnd()}
         <a href="/terms">Terms of Service</a>
         <a href="/delete-account">Delete your account</a>
       </nav>
-      <p>&copy; ${year} Julian Huang. Made in Washington State.</p>
+      <p>&copy; ${year} Julian Huang.</p>
     </div>
   </footer>
 </body>
@@ -225,7 +225,7 @@ function heroHeader(config) {
   return `      <div class="hero">
         <div class="hero-text">
           <h1>RoadWise</h1>
-          <p class="lede">A free driving coach for new drivers. It records your drives on its own and shows you how to drive safer.</p>
+          <p class="lede">Improve driving habits and drive safer with friends.</p>
           <div class="stores">
           ${storesHtml(config)}
           </div>
