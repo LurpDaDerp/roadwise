@@ -10,6 +10,7 @@ import { setSecureDialogsModuleForTests } from '@drive-sense/secureDialogs';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import { AccessibilityInfo, AppState, StyleSheet, type AppStateStatus } from 'react-native';
+import { getAnimatedStyle } from 'react-native-reanimated';
 
 import { ThemeProvider } from '@/ui';
 import { tokens } from '@/ui/tokens';
@@ -33,23 +34,6 @@ jest.mock('expo-image', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- inside the mock factory
   const { View } = require('react-native') as typeof import('react-native');
   return { Image: (p: Record<string, unknown>) => <View {...p} /> };
-});
-// The ring's Ellipse as a plain view that keeps every prop, Reanimated's Jest record of the animated
-// props it applied (`jestAnimatedProps`) included: the colour the ring is drawn in now.
-jest.mock('react-native-svg', () => {
-  /* eslint-disable @typescript-eslint/no-require-imports -- inside the mock factory */
-  const actual = jest.requireActual('react-native-svg') as Record<string, unknown>;
-  const { View } = require('react-native') as typeof import('react-native');
-  const { Component } = require('react') as typeof import('react');
-  /* eslint-enable @typescript-eslint/no-require-imports */
-  class Ellipse extends Component<Record<string, unknown>> {
-    // Reanimated's JS updater writes through this, as it does on react-native-svg's own shapes.
-    setNativeProps(): void {}
-    render() {
-      return <View {...this.props} />;
-    }
-  }
-  return { ...actual, __esModule: true, default: actual.default, Ellipse };
 });
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- the mocks above
 const haptics = require('expo-haptics') as { notificationAsync: jest.Mock };
@@ -141,10 +125,12 @@ async function show(ui: ReactElement, o: { reduceMotion?: boolean; scheme?: 'lig
 }
 
 const HIDDEN = { includeHiddenElements: true } as const;
-/** The aim ring on the oval's edge as drawn now: its colour (`#rrggbb`) and width. */
+/** The frame around the picture as drawn now: its colour (`#rrggbb`) and width. */
 const ring = () => {
-  const p = screen.getByTestId('aim-ring', HIDDEN).props as { jestAnimatedProps?: { value?: { stroke?: string } }; strokeWidth: number };
-  return { stroke: rgb(p.jestAnimatedProps?.value?.stroke), strokeWidth: Number(p.strokeWidth) };
+  const el = screen.getByTestId('aim-frame', HIDDEN);
+  const animated = getAnimatedStyle(el) as { borderColor?: string };
+  const flat = StyleSheet.flatten(el.props.style as object) as { borderWidth?: number };
+  return { stroke: rgb(animated.borderColor), strokeWidth: Number(flat.borderWidth) };
 };
 const strong = tokens.color.light.borderStrong.toLowerCase();
 const hint = () => screen.getByTestId('aim-hint');
@@ -347,7 +333,7 @@ describe('the picture', () => {
     expect(layers()).toEqual([null, null]);
     expect(hint()).toHaveTextContent(aimCopy.waiting);
     // nothing is drawn over the cover
-    expect(screen.queryByTestId('aim-overlay', HIDDEN)).toBeNull();
+    expect(screen.queryByTestId('aim-frame', HIDDEN)).toBeNull();
     await advance(20);
     await act(() => appState!('active'));
     expect(screen.queryByTestId('aim-cover', { includeHiddenElements: true })).toBeNull();
@@ -355,8 +341,8 @@ describe('the picture', () => {
   });
 });
 
-describe('the ring on the oval and the hint', () => {
-  it.each(['light', 'dark'] as const)('%s: the ring’s colour follows the score at once under Reduce Motion; the hint follows the hint code', async (scheme) => {
+describe('the frame and the hint', () => {
+  it.each(['light', 'dark'] as const)('%s: the frame’s colour follows the score at once under Reduce Motion; the hint follows the hint code', async (scheme) => {
     const f = feed();
     await show(<Screen f={f} />, { scheme });
     for (const [score, hintCode] of [
@@ -373,7 +359,7 @@ describe('the ring on the oval and the hint', () => {
     }
   });
 
-  it('no AIM for a second: a neutral ring, “Waiting for the picture…”, no verdict', async () => {
+  it('no AIM for a second: a neutral frame, “Waiting for the picture…”, no verdict', async () => {
     const f = feed();
     await show(<Screen f={f} />);
     await f.aim(30, 6);
@@ -392,7 +378,7 @@ describe('the ring on the oval and the hint', () => {
     expect(ring()).toEqual({ stroke: strong, strokeWidth: AIM_BORDER });
   });
 
-  it('good for a second: “Good position” with a check, a wider ring, one success haptic and the announcement; it holds through one low score', async () => {
+  it('good for a second: “Good position” with a check, a wider frame, one success haptic and the announcement; it holds through one low score', async () => {
     const f = feed();
     await show(<Screen f={f} />);
     for (let i = 0; i < 5; i++) {
@@ -431,7 +417,7 @@ describe('the ring on the oval and the hint', () => {
     expect(say).toHaveBeenCalledWith(hintText(7));
   });
 
-  it('without Reduce Motion the ring still reaches the score’s colour', async () => {
+  it('without Reduce Motion the frame still reaches the score’s colour', async () => {
     const f = feed();
     await show(<Screen f={f} />, { reduceMotion: false });
     await f.aim(96, 0);

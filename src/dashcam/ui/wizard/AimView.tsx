@@ -8,9 +8,9 @@ import { Text, useTheme } from '@/ui';
 import { haptics } from '@/ui/haptics';
 
 import { AIM_STALE_MS, aimLevel, aimLine, createAimAnnouncer, createGoodLatch } from '../../aim';
-import { AIM_DEFAULT_SIZE, jpegSize } from '../../aimEllipse';
 import { AIM_TURN_MS, aimTurnStartDeg } from '../../aimTurn';
 import { dashpalCopy } from '../../copy';
+import { jpegSize } from '../../jpeg';
 import type { AimFrame } from '../../protocol';
 import type { AimStatus, SetupFlow } from '../../setup';
 import { jpegDataUri, type ViewOrient } from '../../view';
@@ -65,6 +65,9 @@ function layersSettled(l: Layers, key: 'a' | 'b', uri: string, loaded: boolean):
   return layersWithImage({ ...shown, next: null }, shown.next);
 }
 
+/** The picture's shape before the first image says otherwise: DashPal's square picture. */
+export const AIM_DEFAULT_SIZE = { width: 128, height: 128 } as const;
+
 /** RoadWise is not in the front (the app switcher, a call, the home screen). */
 const away = (s: string | null | undefined): boolean => s === 'inactive' || s === 'background';
 
@@ -72,10 +75,10 @@ type Size = { width: number; height: number };
 
 /**
  * The picture's two layers, on their own: a new image renders this component only (not the frame,
- * the oval, the hint or the screen), and an image that arrives while the back layer still decodes
+ * the hint or the screen), and an image that arrives while the back layer still decodes
  * waits in `next`, replacing an older one waiting there (a stale picture is dropped, never queued).
- * The first image of a new shape (192 x 192, or older firmware's 192 x 144 and 144 x 192, from its
- * JPEG header) is reported once. When DashPal turns the picture (a known orientation other than the
+ * The first image of a new shape (from its JPEG header: square, or older firmware's 192 x 144 and
+ * 144 x 192) is reported once. When DashPal turns the picture (a known orientation other than the
  * one shown), the first picture at the new one is shown turned to look exactly like the last, then
  * turns upright over `AIM_TURN_MS`, eased in and out (at once under Reduce Motion); the layers turn
  * together, so pictures that arrive meanwhile keep updating. An unknown orientation never turns.
@@ -192,12 +195,11 @@ const AimPicture = memo(function AimPicture({
 
 /**
  * Screen 3's picture: what DashPal's camera sees, small, grey and live (up to about 30 pictures a
- * second), shown whole as a mirror in a box of its own shape (square, 192 x 192; older firmware's
- * 192 x 144 or 144 x 192), upright for the face (DashPal turns it by quarter-turns, and the screen
- * animates each turn), with no box or mark on the face. A large oval shows the face range, the
- * whole face to be kept inside it: outside it the picture is shaded, inside it is untouched, and the
- * aim ring on its edge is coloured by DashPal's aim score (`AimOverlay`); the oval never turns. "Good position" with a check (and a success haptic) once the aim has held good for
- * a second, a wider ring then, and the hint line under it says what to change; a screen reader hears
+ * second), shown whole as a mirror in a box of its own shape (square; older firmware's 192 x 144 or
+ * 144 x 192), upright for the face (DashPal turns it by quarter-turns, and the screen animates each
+ * turn), with nothing drawn on it. A frame around the picture is coloured by DashPal's aim score
+ * (`AimOverlay`) and never turns. "Good position" with a check (and a success haptic) once the aim
+ * has held good for a second, a wider frame then, and the hint line under it says what to change; a screen reader hears
  * the line once it has held. Images come from `flow.onViewFrame` and stay in memory only (the
  * newest one, loaded with no cache); RoadWise leaving the front covers the picture and drops it in
  * the same render, before the system takes its snapshot.
@@ -224,7 +226,7 @@ export function AimView({
   const announcer = useRef(createAimAnnouncer());
   const onSize = useCallback((s: Size) => setSize(s), []);
 
-  // The AIM frames: the ring, the latch (with its haptic), the line and what a screen reader hears.
+  // The AIM frames: the frame's colour, the latch (with its haptic), the line and what a screen reader hears.
   useEffect(
     () =>
       flow.onAim((a) => {
@@ -243,7 +245,7 @@ export function AimView({
     [flow, goodHint]
   );
 
-  // No AIM for a second: no reading (a neutral ring, "Waiting for the picture…", no verdict).
+  // No AIM for a second: no reading (a neutral frame, "Waiting for the picture…", no verdict).
   useEffect(() => {
     if (!aim) return;
     const timer = setInterval(() => {
@@ -275,7 +277,6 @@ export function AimView({
   // The box keeps the picture's shape, as wide as the room allows and at most AIM_MAX_HEIGHT_SHARE of the window high.
   const aspect = size.width / size.height;
   const boxW = roomW === null ? null : Math.min(roomW, win.height * AIM_MAX_HEIGHT_SHARE * aspect);
-  const boxH = boxW === null ? null : boxW / aspect;
   const onRoom = (e: LayoutChangeEvent) => setRoomW(Math.round(e.nativeEvent.layout.width));
 
   return (
@@ -297,7 +298,7 @@ export function AimView({
           testID="aim-video"
         >
           <AimPicture flow={flow} status={status} covered={covered} onSize={onSize} />
-          {covered || boxW === null || boxH === null ? null : <AimOverlay width={boxW} height={boxH} level={fresh ? aimLevel(fresh.score) : null} good={good && fresh !== null} />}
+          {covered || boxW === null ? null : <AimOverlay level={fresh ? aimLevel(fresh.score) : null} good={good && fresh !== null} radius={th.radius.lg} />}
           {status === 'starting' && !covered ? (
             <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' }}>
               <ActivityIndicator color="#FFFFFF" testID="aim-spinner" />

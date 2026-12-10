@@ -155,8 +155,8 @@ export const dashpalCopy = {
       title: 'Aim DashPal at your face',
       steps: [
         'Place DashPal low in front of you, where it sees your face without blocking the road.',
-        'Select Start, then move DashPal until your whole face is inside the oval and the oval turns blue.',
-        'Sit as you drive and look at the road. Keep your face inside the oval. If the oval stays blue, select Next.',
+        'Select Start, then move DashPal until your whole face is in the picture, not cut off at the edges, and the frame turns blue.',
+        'Sit as you drive and look at the road. If the frame stays blue, select Next.',
       ],
       privacy: 'The picture goes only to this phone and is never saved.',
       start: 'Start',
@@ -186,7 +186,7 @@ export const dashpalCopy = {
         12: 'DashPal is tilted. Straighten it.',
         13: 'It’s too dark to see your face well. Add some light.',
       } as Readonly<Record<number, string>>,
-      hintUnknown: 'Keep your whole face inside the oval and adjust DashPal until it shows Good position.',
+      hintUnknown: 'Keep your whole face in the picture and adjust DashPal until it shows Good position.',
       refused: {
         moving: 'Stop the car to aim DashPal.',
         drive: 'Finish your drive first.',
