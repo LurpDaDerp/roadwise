@@ -319,7 +319,7 @@ a:hover {
   display: flex;
   flex-direction: column;
 }
-/* The hero's QR code fills the height from the lede to the phone's foot: white on the sky, no card. */
+/* The hero's QR code: white on the sky, no card, its link line level with the phone's foot. */
 .hero-text .stores {
   flex: 1 1 auto;
   min-height: 0;
@@ -346,14 +346,17 @@ a:hover {
   width: 100%;
   height: 100%;
 }
-/* Beside the phone: as tall as the room left, less the link line under it. */
+/* Beside the phone: up to 15rem, at the foot of the room left so the link line ends level with the phone. */
 @media (min-width: 861px) {
   .hero-text .stores {
     container-type: size;
   }
+  .app-qr.light {
+    justify-content: flex-end;
+  }
   .app-qr.light > a:first-child {
-    width: min(100cqw, 100cqh - 2.125rem);
-    height: min(100cqw, 100cqh - 2.125rem);
+    width: min(100cqw, 100cqh - 2.125rem, 15rem);
+    height: min(100cqw, 100cqh - 2.125rem, 15rem);
   }
 }
 .app-qr.light .app-qr-link {
