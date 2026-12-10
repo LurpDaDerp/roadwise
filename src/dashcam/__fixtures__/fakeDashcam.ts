@@ -85,6 +85,8 @@ export interface FakeDashcam {
   pendingReads: number;
   /** COMMAND 3, 4, 5, 7, 8, 9 and 10 are answered as the firmware does */
   autoAnswer: boolean;
+  /** COMMAND 4 deleting a stored phone ends the connection, as the firmware does (default true) */
+  forgetEnds: boolean;
   /** the connection, if any */
   conn(): Conn | null;
   /** the dashcam's TX notification, sealed on the up connection */
@@ -155,6 +157,7 @@ export function createFakeDashcam(o: FakeDashcamOptions): FakeDashcam {
     badProof: { pair: false, session: false },
     pendingReads: 0,
     autoAnswer: true,
+    forgetEnds: true,
     conn: () => c,
     notify(frame) {
       const bytes = Array.isArray(frame) ? frame : encodeTx(frame);
@@ -406,6 +409,9 @@ export function createFakeDashcam(o: FakeDashcamOptions): FakeDashcam {
           undo();
         } else if (conn.phone) {
           phones.delete(conn.phone);
+          // The firmware ends the connection right after deleting the phone (about 40 ms later): here
+          // once the write's answer is out.
+          if (self.forgetEnds) setTimeout(() => o.ble.drop(o.id), 0);
         }
         break;
       case 8:

@@ -8,10 +8,10 @@ import { createPumpedTimers, processTimers } from '@/lib/timers';
 
 import { createFakeDashcam, type FakeDashcam } from '../__fixtures__/fakeDashcam';
 import { createFakeBle, type FakeBle } from '../fakeTransport';
-import { BT_OPT_IN_KEY, BUZZER_TOO_KEY, ENABLED_SECURE_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_KEY, type PairedDashcam } from '../keys';
+import { BT_OPT_IN_KEY, BUZZER_TOO_KEY, ENABLED_SECURE_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_KEY, SNOOZES_KEY, type PairedDashcam } from '../keys';
 import { decodeRx, encodeTx, fromHex, RX_CHAR, STATUS_FLAG } from '../protocol';
 import { AUDIO_PROBE_MEMO_MS, createDashcamRuntime, linkServiceStateFor, MIN_MOVING_S, type DashcamRuntime, type LinkServicePort, type LinkServiceResult, type LinkServiceState } from '../runtime';
-import { AUTH_SECURE_KEY, createDashpalSecrets, PERIPHERAL_SECURE_KEY, type DashpalSecrets } from '../secure';
+import { AUTH_SECURE_KEY, createDashpalSecrets, FORGET_PENDING_SECURE_KEY, PERIPHERAL_SECURE_KEY, type DashpalSecrets } from '../secure';
 import { createDashcamStore } from '../store';
 import { createBleTransport, SOFT_REPAIR_FIRST_MS, type DashcamTransport } from '../transport';
 
@@ -294,6 +294,8 @@ test('pair: needs the final key; settings, opt-in and both SecureStore entries, 
   expect(await settings.get(PAIRED_KEY)).toBeNull();
   expect(mem.has(AUTH_SECURE_KEY)).toBe(false);
   expect(mem.has(PERIPHERAL_SECURE_KEY)).toBe(false);
+  // The DashPal confirmed (it ended the link): nothing left to ask again.
+  expect(mem.has(FORGET_PENDING_SECURE_KEY)).toBe(false);
   expect(r.rt.state().link.lifecycle).toBe('unpaired');
   const connects = r.ble.calls.filter((c) => c.startsWith('connect')).length;
   r.ble.drop(PID);
@@ -301,13 +303,30 @@ test('pair: needs the final key; settings, opt-in and both SecureStore entries, 
   expect(r.ble.calls.filter((c) => c.startsWith('connect')).length).toBe(connects);
 });
 
-test('forget while not connected: the key and the pairing still go (the dashcam keeps a record until 10 presses or eviction)', async () => {
-  await createSettingsRepo(db).set(PAIRED_KEY, PAIRED);
-  const r = rig('ios');
+test('forget while the DashPal is out of reach: the key and the pairing go, the key is kept as a pending forget and the DashPal\'s "Not now" cleared; RoadWise in front asks the DashPal again (COMMAND 4, it ends the link), and the record goes', async () => {
+  const settings = createSettingsRepo(db);
+  await settings.set(PAIRED_KEY, PAIRED);
+  await settings.set(SNOOZES_KEY, { [PID.toLowerCase()]: Date.now() + 60_000, 'AA:BB:CC:DD:EE:FF': Date.now() + 60_000 });
+  const r = rig('android', false);
+  r.ble.connectMode.set(PID, 'hang');
   await r.rt.ready;
+  await flush();
+  expect(r.rt.state().link.lifecycle).not.toBe('connected');
   await r.rt.forget();
   expect(mem.has(AUTH_SECURE_KEY)).toBe(false);
+  expect(await settings.get(PAIRED_KEY)).toBeNull();
+  expect(JSON.parse(mem.get(FORGET_PENDING_SECURE_KEY)!)).toMatchObject({ dashcamId: CAM, phoneId: PHONE_ID, kPair: K_PAIR, peripheralId: PID });
+  expect(Object.keys((await settings.get<Record<string, number>>(SNOOZES_KEY))!)).toEqual(['AA:BB:CC:DD:EE:FF']);
   expect(r.cam.received).toEqual([]);
+  expect(r.cam.phones.size).toBe(1);
+  // In range again, RoadWise in front.
+  r.ble.connectMode.set(PID, 'resolve');
+  r.appState.emit('active');
+  for (let i = 0; i < 100 && mem.has(FORGET_PENDING_SECURE_KEY); i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
+  expect(mem.has(FORGET_PENDING_SECURE_KEY)).toBe(false);
+  expect(r.cam.received.filter((f) => f.type === 'COMMAND')).toEqual([{ type: 'COMMAND', op: 4, arg: 0 }]);
+  expect(r.cam.phones.size).toBe(0);
+  expect(r.rt.state().link.lifecycle).toBe('unpaired');
 });
 
 test('a soft repair waits; RoadWise coming to the front and a drive starting each retry at once', async () => {

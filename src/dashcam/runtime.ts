@@ -22,10 +22,12 @@ import { createSettingsRepo } from '@/data/db/settings';
 import type { AppStateLike } from '@/data/foreground';
 import { processTimers } from '@/lib/timers';
 
+import { unsnoozed } from './detector';
 import { ensureInstallMarker } from './early';
+import { completePendingForget, FORGET_CONFIRM_MS } from './forgetPending';
 import { asPhonesRecord, nextPhones, type PhonesEvent, type PhonesRecord } from './newPhone';
 import { loadDashcamTripFacts, type DashcamTripFacts } from './facts';
-import { asPaired, asReaim, BT_OPT_IN_KEY, BUZZER_TOO_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_KEY, type PairedDashcam } from './keys';
+import { asPaired, asReaim, BT_OPT_IN_KEY, BUZZER_TOO_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_KEY, SNOOZES_KEY, type PairedDashcam } from './keys';
 import { AUDIO_UNKNOWN, createDashcamLink, type AudioOutputProbe, type DashcamLink, type LinkContext, type Lifecycle, type LinkSnapshot } from './link';
 import { COMMAND, STATUS_FLAG } from './protocol';
 import { dashpalSecrets, type DashpalSecrets, type StoredAuth } from './secure';
@@ -463,6 +465,7 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
       service.refused = false;
       transport?.retryNow();
       void retryKey();
+      tryPendingForget();
     }
     syncRepeat();
     link.tick();
@@ -522,6 +525,47 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
       return 'unreadable';
     }
     return auth && auth.dashcamId === paired.dashcamId ? auth : null;
+  }
+
+  /** The link stops being connected within `ms` (the DashPal ending it): true; else false. */
+  function linkEnds(ms: number): Promise<boolean> {
+    if (link.snapshot().lifecycle !== 'connected') return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let off: () => void = () => {};
+      const timer = setTimeout(() => {
+        off();
+        resolve(false);
+      }, ms);
+      off = link.subscribe((snap) => {
+        if (snap.lifecycle === 'connected') return;
+        clearTimeout(timer);
+        off();
+        resolve(true);
+      });
+    });
+  }
+
+  /** "Not now" on this DashPal's card goes with its pairing: a later setup may offer it at once. */
+  async function clearSnooze(peripheralId: string): Promise<void> {
+    try {
+      const map = await settings.get<Record<string, number>>(SNOOZES_KEY);
+      const next = map ? unsnoozed(map, peripheralId) : null;
+      if (next) await settings.set(SNOOZES_KEY, next);
+    } catch (e) {
+      report(e, 'clear snooze');
+    }
+  }
+
+  /** A forget the DashPal has not confirmed: asked again now (in front; one attempt at a time). */
+  function tryPendingForget(): void {
+    if (disposed || !foreground) return;
+    void completePendingForget({
+      secrets,
+      transport: getTransport,
+      now,
+      sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+      onError: report,
+    }).catch((e: unknown) => report(e, 'forget pending'));
   }
 
   /** A pairing found keyless after load: it goes, as at load (nothing can connect with it). */
@@ -590,6 +634,8 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
         if (!btOptIn) await secrets.writeEnabled(false).catch((e: unknown) => report(e, 'secure flag'));
         await secrets.writeTarget(null).catch((e: unknown) => report(e, 'secure target'));
       }
+      // A DashPal forgotten without its confirmation: asked again (nothing starts with none pending).
+      tryPendingForget();
     } catch (e) {
       loaded = true;
       report(e, 'load');
@@ -719,21 +765,38 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
     },
 
     async forget() {
-      if (link.snapshot().lifecycle === 'connected') {
-        await link.command(COMMAND.FORGET_ME).catch((e: unknown) => report(e, 'forget me'));
+      const paired = link.snapshot().paired;
+      // The key first: while the DashPal has not confirmed deleting this phone, it is kept (on the
+      // phone only) to ask again, and to prove prev_id at the next setup of that DashPal.
+      const key = paired ? await keyFor(paired) : null;
+      let confirmed = false;
+      if (paired && link.snapshot().lifecycle === 'connected') {
+        const sent = await link.command(COMMAND.FORGET_ME).catch((e: unknown) => {
+          report(e, 'forget me');
+          return false;
+        });
+        // The DashPal deletes the phone, then ends the connection (about 40 ms later).
+        if (sent) confirmed = await linkEnds(FORGET_CONFIRM_MS);
       }
       keyUnread = false;
       aside = false;
       transport?.setTarget(null);
       await settings.remove(PAIRED_KEY);
+      if (paired && key && key !== 'unreadable' && !confirmed) {
+        await secrets
+          .writeForgetPending({ dashcamId: key.dashcamId, phoneId: key.phoneId, kPair: key.kPair, peripheralId: paired.peripheralId, at: now() })
+          .catch((e: unknown) => report(e, 'forget pending'));
+      }
       await secrets.deleteAuth().catch((e: unknown) => report(e, 'delete key'));
       await secrets.writeTarget(null).catch((e: unknown) => report(e, 'secure target'));
+      if (paired) await clearSnooze(paired.peripheralId);
       phonesEvent({ kind: 'reset' });
       setReaim(null);
       link.setPaired(null);
       syncRepeat();
       notify();
       deps.onPairingChanged?.(null);
+      if (paired && !confirmed) tryPendingForget();
     },
 
     async addPhone() {

@@ -190,6 +190,18 @@ export function createDetector(deps: DetectorDeps): Detector {
   };
 }
 
+/** The snooze map without `id`'s "Not now" (any case), or null when it had none. */
+export function unsnoozed(map: Record<string, number>, id: string): Record<string, number> | null {
+  const lower = id.toLowerCase();
+  let hit = false;
+  const next: Record<string, number> = {};
+  for (const [k, v] of Object.entries(map)) {
+    if (k.toLowerCase() === lower) hit = true;
+    else next[k] = v;
+  }
+  return hit ? next : null;
+}
+
 /** The snooze map after "Not now" on `id`. */
 export function snoozed(map: Record<string, number>, id: string, now: number): Record<string, number> {
   const next: Record<string, number> = {};

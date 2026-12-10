@@ -12,7 +12,7 @@ import type { PairedDashcam } from '../keys';
 import { AUTH_CHAR, DASHPAL_SERVICE, PAIRING_NEW, PAIRING_OPEN, PAIRING_SETUP, STATE_FLAG, toHex, type RxFrame } from '../protocol';
 import { createDashpalSecrets, type DashpalSecrets } from '../secure';
 import { AIM_AUTO_RETRY, AIM_RETRY_BACKOFF_MS } from '../aimRetry';
-import { AIM_FIRST_MS, AIM_GIVE_UP_MS, AIM_STALL_MS, AIM_STATE_MS, BUSY_WAIT_MS, createSetupFlow, HOLD_MAX_MS, HOLD_RECONNECT_MS, PRESS_WAIT_MS, type SetupFlow, type SetupPhase, type SetupStart } from '../setup';
+import { AIM_FIRST_MS, AIM_GIVE_UP_MS, AIM_STALL_MS, AIM_STATE_MS, BUSY_WAIT_MS, createSetupFlow, HOLD_MAX_MS, HOLD_RECONNECT_MS, PRESS_WAIT_MS, type SetupDeps, type SetupFlow, type SetupPhase, type SetupStart } from '../setup';
 import type { SetupSpeed } from '../setupSpeed';
 import { createBleTransport, OP_TIMEOUT_MS, type DashcamTransport, type TransportOptions } from '../transport';
 
@@ -38,6 +38,8 @@ interface CamSpec {
 
 interface Rig {
   flow: SetupFlow;
+  /** A second flow on the same phone (the sheet opened again). */
+  another(): SetupFlow;
   ble: FakeBle;
   t: DashcamTransport;
   cams: Map<number, FakeDashcam>;
@@ -124,7 +126,7 @@ function rig(
     speedCms: () => speed.cms,
     stop: () => void (speed.stopped += 1),
   });
-  const flow = createSetupFlow({
+  const deps: SetupDeps = {
     platform,
     transport: () => t,
     requestBluetooth: async () => o.access ?? 'granted',
@@ -165,11 +167,13 @@ function rig(
       await new Promise<void>((resolve) => setImmediate(resolve));
     },
     onError: (e, ctx) => void log.push(`error:${ctx}:${e instanceof Error ? e.message : String(e)}`),
-  });
+  };
+  const flow = createSetupFlow(deps);
   flow.subscribe((p) => phases.push(p));
   const cam = (last = 0xd5) => cams.get(last)!;
   const r: Rig = {
     flow,
+    another: () => createSetupFlow(deps),
     ble,
     t,
     cams,
@@ -987,6 +991,33 @@ describe('screen 1’s outcomes', () => {
     expect(r.flow.phase().kind).toBe(kind);
   });
 
+  test('the sheet closed and opened again at once: the new setup starts once the old one has let go (its COMMAND 9 first), then pairs: one phone, done', async () => {
+    const r = rig();
+    await setUp(r, {}, { next: false });
+    expect(r.flow.phase().kind).toBe('instructions');
+    const cancelling = r.flow.cancel();
+    const again = r.another();
+    const phases: string[] = [];
+    again.subscribe((p) => void phases.push(p.kind));
+    void again.start({});
+    for (let i = 0; i < 4000 && again.phase().kind !== 'confirm'; i++) await flush();
+    await cancelling;
+    expect(r.flow.phase().kind).toBe('cancelled');
+    // the old setup's undo (COMMAND 9, the release) came before the new one's search
+    expect(r.ops().at(-1)).toBe(9);
+    const calls = r.ble.calls;
+    const released = calls.lastIndexOf(`disconnect:${idOf('android', 0xd5)}`);
+    const searched = calls.map((c) => c.startsWith('scan')).lastIndexOf(true);
+    expect(released).toBeGreaterThan(-1);
+    expect(searched).toBeGreaterThan(released);
+    again.pair();
+    for (let i = 0; i < 4000 && again.phase().kind !== 'instructions'; i++) await flush();
+    again.next();
+    for (let i = 0; i < 4000 && !END.includes(again.phase().kind); i++) await flush();
+    expect(again.phase()).toMatchObject({ kind: 'done', phones: 1 });
+    expect(r.cam().phones.size).toBe(1);
+  });
+
   test('a lingering orphan for that DashPal proves prev_id; the record is replaced, not added to', async () => {
     const r = rig({ cams: [{ last: 0xd5, phones: [{ id: Uint8Array.from([9, 9, 9, 9, 9, 9, 9, 9]), kPair: new Uint8Array(32).fill(0xcd) }] }] });
     await r.secrets.writeOrphan({ dashcamId: camOf(0xd5), phoneId: '0909090909090909', kPair: 'cd'.repeat(32) });
@@ -994,6 +1025,30 @@ describe('screen 1’s outcomes', () => {
     expect(toHex(r.cam().authWrites.find((w) => w[0] === 0x12)!.slice(10, 18))).toBe('0909090909090909');
     expect(r.cam().phones.size).toBe(1);
     expect(await r.secrets.readOrphan()).toBeNull();
+  });
+
+  const forgotten = (phoneId: string, kPair: string) => ({ dashcamId: camOf(0xd5), phoneId, kPair, peripheralId: idOf('android', 0xd5), at: 999_000 });
+
+  test('a forget that DashPal never confirmed is asked again before the search (COMMAND 4, the DashPal ends the link); the setup then pairs a new phone: one phone, the record gone', async () => {
+    const r = rig({ cams: [{ last: 0xd5, phones: [{ id: Uint8Array.from([9, 9, 9, 9, 9, 9, 9, 9]), kPair: new Uint8Array(32).fill(0xcd) }] }] });
+    await r.secrets.writeForgetPending(forgotten('0909090909090909', 'cd'.repeat(32)));
+    expect((await setUp(r)).kind).toBe('done');
+    expect(r.cam().received.filter((f) => f.type === 'COMMAND' && f.op === 4)).toHaveLength(1);
+    // the forgotten phone is gone from the DashPal before the pairing; only the new one is stored
+    expect(r.cam().phones.size).toBe(1);
+    expect(r.cam().phones.has('0909090909090909')).toBe(false);
+    expect(await r.secrets.readForgetPending()).toBeNull();
+  });
+
+  test('that DashPal out of reach for the forget: its key proves prev_id at the setup; the record is replaced, not added to, and the pending forget goes', async () => {
+    const r = rig({ cams: [{ last: 0xd5, phones: [{ id: Uint8Array.from([9, 9, 9, 9, 9, 9, 9, 9]), kPair: new Uint8Array(32).fill(0xcd) }] }] });
+    await r.secrets.writeForgetPending(forgotten('0909090909090909', 'cd'.repeat(32)));
+    r.ble.failNext('connect', { message: 'Peripheral not found' });
+    expect((await setUp(r)).kind).toBe('done');
+    expect(r.cam().received.some((f) => f.type === 'COMMAND' && f.op === 4)).toBe(false);
+    expect(toHex(r.cam().authWrites.find((w) => w[0] === 0x12)!.slice(10, 18))).toBe('0909090909090909');
+    expect(r.cam().phones.size).toBe(1);
+    expect(await r.secrets.readForgetPending()).toBeNull();
   });
 });
 

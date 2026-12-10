@@ -19,6 +19,7 @@
 // renders `phase` and calls the actions.
 import type { BluetoothAccess } from '@/core/permissions/adapters';
 
+import { completePendingForget, holdForgetAttempts, pendingForgetFor } from './forgetPending';
 import { pairFin, pairKeysV3, pairOpen, proofOk, R, type AuthRecord } from './auth';
 import { randomBytes, wipe, x25519Public } from './crypto';
 import type { PairedDashcam } from './keys';
@@ -50,6 +51,8 @@ import { createAimAutoRetry } from './aimRetry';
 
 /** Search mode: the scan for DashPals in pairing mode, and its stop after the first one heard. */
 export const SEARCH_MS = 15_000;
+/** The bound on the pending-forget connect made before a search (a DashPal out of range costs this). */
+export const FORGET_BEFORE_SEARCH_MS = 3000;
 export const SCAN_SETTLE_MS = 3000;
 export const MIN_RSSI = -80;
 /** Watching for pairing mode to open after "Press DashPal's button twice" (Set up again). */
@@ -79,6 +82,15 @@ export const AIM_STATE_MS = 450;
 /** Waiting for SETUP_RESULT after COMMAND 8, and after COMMAND 9. */
 export const SETUP_RESULT_MS = 2000;
 export const CANCEL_WAIT_MS = 1500;
+/** The longest a new setup waits for the one before it (cancelled, still undoing) to let go. */
+export const PREVIOUS_FLOW_WAIT_MS = 5000;
+
+/**
+ * The last setup run (of any flow): a new flow starts once it has finished, so a sheet closed and
+ * opened again never has two setups on one DashPal (the old one's COMMAND 9 and release would end
+ * the new one's connection).
+ */
+let lastRun: Promise<void> = Promise.resolve();
 /** The hold's phone away: the phone reconnects for this long (inside the DashPal's 60 s). */
 export const HOLD_RECONNECT_MS = 45_000;
 /** The setup hold's 10 minutes (the DashPal's `BLE_HOLD_MAX_MS`), and the countdown's last minute. */
@@ -750,7 +762,8 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     } catch (e) {
       report(e, 'keyRefused');
     }
-    const pick = orphanHere && (!ownHere || refused) ? orphanHere : ownHere;
+    const forgot = ownHere || orphanHere ? null : await pendingForgetFor(deps.secrets, d);
+    const pick = (orphanHere && (!ownHere || refused) ? orphanHere : ownHere) ?? forgot;
     return pick ? { id: hexBytes(pick.phoneId), kPair: hexBytes(pick.kPair) } : null;
   }
 
@@ -1141,6 +1154,9 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     await deps.pair(record);
     stepped = false;
     await deps.secrets.deleteOrphan().catch((e: unknown) => report(e, 'delete orphan'));
+    // A forget of this DashPal still waiting is settled: the new pairing replaced that record (its
+    // key proved prev_id) or the DashPal has the phone again under the new key either way.
+    if (await pendingForgetFor(deps.secrets, record.dashcamId)) await deps.secrets.deleteForgetPending().catch((e: unknown) => report(e, 'delete forget'));
     try {
       deps.notePhones?.(record.dashcamId, count);
     } catch (e) {
@@ -1269,6 +1285,12 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     running = true;
     cancelled = false;
     cancelAfter = false;
+    const unhold = holdForgetAttempts();
+    const previous = lastRun;
+    let ran!: () => void;
+    lastRun = new Promise<void>((resolve) => {
+      ran = resolve;
+    });
     let result: SetupPhase;
     const offDrive = deps.onDriveChange(() => {
       if (!driveOpened()) return;
@@ -1281,6 +1303,12 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     const offApp = deps.onAppState?.(onAppState) ?? (() => {});
     try {
       try {
+        let previousDone = false;
+        void previous.then(() => {
+          previousDone = true;
+        });
+        await Promise.resolve();
+        for (let n = 0; !previousDone && n * POLL_MS < PREVIOUS_FLOW_WAIT_MS; n++) await deps.sleep(POLL_MS);
         result = await body();
       } catch (e) {
         if (e instanceof DriveOpen) {
@@ -1310,7 +1338,9 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
       cancelAfter = false;
       offDrive();
       offApp();
+      unhold();
       running = false;
+      ran();
     }
     if (resumable(result)) {
       // Nothing is sent until Try again (which starts the speed watch again).
@@ -1350,6 +1380,9 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     } else if (opts.target) {
       c = { id: opts.target.peripheralId, name: opts.target.name, rssi: 0, adv: opts.target.adv };
     } else {
+      // A DashPal this phone forgot without its confirmation is asked again first (it may be this one).
+      await completePendingForget({ secrets: deps.secrets, transport: () => t, now: deps.now, sleep: deps.sleep, onError: report }, { connectMs: FORGET_BEFORE_SEARCH_MS, held: true });
+      check();
       const hits = await search(t);
       if (hits.length === 0) throw new Failed('none_nearby');
       if (hits.length === 1) c = hits[0]!;
