@@ -89,21 +89,13 @@ import type {
   SessionKind,
   VoicePort,
 } from "./player";
-import type { AlertLevel, AlertTone, HapticIntensity } from "./types";
+import type { AlertLevel, HapticIntensity } from "./types";
 
 /** The tone lengths P1 rendered (ms): L1 180, L2 300, L3 880. */
 export const TONE_MS: Readonly<Record<AlertLevel, number>> = {
   1: 180,
   2: 300,
   3: 880,
-};
-
-/** The other tones' lengths (ms), as scripts/make-tones.js renders them: the DashPal sounds. */
-export const TONE_MS_BY_TONE: Readonly<Record<AlertTone, number>> = {
-  dp_glance: 440,
-  dp_drowsy: 940,
-  dp_wake: 760,
-  dp_phone: 360,
 };
 
 /**
@@ -184,20 +176,8 @@ export function audioModeFor(
   return os === "ios" ? IOS_RESPECT_SILENT_MODE : ANDROID_RESPECT_SILENT_MODE;
 }
 
-function toneSource(level: AlertLevel, tone?: AlertTone): number {
+function toneSource(level: AlertLevel): number {
   // Static requires, so Metro bundles every file.
-  switch (tone) {
-    case "dp_glance":
-      return require("../../../assets/sounds/dp_glance.wav") as number;
-    case "dp_drowsy":
-      return require("../../../assets/sounds/dp_drowsy.wav") as number;
-    case "dp_wake":
-      return require("../../../assets/sounds/dp_wake.wav") as number;
-    case "dp_phone":
-      return require("../../../assets/sounds/dp_phone.wav") as number;
-    case undefined:
-      break;
-  }
   switch (level) {
     case 1:
       return require("../../../assets/sounds/l1.wav") as number;
@@ -344,12 +324,12 @@ export async function createExpoAlertPorts(opts: ExpoAlertPortOptions = {}): Pro
       }
     },
 
-    play(level, { volume, tone: which, startWithinMs }) {
+    play(level, { volume }) {
       tone?.finish();
       return new Promise<void>((resolve, reject) => {
         let player: ExpoAudioPlayer;
         try {
-          player = Audio.createAudioPlayer(toneSource(level, which), {
+          player = Audio.createAudioPlayer(toneSource(level), {
             keepAudioSessionActive: true,
           });
         } catch (err) {
@@ -366,7 +346,6 @@ export async function createExpoAlertPorts(opts: ExpoAlertPortOptions = {}): Pro
         const release = () => {
           settled = true;
           timers.clearTimeout(timer);
-          if (startTimer !== null) timers.clearTimeout(startTimer);
           subscription.remove();
           if (tone?.player === player) tone = null;
           try {
@@ -388,18 +367,7 @@ export async function createExpoAlertPorts(opts: ExpoAlertPortOptions = {}): Pro
           if (settled) return;
           release();
           reject(new Error("the alert tone never loaded or played"));
-        }, (which ? TONE_MS_BY_TONE[which] : TONE_MS[level]) + TONE_FINISH_MARGIN_MS);
-        // A DashPal critical must be heard at once: a tone that has neither loaded nor started by
-        // `startWithinMs` fails now, so the dashcam's buzzer takes it (a pumped timer, like the one
-        // above: in the Android background the next DashPal frame fires it).
-        const startTimer: unknown =
-          startWithinMs !== undefined && startWithinMs > 0
-            ? timers.setTimeout(() => {
-                if (settled || heard) return;
-                release();
-                reject(new Error("the alert tone did not start"));
-              }, startWithinMs)
-            : null;
+        }, TONE_MS[level] + TONE_FINISH_MARGIN_MS);
         const subscription = player.addListener(
           "playbackStatusUpdate",
           (status) => {

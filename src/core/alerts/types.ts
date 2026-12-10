@@ -5,14 +5,8 @@ import type { EventType } from '@scoring';
 /** The three tones: 1 the soft chime, 2 the warning, 3 the urgent one. */
 export type AlertLevel = 1 | 2 | 3;
 
-/** A phone-engine event, an alert the DashPal dashcam routed to the phone, or the break reminder (`src/drive/breakWatch.ts`). */
-export type AlertKind = EventType | 'dashpal' | 'break';
-
-/**
- * A tone other than the three levels (scripts/make-tones.js): the DashPal sounds, glance (eyes on
- * the road), drowsy (take a break), wake (urgent, loud) and phone (phone down). Absent: the level's tone.
- */
-export type AlertTone = 'dp_glance' | 'dp_drowsy' | 'dp_wake' | 'dp_phone';
+/** A phone-engine event or the break reminder (`src/drive/breakWatch.ts`). */
+export type AlertKind = EventType | 'break';
 
 /** How hard an alert vibrates: 1 is one short pulse, 4 the longest, heaviest pattern. */
 export type HapticIntensity = 1 | 2 | 3 | 4;
@@ -38,29 +32,19 @@ export interface AlertDecision {
   intensity?: HapticIntensity;
   /** Decided but not to be delivered. The player ignores such a decision outright. */
   suppressed?: boolean;
-  /** Plays this tone instead of the level's (the level still sets gain and the voice rule). */
-  tone?: AlertTone;
   /**
    * Re-read as the item starts, next to `deliverable()`: false drops it without touching a port
-   * (a DashPal repeat whose alert the dashcam has since stopped).
+   * (an alert whose moment passed while an earlier item played).
    */
   stillWanted?: () => boolean;
   /**
    * Speak the voice line even with the voice setting off, at any level (never on a call or
-   * vibration-only): the DashPal wake line, and the break reminder's soft tone and words.
+   * vibration-only): the break reminder's soft tone and words.
    */
   voiceAlways?: true;
   /**
-   * Keep the audio session active after this item: a continuous DashPal alert keeps music ducked
-   * between its repeats. The next item without it, or `stopCurrent()`, releases the session.
+   * Keep the audio session active after this item: a repeating speeding alert keeps music ducked
+   * between its repeats. The next item without it, `stopCurrent()` or `release(kind)` releases the session.
    */
   holdSession?: true;
-  /** Haptic only: no tone, no voice, the audio session untouched (the visual is the HUD's). */
-  silent?: true;
-  /**
-   * The tone must have loaded or started playing this long (ms) after it was asked to play, or the
-   * play fails (a DashPal critical alert: the dashcam's buzzer then takes it within about a second
-   * instead of after the tone length plus its finish margin). Absent: only that longer bound.
-   */
-  startWithinMs?: number;
 }

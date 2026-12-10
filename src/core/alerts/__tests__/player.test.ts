@@ -880,53 +880,34 @@ describe("a later alert that sounds clears the mark (final re-review n2)", () =>
   });
 });
 
-describe("DashPal decisions (tone, stillWanted, voiceAlways, holdSession, silent)", () => {
-  function toneRig() {
-    const tones: (string | undefined)[] = [];
-    const r = rig({
-      audio: {
-        play: async (level, opts) => {
-          tones.push(opts.tone);
-          r.calls.push(`play:${level}${opts.tone ? `/${opts.tone}` : ""}@${opts.volume}`);
-        },
-      },
-    });
-    return { r, tones };
-  }
-
-  it("a tone replaces the level's file but keeps the level's gain and the voice rule", async () => {
-    const { r } = toneRig();
-    await createAlertPlayer(r.deps).deliver(decision(3, { kind: "dashpal", tone: "dp_wake", voice: "Wake up" }));
-    expect(r.calls).toEqual(["activate:playback", `play:3/dp_wake@${TONE_GAIN[3]}`, `speak:Wake up@${VOICE_GAIN}`, "deactivate", "haptic:4"]);
-  });
-
+describe("stillWanted, voiceAlways and holdSession", () => {
   it("stillWanted false drops the item before any port; it is read as the item starts", async () => {
-    const { r } = toneRig();
+    const r = rig();
     const player = createAlertPlayer(r.deps);
     let wanted = true;
     const first = player.deliver(decision(2, { id: "a" }));
-    const second = player.deliver(decision(2, { id: "b", tone: "dp_glance", stillWanted: () => wanted }));
-    wanted = false; // the dashcam stopped the alert while the first item played
+    const second = player.deliver(decision(2, { id: "b", stillWanted: () => wanted }));
+    wanted = false; // its moment passed while the first item played
     await Promise.all([first, second]);
     expect(r.calls.filter((c) => c.startsWith("play"))).toEqual([`play:2@${TONE_GAIN[2]}`]);
     expect(count(r.calls, "haptic:2")).toBe(1);
   });
 
   it("voiceAlways speaks with the voice setting off, but never on a call or under vibration-only", async () => {
-    const { r } = toneRig();
+    const r = rig();
     r.flags.voice = false;
     const player = createAlertPlayer(r.deps);
-    await player.deliver(decision(3, { tone: "dp_wake", voice: "Wake up", voiceAlways: true }));
-    await player.deliver(decision(2, { id: "x", tone: "dp_glance", voice: "Eyes on the road" }));
+    await player.deliver(decision(3, { voice: "Wake up", voiceAlways: true }));
+    await player.deliver(decision(2, { id: "x", voice: "Eyes on the road" }));
     expect(r.calls.filter((c) => c.startsWith("speak"))).toEqual([`speak:Wake up@${VOICE_GAIN}`]);
     r.calls.length = 0;
     r.flags.call = true;
-    await player.deliver(decision(3, { id: "y", tone: "dp_wake", voice: "Wake up", voiceAlways: true }));
+    await player.deliver(decision(3, { id: "y", voice: "Wake up", voiceAlways: true }));
     expect(r.calls.some((c) => c.startsWith("speak"))).toBe(false);
     r.flags.call = false;
     r.flags.style = "vibration";
     r.calls.length = 0;
-    await player.deliver(decision(3, { id: "z", tone: "dp_wake", voice: "Wake up", voiceAlways: true }));
+    await player.deliver(decision(3, { id: "z", voice: "Wake up", voiceAlways: true }));
     expect(r.calls).toEqual(["haptic:4"]);
   });
 
@@ -962,15 +943,15 @@ describe("DashPal decisions (tone, stillWanted, voiceAlways, holdSession, silent
   });
 
   it("holdSession keeps the session between repeats; the next plain item or stopCurrent releases it", async () => {
-    const { r } = toneRig();
+    const r = rig();
     const player = createAlertPlayer(r.deps);
-    await player.deliver(decision(2, { tone: "dp_glance", holdSession: true, intensity: 2 }));
-    await player.deliver(decision(2, { id: "r", tone: "dp_glance", holdSession: true, intensity: 2 }));
+    await player.deliver(decision(2, { holdSession: true, intensity: 2 }));
+    await player.deliver(decision(2, { id: "r", holdSession: true, intensity: 2 }));
     expect(count(r.calls, "deactivate")).toBe(0);
     await player.stopCurrent();
     expect(count(r.calls, "deactivate")).toBe(1);
     r.calls.length = 0;
-    await player.deliver(decision(2, { id: "h", tone: "dp_glance", holdSession: true }));
+    await player.deliver(decision(2, { id: "h", holdSession: true }));
     await player.deliver(decision(1, { id: "plain" }));
     expect(count(r.calls, "deactivate")).toBe(1);
     expect(r.calls.at(-2)).toBe("deactivate");
@@ -978,129 +959,16 @@ describe("DashPal decisions (tone, stillWanted, voiceAlways, holdSession, silent
 
   it("a held item whose session failed to activate still releases (nothing is left half-open)", async () => {
     const r = rig({ audio: { activate: async () => Promise.reject(new Error("busy")) } });
-    await createAlertPlayer(r.deps).deliver(decision(2, { tone: "dp_glance", holdSession: true }));
+    await createAlertPlayer(r.deps).deliver(decision(2, { holdSession: true }));
     expect(count(r.calls, "deactivate")).toBe(1);
   });
 
-  it("silent is haptic only: no session, no tone, no voice; sound-only style makes it nothing", async () => {
-    const { r } = toneRig();
-    const player = createAlertPlayer(r.deps);
-    await player.deliver(decision(3, { kind: "dashpal", tone: "dp_wake", voice: "Wake up", voiceAlways: true, silent: true }));
-    expect(r.calls).toEqual(["haptic:4"]);
-    r.calls.length = 0;
-    r.flags.style = "sound";
-    await player.deliver(decision(2, { id: "s", silent: true }));
-    expect(r.calls).toEqual([]);
-  });
-});
-
-describe("startWithinMs (a DashPal critical's start watchdog)", () => {
-  it("reaches the tone port with the item's tone; a decision without it passes none; a bad value is dropped", async () => {
-    const seen: unknown[] = [];
-    const r = rig({
-      audio: {
-        play: async (_level, opts) => {
-          seen.push({ ...opts });
-        },
-      },
-    });
-    const player = createAlertPlayer(r.deps);
-    await player.deliver(decision(3, { kind: "dashpal", tone: "dp_wake", startWithinMs: 500 }));
-    await player.deliver(decision(2, { id: "g", kind: "dashpal", tone: "dp_glance" }));
-    await player.deliver(decision(3, { id: "x", kind: "dashpal", tone: "dp_wake", startWithinMs: Number.NaN }));
-    await player.deliver(decision(3, { id: "z", kind: "dashpal", tone: "dp_wake", startWithinMs: 0 }));
-    expect(seen).toEqual([
-      { volume: TONE_GAIN[3], tone: "dp_wake", startWithinMs: 500 },
-      { volume: TONE_GAIN[2], tone: "dp_glance" },
-      { volume: TONE_GAIN[3], tone: "dp_wake" },
-      { volume: TONE_GAIN[3], tone: "dp_wake" },
-    ]);
-  });
-
-  it("a tone that did not start is a failure: onUnavailable, the session still released", async () => {
-    const r = rig({ audio: { play: () => Promise.reject(new Error("the alert tone did not start")) } });
-    let unavailable = 0;
-    await createAlertPlayer({ ...r.deps, onUnavailable: () => (unavailable += 1) }).deliver(
-      decision(3, { kind: "dashpal", tone: "dp_wake", startWithinMs: 500 }),
-    );
-    expect(unavailable).toBe(1);
-    expect(count(r.calls, "deactivate")).toBe(1);
-  });
-
-  it("an activation that stalls fails the item at its start bound, not the 5 s step bound, and the tone is never asked for", async () => {
-    jest.useFakeTimers();
-    try {
-      const r = rig({
-        audio: {
-          activate: (kind: SessionKind) => {
-            r.calls.push(`activate:${kind}`);
-            return new Promise<void>(() => {});
-          },
-        },
-      });
-      let unavailableAt: number | null = null;
-      const t0 = Date.now();
-      const done = createAlertPlayer({ ...r.deps, onUnavailable: () => (unavailableAt = Date.now() - t0) }).deliver(
-        decision(3, { kind: "dashpal", tone: "dp_wake", startWithinMs: 500 }),
-      );
-      await jest.advanceTimersByTimeAsync(499);
-      expect(unavailableAt).toBeNull();
-      await jest.advanceTimersByTimeAsync(2);
-      expect(unavailableAt).toBe(500);
-      await jest.advanceTimersByTimeAsync(STEP_TIMEOUT_MS);
-      await done;
-      expect(r.calls.some((c) => c.startsWith("play:"))).toBe(false);
-      expect(r.calls.some((c) => c.startsWith("speak:"))).toBe(false);
-      expect(count(r.calls, "deactivate")).toBe(1);
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  it("an activation that is refused fails a start-bound item at once; one that fell back to the playback session still plays", async () => {
-    const refused = rig({ audio: { activate: () => Promise.reject(new Error("refused")) } });
-    let unavailable = 0;
-    await createAlertPlayer({ ...refused.deps, onUnavailable: () => (unavailable += 1) }).deliver(
-      decision(3, { kind: "dashpal", tone: "dp_wake", startWithinMs: 500 }),
-    );
-    expect(unavailable).toBe(1);
-    expect(refused.calls.some((c) => c.startsWith("play:"))).toBe(false);
-    const fell = rig({ audio: { activate: () => Promise.reject(Object.assign(new Error("mode"), { fellBack: true })) } });
-    let fellUnavailable = 0;
-    await createAlertPlayer({ ...fell.deps, onUnavailable: () => (fellUnavailable += 1) }).deliver(
-      decision(3, { kind: "dashpal", tone: "dp_wake", startWithinMs: 500 }),
-    );
-    expect(fellUnavailable).toBe(0);
-    expect(fell.calls).toContain(`play:3@${TONE_GAIN[3]}`);
-  });
-
-  it("without a start bound a slow activation still plays (the 5 s step bound only)", async () => {
-    jest.useFakeTimers();
-    try {
-      const r = rig({
-        audio: {
-          activate: (kind: SessionKind) => {
-            r.calls.push(`activate:${kind}`);
-            return new Promise<void>((resolve) => setTimeout(resolve, 1500));
-          },
-        },
-      });
-      let unavailable = 0;
-      const done = createAlertPlayer({ ...r.deps, onUnavailable: () => (unavailable += 1) }).deliver(decision(3));
-      await jest.advanceTimersByTimeAsync(2000);
-      await done;
-      expect(unavailable).toBe(0);
-      expect(r.calls).toContain(`play:3@${TONE_GAIN[3]}`);
-    } finally {
-      jest.useRealTimers();
-    }
-  });
 });
 
 describe("a held speeding session", () => {
   const withTones = (r: Rig) => {
     r.deps.audio.play = async (level, opts) => {
-      r.calls.push(`play:${level}${opts.tone ? `:${opts.tone}` : ""}@${opts.volume}`);
+      r.calls.push(`play:${level}@${opts.volume}`);
     };
     return r;
   };
@@ -1116,17 +984,17 @@ describe("a held speeding session", () => {
     const player = createAlertPlayer(r.deps);
     await player.deliver(decision(1, { voice: undefined, holdSession: true }));
     expect(r.calls).toEqual(["activate:playback", `play:1@${TONE_GAIN[1]}`, "haptic:1"]);
-    await player.release!("dashpal");
+    await player.release!("break");
     expect(count(r.calls, "deactivate")).toBe(0);
     await player.release!("speeding");
     expect(count(r.calls, "deactivate")).toBe(1);
     await player.release!("speeding");
     expect(count(r.calls, "deactivate")).toBe(1);
-    // A DashPal hold is not the speeding alert's to release.
-    await player.deliver(decision(1, { kind: "dashpal", voice: undefined, holdSession: true }));
+    // Another kind's hold is not the speeding alert's to release.
+    await player.deliver(decision(1, { kind: "break", voice: undefined, holdSession: true }));
     await player.release!("speeding");
     expect(count(r.calls, "deactivate")).toBe(1);
-    await player.release!("dashpal");
+    await player.release!("break");
     expect(count(r.calls, "deactivate")).toBe(2);
   });
 

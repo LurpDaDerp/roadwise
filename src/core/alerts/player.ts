@@ -10,13 +10,9 @@
 // - Alert style (`alertStyle`, the Alerts and sounds setting): `vibration` plays no tone and no
 //   voice and never activates or ducks the audio session; `sound` never vibrates; `both` (the
 //   default) does both. The voice switch still governs speech under `both` and `sound`.
-// - DashPal alerts (`src/dashcam/alerts.ts`): a decision may carry its own `tone`, a `stillWanted`
-//   read (dropped unstarted once the dashcam stopped the alert), `voiceAlways` (the wake line; also
-//   the break reminder's, which speaks over its level-1 tone),
-//   `holdSession` (the session stays active between a continuous alert's repeats), `silent`
-//   (haptic only: a routed-elsewhere alert, or a phone alert during a DashPal continuous one) and
-//   `startWithinMs` (a DashPal critical: an audio session not active by then, or then a tone not
-//   loaded or playing by then, fails, so the dashcam's buzzer takes it at once).
+// - A decision may carry a `stillWanted` read (the host's: dropped unstarted once its moment
+//   passed), `voiceAlways` (the break reminder's words over its level-1 tone) and `holdSession`
+//   (the session stays active between a speeding alert's repeats).
 // - Held sessions: a `holdSession` item leaves the session active for its kind until the next item
 //   without it, `stopCurrent()`, or `release(kind)` (the host's, once a speeding alert stops
 //   repeating) releases it.
@@ -55,7 +51,6 @@ import type {
   AlertKind,
   AlertLevel,
   AlertStyle,
-  AlertTone,
   AlertVoiceKey,
   HapticIntensity,
 } from "./types";
@@ -65,11 +60,8 @@ export type SessionKind = "respectSilent" | "playback";
 export interface AudioPort {
   /** Activate a session that ducks others; 'respectSilent' honours the silent switch, 'playback' does not. */
   activate(kind: SessionKind): Promise<void>;
-  /**
-   * Resolves when the tone finishes. `tone` replaces the level's own tone (a DashPal sound).
-   * `startWithinMs`: rejects when the tone has neither loaded nor started playing by then.
-   */
-  play(level: AlertLevel, opts: { volume: number; tone?: AlertTone; startWithinMs?: number }): Promise<void>;
+  /** Resolves when the level's tone finishes. */
+  play(level: AlertLevel, opts: { volume: number }): Promise<void>;
   stop(): Promise<void>;
   /** Deactivate so ducked audio returns to full volume. */
   deactivate(): Promise<void>;
@@ -206,12 +198,9 @@ interface Playable {
   /** Spoken (L2 and up with voice on, or any level with `voiceAlways`; never on a call) when present. */
   voice?: AlertVoiceKey;
   intensity: HapticIntensity;
-  tone?: AlertTone;
   stillWanted?: () => boolean;
   voiceAlways?: boolean;
   holdSession?: boolean;
-  silent?: boolean;
-  startWithinMs?: number;
 }
 
 interface Run {
@@ -311,9 +300,9 @@ export function createAlertPlayer(deps: AlertPlayerDeps): AlertPlayer {
     }
   }
 
-  async function step(run: Run, fn: () => Promise<void>, timeoutMs?: number): Promise<boolean> {
+  async function step(run: Run, fn: () => Promise<void>): Promise<boolean> {
     if (run.stopped) return true;
-    return bounded(fn, run, timeoutMs);
+    return bounded(fn, run);
   }
 
   function enqueue(task: (run: Run) => Promise<void>): Promise<void> {
@@ -385,41 +374,30 @@ export function createAlertPlayer(deps: AlertPlayerDeps): AlertPlayer {
     if (wanted && !read(wanted, true)) return;
     const chosen = style();
     const { level } = item;
-    if (chosen !== "vibration" && !item.silent) {
+    if (chosen !== "vibration") {
       let hold = false;
       try {
         const onCall = read(() => deps.callActive(), false);
         const kind: SessionKind = level === 1 ? sessionForL1() : "playback";
-        // An item that must start at once (a DashPal critical) gives the activation the same short
-        // bound as the tone's start, and a failed or slow activation fails it there and then (the
-        // dashcam's buzzer takes it), so it never waits out the 5 s step bound in silence.
-        const startWithin = item.startWithinMs;
-        const activated = await step(run, () => audio.activate(kind), startWithin);
-        if (!activated && startWithin !== undefined) {
-          unavailable();
-        } else {
-          const volume = (onCall ? TONE_GAIN_IN_CALL : TONE_GAIN)[level];
-          const opts: { volume: number; tone?: AlertTone; startWithinMs?: number } = { volume };
-          if (item.tone) opts.tone = item.tone;
-          if (startWithin !== undefined) opts.startWithinMs = startWithin;
-          const played = await step(run, () => audio.play(level, opts));
-          // Silent for the driver, and they must be able to see that; a sound that worked
-          // clears an earlier mark.
-          if (!activated || !played) unavailable();
-          else if (!run.stopped) available();
-          const key = item.voice;
-          // Level 1 never speaks, unless the decision must (`voiceAlways`: the break reminder).
-          if (
-            (level >= 2 || item.voiceAlways === true) &&
-            key &&
-            !onCall &&
-            (item.voiceAlways === true || read(() => deps.voiceEnabled(), true))
-          ) {
-            await step(run, () => voice.speak(key, { volume: VOICE_GAIN }));
-          }
+        const activated = await step(run, () => audio.activate(kind));
+        const volume = (onCall ? TONE_GAIN_IN_CALL : TONE_GAIN)[level];
+        const played = await step(run, () => audio.play(level, { volume }));
+        // Silent for the driver, and they must be able to see that; a sound that worked
+        // clears an earlier mark.
+        if (!activated || !played) unavailable();
+        else if (!run.stopped) available();
+        const key = item.voice;
+        // Level 1 never speaks, unless the decision must (`voiceAlways`: the break reminder).
+        if (
+          (level >= 2 || item.voiceAlways === true) &&
+          key &&
+          !onCall &&
+          (item.voiceAlways === true || read(() => deps.voiceEnabled(), true))
+        ) {
+          await step(run, () => voice.speak(key, { volume: VOICE_GAIN }));
         }
-        // A continuous DashPal alert keeps the session (and the ducking) between repeats; a stop
-        // releases it.
+        // A repeating speeding alert keeps the session (and the ducking) between repeats; a stop
+        // or `release(kind)` releases it.
         hold = item.holdSession === true && activated && !run.stopped;
       } finally {
         if (!hold) await releaseSession();
@@ -442,13 +420,9 @@ export function createAlertPlayer(deps: AlertPlayerDeps): AlertPlayer {
         intensity: decision.intensity ?? HAPTIC_INTENSITY_FOR_LEVEL[level],
       };
       if (decision.voice !== undefined) item.voice = decision.voice;
-      if (decision.tone !== undefined) item.tone = decision.tone;
       if (decision.stillWanted !== undefined) item.stillWanted = decision.stillWanted;
       if (decision.voiceAlways) item.voiceAlways = true;
       if (decision.holdSession) item.holdSession = true;
-      if (decision.silent) item.silent = true;
-      const within = decision.startWithinMs;
-      if (within !== undefined && Number.isFinite(within) && within > 0) item.startWithinMs = within;
       return enqueue((run) => play(run, item));
     },
 
