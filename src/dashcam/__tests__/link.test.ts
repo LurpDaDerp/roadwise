@@ -133,7 +133,8 @@ beforeEach(async () => {
   n = 0;
 });
 
-function rig(over: { store?: Partial<DashcamStore>; delay?: (ms: number) => Promise<void>; timersPaused?: () => boolean } = {}): Rig {
+/** `drive`: a drive records from the start (the default; DashPal alerts sound and show only then). */
+function rig(over: { store?: Partial<DashcamStore>; delay?: (ms: number) => Promise<void>; timersPaused?: () => boolean; drive?: boolean } = {}): Rig {
   const clock = { t: T0 };
   const writes: Written[] = [];
   const errors: string[] = [];
@@ -142,7 +143,8 @@ function rig(over: { store?: Partial<DashcamStore>; delay?: (ms: number) => Prom
   const player = fakePlayer();
   player.setClock(() => clock.t);
   player.countAcks(() => writes.filter((w) => w.frame.type === 'ALERT_ACK').length);
-  const ctx: LinkContext = { recording: false, driveOpen: false, foreground: true, playerAvailable: true, styleAllowsSound: true, callActive: false, buzzerToo: false };
+  const drive = over.drive !== false;
+  const ctx: LinkContext = { recording: drive, driveOpen: drive, foreground: true, playerAvailable: true, styleAllowsSound: true, callActive: false, buzzerToo: false };
   const store = { ...createDashcamStore(db), ...over.store } as DashcamStore;
   const r: Rig = {
     link: null as unknown as DashcamLink,
@@ -624,7 +626,7 @@ describe('events with no drive open', () => {
   };
 
   test('an event with no drive open is stored once, marked ignored; the cursor, ACK and STATE still reach next_seq and the phone is synced', async () => {
-    const r = rig();
+    const r = rig({ drive: false });
     await connect(r, { nextSeq: 0 });
     r.clear();
     r.rx(ev(0));
@@ -643,7 +645,7 @@ describe('events with no drive open', () => {
 
   test('reconnect mid-drive with a whole-ring replay: the copies stored before the drive stay ignored and are not duplicated; the new ones are in the drive; coverage and the sync stamp are untouched by the ignored ones', async () => {
     await createTripsRepo(db).insert({ client_trip_id: TRIP, started_at: T0, tz: 'UTC', status: 'recording' }, T0);
-    const r = rig();
+    const r = rig({ drive: false });
     await connect(r, { nextSeq: 0 });
     r.rx(ev(0));
     r.rx(ev(1));
@@ -681,7 +683,7 @@ describe('events with no drive open', () => {
   });
 
   test('the 7-day prune under a live link (one boot, one socket): the cursor never moves back, the phone stays synced, and a whole-ring replay stores nothing pruned again', async () => {
-    const r = rig();
+    const r = rig({ drive: false });
     await connect(r, { nextSeq: 0 });
     for (const s of [0, 1, 2]) r.rx(ev(s));
     await r.settle();
@@ -710,7 +712,7 @@ describe('events with no drive open', () => {
   });
 
   test('in the drive and during the drive-end catch-up (finalizing) an event is not ignored; after finalize it is; the drive state is read as the frame arrives', async () => {
-    const r = rig();
+    const r = rig({ drive: false });
     await connect(r, { nextSeq: 0 });
     openDrive(r, true);
     r.rx(ev(0)); // recording
@@ -753,19 +755,30 @@ describe('events with no drive open', () => {
 // ——— STATE: lease and context (§3.2, §3.7) ———
 
 describe('STATE (§3.2, §3.7)', () => {
-  test('can_play, buzzer_too, drive_active; local_min; ttl 30', async () => {
-    const r = rig();
+  test('can_play and drive_active only while a drive records; buzzer_too; local_min; ttl 30; a drive starting or ending sends STATE at once', async () => {
+    const r = rig({ drive: false });
     await connect(r);
     const last = () => r.sent('STATE').at(-1)!;
     r.advance(1000);
-    expect(last()).toMatchObject({ flags: STATE_FLAG.CAN_PLAY, ttlDs: 30, localMin: 615, speedCms: 0 });
+    expect(last()).toMatchObject({ flags: 0, ttlDs: 30, localMin: 615, speedCms: 0 });
     r.ctx.buzzerToo = true;
-    r.ctx.recording = true;
     r.advance(1000);
+    expect(last().flags).toBe(STATE_FLAG.BUZZER_TOO);
+    // the drive starts: the STATE goes on the tick that sees it, not at the next 900 ms
+    const before = r.sent('STATE').length;
+    r.ctx.recording = true;
+    r.ctx.driveOpen = true;
+    r.advance(1);
+    expect(r.sent('STATE')).toHaveLength(before + 1);
     expect(last().flags).toBe(STATE_FLAG.CAN_PLAY | STATE_FLAG.BUZZER_TOO | STATE_FLAG.DRIVE_ACTIVE);
+    // it ends (finalizing: no longer recording): drive_active 0 at once, can_play with it
+    r.ctx.recording = false;
+    r.advance(1);
+    expect(r.sent('STATE')).toHaveLength(before + 2);
+    expect(last().flags).toBe(STATE_FLAG.BUZZER_TOO);
   });
 
-  test('row 4: no can_play under vibration-only, on a call (the host\'s or the probe\'s), with the player unavailable, a media volume under a quarter or headphones; in the background with no drive it can play', async () => {
+  test('row 4: no can_play under vibration-only, on a call (the host\'s or the probe\'s), with the player unavailable, a media volume under a quarter or headphones, or with no drive recording; in the background during a drive it can play', async () => {
     const r = rig();
     await connect(r);
     const can = () => {
@@ -792,14 +805,16 @@ describe('STATE (§3.2, §3.7)', () => {
     expect(can()).toBe(false);
     r.audio.headphones = false;
     expect(can()).toBe(true);
-    // Neither a drive nor RoadWise in front is needed any more.
+    // RoadWise in front is not needed; a drive recording is.
     r.ctx.foreground = false;
     expect(r.link.canPlay()).toBe(true);
     expect(r.link.canPlay(true)).toBe(true);
+    r.ctx.recording = false;
+    expect(r.link.canPlay(true)).toBe(false);
   });
 
   test('speed_valid only while recording, from a row ≤ 2 s old with a fix, speed ≥ 0 and accuracy ≤ 2 m/s', async () => {
-    const r = rig();
+    const r = rig({ drive: false });
     await connect(r);
     const last = () => r.sent('STATE').at(-1)!;
     const valid = () => (last().flags & STATE_FLAG.SPEED_VALID) !== 0;
@@ -942,6 +957,42 @@ describe('STATE (§3.2, §3.7)', () => {
 // ——— §3.5 alerts on the phone ———
 
 describe('alerts (§3.5)', () => {
+  test('no drive recording: a routed ALERT is answered ALERT_ACK(0) and neither plays nor shows; a visual copy (route 0) is let go; the event is still stored', async () => {
+    const r = rig({ drive: false });
+    await connect(r);
+    r.clear();
+    r.rx(alert({ alertId: 70, sound: 1, tier: 2 }));
+    r.rx(alert({ alertId: 71, sound: 2, tier: 2, route: 0 }));
+    await r.settle();
+    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 70, outcome: 0 }]);
+    expect(r.player.played()).toEqual([]);
+    expect(r.link.snapshot().visual).toBeNull();
+    expect(r.link.continuousAlertActive()).toBe(false);
+  });
+
+  test('the drive ends while an alert sounds: ALERT_ACK(0) for the one the phone confirmed, the sound cut, nothing held or shown', async () => {
+    const r = rig();
+    await connect(r);
+    r.rx(alert({ alertId: 72, sound: 3, tier: 3 }));
+    await r.settle();
+    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 72, outcome: 1 }]);
+    expect(r.link.continuousAlertActive()).toBe(true);
+    r.ctx.recording = false;
+    r.advance(1);
+    await r.settle();
+    expect(r.sent('ALERT_ACK')).toEqual([
+      { type: 'ALERT_ACK', alertId: 72, outcome: 1 },
+      { type: 'ALERT_ACK', alertId: 72, outcome: 0 },
+    ]);
+    expect(r.link.continuousAlertActive()).toBe(false);
+    expect(r.link.snapshot().held).toBeNull();
+    // a re-send of it after the drive is answered as any other outside a drive
+    r.rx(alert({ alertId: 72, sound: 3, tier: 3, level: 1 }));
+    await r.settle();
+    expect(r.sent('ALERT_ACK').at(-1)).toEqual({ type: 'ALERT_ACK', alertId: 72, outcome: 0 });
+    expect(r.player.played()).toHaveLength(1);
+  });
+
   test('route 1 and able to play: ALERT_ACK(1) goes out before the first play, urgent; the first play speaks and vibrates at its first-play strength', async () => {
     const r = rig();
     await connect(r);
@@ -1659,16 +1710,16 @@ describe('phone-first sound routing (BLE_PROTOCOL §1, §5)', () => {
   }
   const statesIn = (r: Rig, from: number) => r.writes.filter((w) => w.frame.type === 'STATE' && w.at >= from);
 
-  test('(1) RoadWise in the background with no drive: STATE says can_play, and a routed ALERT is answered ACK(1) and played', async () => {
+  test('(1) RoadWise in the background during a drive: STATE says can_play, and a routed ALERT is answered ACK(1) and played', async () => {
     const r = rig();
     await connect(r);
     r.ctx.foreground = false;
-    // A flags change goes out in the quiet cadence, so the dashcam learns can_play from the background too.
+    // A change of can_play goes out with the drive's next STATE.
     r.ctx.styleAllowsSound = false;
-    r.advance(100);
+    r.advance(1000);
     expect(r.sent('STATE').at(-1)!.flags & STATE_FLAG.CAN_PLAY).toBe(0);
     r.ctx.styleAllowsSound = true;
-    r.advance(100);
+    r.advance(1000);
     expect(r.sent('STATE').at(-1)!.flags & STATE_FLAG.CAN_PLAY).toBe(STATE_FLAG.CAN_PLAY);
     r.clear();
     r.rx(alert({ alertId: 7, uptimeMs: uptime(r) }));
@@ -1856,9 +1907,9 @@ describe('phone-first sound routing (BLE_PROTOCOL §1, §5)', () => {
     expect(Math.abs(best!.offsetMs! - (T0 - UP))).toBeLessThanOrEqual(5);
   });
 
-  test('(8) STATE cadence: every ≥ 900 ms in front; quiet in the background with no drive (only a flags change); every ≥ 900 ms while an alert sounds, ≥ 450 ms during a critical', async () => {
+  test('(8) STATE cadence: every ≥ 900 ms in front; quiet in the background with no drive (only a flags change); every ≥ 900 ms during a drive, ≥ 450 ms during a critical', async () => {
     expect([STATE_EVERY_MS, STATE_EVERY_CRITICAL_MS]).toEqual([900, 450]);
-    const r = rig();
+    const r = rig({ drive: false });
     await connect(r);
     let from = r.clock.t + 1;
     for (let i = 0; i < 50; i++) r.advance(100);
@@ -1873,15 +1924,16 @@ describe('phone-first sound routing (BLE_PROTOCOL §1, §5)', () => {
     from = r.clock.t + 1;
     for (let i = 0; i < 600; i++) r.advance(100);
     expect(statesIn(r, from)).toEqual([]);
-    // can_play flips (vibration only): exactly one STATE.
-    r.ctx.styleAllowsSound = false;
+    // buzzer_too flips: exactly one STATE.
+    r.ctx.buzzerToo = true;
     from = r.clock.t + 1;
     for (let i = 0; i < 100; i++) r.advance(100);
-    expect(statesIn(r, from).map((w) => (w.frame as Extract<RxFrame, { type: 'STATE' }>).flags & STATE_FLAG.CAN_PLAY)).toEqual([0]);
-    r.ctx.styleAllowsSound = true;
-    r.advance(100);
+    expect(statesIn(r, from).map((w) => (w.frame as Extract<RxFrame, { type: 'STATE' }>).flags & STATE_FLAG.BUZZER_TOO)).toEqual([STATE_FLAG.BUZZER_TOO]);
 
-    // A warning sounding in the background: active again.
+    // A drive in the background with a warning sounding: active.
+    r.ctx.recording = true;
+    r.ctx.driveOpen = true;
+    r.advance(100);
     r.rx(alert({ alertId: 50, uptimeMs: uptime(r) }));
     await r.settle();
     from = r.clock.t + 1;
@@ -1914,16 +1966,18 @@ describe('phone-first sound routing (BLE_PROTOCOL §1, §5)', () => {
     }
     r.rx({ type: 'ALERT_STOP', alertId: 51, reason: 0 });
     await r.settle();
-    // Nothing sounding any more: quiet again.
+    // The drive ends, nothing sounding: one STATE (drive_active 0), then quiet again.
+    r.ctx.recording = false;
+    r.ctx.driveOpen = false;
     from = r.clock.t + 1;
     for (let i = 0; i < 100; i++) r.advance(100);
-    expect(statesIn(r, from)).toEqual([]);
+    expect(statesIn(r, from).map((w) => (w.frame as Extract<RxFrame, { type: 'STATE' }>).flags & STATE_FLAG.DRIVE_ACTIVE)).toEqual([0]);
     // Quiet asks for no wake for a STATE (only the 10-min resync and what the alerts need).
     expect(r.link.nextWakeAt()! - r.clock.t).toBeGreaterThan(60_000);
   });
 
   test('(8) quiet from the start: the first STATE after RESUME still goes out, then none', async () => {
-    const r = rig();
+    const r = rig({ drive: false });
     r.ctx.foreground = false;
     await connect(r);
     expect(r.sent('STATE')).toHaveLength(1);
@@ -2140,7 +2194,7 @@ describe('a connection that is up but dead is handed back to the transport (neve
   });
 
   test('quiet cadence: a STATE on a change of flags, its STATUS, then ten minutes with no frame and no STATE: not silence', async () => {
-    const r = rig();
+    const r = rig({ drive: false });
     await connect(r);
     r.rx(statusFrame(r));
     r.ctx.foreground = false;
@@ -2159,7 +2213,7 @@ describe('a connection that is up but dead is handed back to the transport (neve
   });
 
   test('quiet cadence: a STATE on a change of flags that nothing answers: dead after LINK_SILENT_MS', async () => {
-    const r = rig();
+    const r = rig({ drive: false });
     await connect(r);
     r.rx(statusFrame(r));
     r.ctx.foreground = false;
@@ -2167,7 +2221,7 @@ describe('a connection that is up but dead is handed back to the transport (neve
     await r.settle();
     r.rx(statusFrame(r));
     const before = r.sent('STATE').length;
-    r.ctx.playerAvailable = !r.ctx.playerAvailable;
+    r.ctx.buzzerToo = !r.ctx.buzzerToo;
     for (let i = 0; i < 100 && r.dead.length === 0; i++) {
       r.advance(100);
       await r.settle();
@@ -2181,7 +2235,7 @@ describe('a connection that is up but dead is handed back to the transport (neve
   });
 
   test('in the background (quiet cadence: STATE only on a change of flags) minutes with no frame are not silence', async () => {
-    const r = rig();
+    const r = rig({ drive: false });
     await connect(r);
     r.rx(statusFrame(r));
     r.ctx.foreground = false;

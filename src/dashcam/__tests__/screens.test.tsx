@@ -190,6 +190,17 @@ describe('Settings › DashPal', () => {
     else expect(screen.queryByTestId('dashcam-fix')).toBeNull();
   });
 
+  it.each([
+    [false, 'Connected · Waiting for a drive'],
+    [true, 'Connected · Paused'],
+  ] as const)('STATUS state 5 with a drive recording %s: "%s", no fix, an ok dot', async (recording, label) => {
+    setActiveDashcam(createFakeDashcamRuntime({ recording, link: { lifecycle: 'connected', paired: PAIRED, status: { state: 5, flags: 0, fpsX10: 0, tempC: 40, bondCount: 1, at: 1 } } }));
+    const w = await appWorld();
+    await w.render(<DashcamScreen deps={{ adapter: fakeAdapter() }} />);
+    expect(await screen.findByTestId('dashcam-status')).toHaveTextContent(label);
+    expect(screen.queryByTestId('dashcam-fix')).toBeNull();
+  });
+
   it('an older firmware answering: "Update DashPal" with its fix', async () => {
     setActiveDashcam(createFakeDashcamRuntime({ link: { lifecycle: 'needs_repair', repairCause: 'downgrade', paired: PAIRED } }));
     const w = await appWorld();

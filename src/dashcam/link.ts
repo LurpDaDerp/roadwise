@@ -173,7 +173,11 @@ export type RepairCause = 'unknown_phone' | 'downgrade' | 'update_app';
 
 /** What the phone is doing, read live each tick. */
 export interface LinkContext {
-  /** a drive is recording (host status `recording`) */
+  /**
+   * a drive is recording (host status `recording`): STATE's `drive_active`, and DashPal alerts sound
+   * and show only then (outside it `can_play` is 0, a routed ALERT is answered ALERT_ACK(0) and none
+   * is shown)
+   */
   recording: boolean;
   /**
    * a drive is open: from the Start Drive tap until its finalize has finished (host status
@@ -430,6 +434,8 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
   let visual: DashcamVisual | null = null;
   /** no frame for `STALE_MS` while an alert is held: `held` reads null until the next frame */
   let heldStale = false;
+  /** a drive was recording at the last tick (its end drops the alerts held) */
+  let wasRecording = false;
   /** the continuous alerts of the link that last dropped, for a reconnect's re-send */
   let dropped: { boot: number; at: number; entries: ContinuingAlert[] } | null = null;
   let firmware: string | null = null;
@@ -590,12 +596,22 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
     }
   }
 
-  /** The phone can play a DashPal alert now (whether a drive is open or RoadWise in front or not). */
+  /** The phone can play a DashPal alert now: only while a drive records (RoadWise in front or not). */
   function canPlayIn(c: LinkContext, fresh: boolean): boolean {
-    if (!c.playerAvailable || !c.styleAllowsSound || c.callActive) return false;
+    if (!c.recording || !c.playerAvailable || !c.styleAllowsSound || c.callActive) return false;
     if (deps.now() < failedUntil) return false;
     const p = probe(fresh);
     return !p.callActive && audible(p);
+  }
+
+  /** A drive records now (false when the context cannot be read). */
+  function recordingNow(): boolean {
+    try {
+      return deps.context().recording;
+    } catch (e) {
+      report(e, 'context');
+      return false;
+    }
   }
 
   function canPlay(fresh = false): boolean {
@@ -683,6 +699,10 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
   function tickAt(now: number, fromRow: boolean): void {
     wakeNappers();
     if (disposed) return;
+    // The drive ended: no DashPal alert sounds or shows outside it.
+    const recording = recordingNow();
+    if (wasRecording && !recording) alerts.endAll();
+    wasRecording = recording;
     const s = session;
     if (s && quiet(s, now)) {
       // The transport dropped the dead connection (the session is gone): nothing more for it.
@@ -713,17 +733,23 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
         sendResume(s, now);
       }
       // STATE once resumed (it carries the ACK too): active, every 900 ms (450 ms during a critical)
-      // and once per row while timers are paused; quiet, when its flags change. The first one always.
+      // and once per row while timers are paused; quiet, when its flags change. A drive starting or
+      // ending (`drive_active`) sends it at once in both. The first one always.
       if (s.phase === 'resumed') {
         let frame: Extract<RxFrame, { type: 'STATE' }> | null = null;
         let due = s.lastStateAt === null;
         if (!due && s.lastStateAt !== null) {
+          frame = stateFrame(now, s);
+          const changes = s.lastStateFlags === null ? -1 : frame.flags ^ s.lastStateFlags;
           if (isActive()) {
             const every = stateEvery();
-            due = now - s.lastStateAt >= every || now < s.lastStateAt || (fromRow && now - s.lastStateAt >= ROW_STATE_FLOOR_MS && timersPaused());
+            due =
+              (changes & STATE_FLAG.DRIVE_ACTIVE) !== 0 ||
+              now - s.lastStateAt >= every ||
+              now < s.lastStateAt ||
+              (fromRow && now - s.lastStateAt >= ROW_STATE_FLOOR_MS && timersPaused());
           } else {
-            frame = stateFrame(now, s);
-            due = frame.flags !== s.lastStateFlags;
+            due = changes !== 0;
           }
         }
         if (due) {
@@ -1220,6 +1246,12 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
           onEvent(f, now);
           break;
         case 'ALERT': {
+          // Outside a recording drive no DashPal alert sounds or shows: a routed one is answered
+          // ALERT_ACK(0) (the phone does not play it), a visual copy is let go.
+          if (!recordingNow()) {
+            if (f.route === 1) self.sendAlertAck(f.alertId, 0);
+            break;
+          }
           const inherit = inheritFor(s, f, now);
           if (f.route === 1 && !alerts.has(f.alertId)) {
             // No clock offset at all on this connection (no HELLO yet, a relaunched app): it can

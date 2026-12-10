@@ -180,6 +180,8 @@ export interface DashcamAlertController {
   onFallback(alertId: number, cause: number): void;
   /** Disconnect, a new boot, or a connect: the table is cleared (no ACK: the dashcam knows). */
   clear(): void;
+  /** The drive ended: every alert goes; one the phone confirmed (ACK 1) gets ALERT_ACK(0) first. */
+  endAll(): void;
   /** 3 s with no frame: playing alerts stop and owe ALERT_ACK(0). True when anything stopped. */
   stale(): boolean;
   /** The player failed during a DashPal item: ALERT_ACK(0) for it and stop. */
@@ -284,6 +286,20 @@ export function createDashcamAlerts(deps: DashcamAlertDeps): DashcamAlertControl
     if (inFlight !== null) {
       if (inFlight.alertId === e.id) stopPlayer();
     } else releaseHeld();
+  }
+
+  /** Every alert leaves the table (no ACK); a DashPal item in the player is cut. */
+  function clearTable(): void {
+    if (table.size === 0 && !inFlight) return;
+    let anyPlaying = false;
+    for (const e of table.values()) if (e.playing) anyPlaying = true;
+    for (const e of table.values()) leftTable(e);
+    table.clear();
+    gen += 1;
+    // Cut only a DashPal item in the player; between repeats, release a held session alone.
+    if (inFlight !== null) stopPlayer();
+    else if (anyPlaying) releaseHeld();
+    changed();
   }
 
   /** Stop the phone sounding `e` (it stays in the table for the visual). */
@@ -463,16 +479,13 @@ export function createDashcamAlerts(deps: DashcamAlertDeps): DashcamAlertControl
       changed();
     },
 
+    endAll() {
+      for (const e of table.values()) if (e.confirmed) silence(e, true);
+      clearTable();
+    },
+
     clear() {
-      if (table.size === 0 && !inFlight) return;
-      const anyPlaying = [...table.values()].some((e) => e.playing);
-      for (const e of table.values()) leftTable(e);
-      table.clear();
-      gen += 1;
-      // Cut only a DashPal item in the player; between repeats, release a held session alone.
-      if (inFlight !== null) stopPlayer();
-      else if (anyPlaying) releaseHeld();
-      changed();
+      clearTable();
     },
 
     stale() {

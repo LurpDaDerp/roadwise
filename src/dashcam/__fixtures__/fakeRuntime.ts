@@ -37,7 +37,7 @@ export interface FakeDashcamRuntime extends DashcamRuntime {
 
 export function createFakeDashcamRuntime(initial: Partial<Omit<DashcamState, 'link'>> & { link?: Partial<LinkSnapshot> } = {}): FakeDashcamRuntime {
   const listeners = new Set<(s: DashcamState) => void>();
-  let state: DashcamState = { buzzerToo: false, btOptIn: false, loaded: true, newPhone: false, reaim: false, ...initial, link: linkSnapshot(initial.link) };
+  let state: DashcamState = { buzzerToo: false, btOptIn: false, loaded: true, newPhone: false, reaim: false, recording: false, ...initial, link: linkSnapshot(initial.link) };
   const log: string[] = [];
   const viewListeners = new Set<(f: AimFrame | ViewStateFrame) => void>();
   const rt: FakeDashcamRuntime = {
@@ -86,6 +86,7 @@ export function createFakeDashcamRuntime(initial: Partial<Omit<DashcamState, 'li
       return { subscribed: () => listener !== null, record: (r) => listener?.(r) };
     },
     transport: () => rt.transportValue,
+    driveChanged: () => {},
     row: () => {},
     adopt: async () => {},
     estimateOn: () => false,

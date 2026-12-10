@@ -580,6 +580,16 @@ async function runLaunch(deps: BootstrapDeps, enter: (name: BootstrapStage) => v
       throw new Error(ABANDONED);
     }
     setActiveDashcam(dc);
+    // The DashPal follows the drive's status the moment it changes: STATE's drive_active (it monitors
+    // only during a drive), its alerts and its status line.
+    let driveStatus = drive.snapshot().status;
+    const stopDriveWatch = dc
+      ? drive.subscribe((s) => {
+          if (s.status === driveStatus) return;
+          driveStatus = s.status;
+          dc.driveChanged();
+        })
+      : () => {};
     // Before the boot: a drive the boot stores (native ended it while no process ran) gets its
     // recap notification; the notifier decides which are recent enough to post.
     const attach = deps.attachSummaryNotifier === undefined ? defaultSummaryNotifier : deps.attachSummaryNotifier;
@@ -637,6 +647,7 @@ async function runLaunch(deps: BootstrapDeps, enter: (name: BootstrapStage) => v
         }
       }
       const release = async (): Promise<void> => {
+        stopDriveWatch();
         stopSpeechWarm();
         unmountDiagnostics();
         await notifier?.settled?.().catch((error: unknown) => onError(error, 'summary notifier'));
@@ -658,6 +669,7 @@ async function runLaunch(deps: BootstrapDeps, enter: (name: BootstrapStage) => v
       // may post, and it lets go of native, leaving its drive recording for the next launch to take
       // in, so a Retry's host is the only one listening.
       try {
+        stopDriveWatch();
         stopSpeechWarm();
         unmountDiagnostics();
         notifier?.detach();
@@ -878,8 +890,8 @@ function defaultSummaryNotifier(host: DriveHost, db: Db): LaunchSummaryNotifier 
 
 /**
  * The DashPal runtime over the process transport (created only when a dashcam is paired or setup
- * runs, so nothing touches Bluetooth for a driver without one). The phone plays DashPal alerts with
- * or without a drive open, and its player counts as available whenever the alert ports loaded: a
+ * runs, so nothing touches Bluetooth for a driver without one). The phone plays DashPal alerts only
+ * while a drive records (the link's rule), and its player counts as available whenever the alert ports loaded: a
  * sound that failed holds the link's 30 s "cannot play" and no longer. (The host's
  * `alertsAvailable` stays set for the rest of a drive until a sound plays, and a DashPal alert
  * refused for it could never clear it.) On Android the runtime also drives the DashPal link service

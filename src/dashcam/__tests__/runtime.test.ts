@@ -682,21 +682,22 @@ describe('phone-first sound: the audio probe and the Android DashPal link servic
     return { rt, ble, appState, errors, clock };
   }
 
-  test("iOS: the drive host's call flag counts only while a drive records; outside one the probe decides (a flag left on by a call that outlasted the drive never withholds alerts)", async () => {
+  test("iOS: no drive recording, nothing plays; during a drive the host's call flag and the probe both withhold alerts", async () => {
     await createSettingsRepo(db).set(PAIRED_KEY, PAIRED);
-    const host = { recording: false, driveOpen: false, playerAvailable: true, callActive: true };
+    const host = { recording: false, driveOpen: false, playerAvailable: true, callActive: false };
     let call = false;
     const r = svcRig({ platform: 'ios', host, audio: () => ({ callActive: call, volume: 1, headphones: false }) });
     await r.rt.ready;
-    // The host's flag is stale (the call ended after the drive's capture stopped): the phone plays.
+    expect(r.rt.link.canPlay(true)).toBe(false);
+    host.recording = true;
+    host.driveOpen = true;
     expect(r.rt.link.canPlay(true)).toBe(true);
     // A call up now: the probe says so.
     call = true;
     expect(r.rt.link.canPlay(true)).toBe(false);
     call = false;
-    // While a drive records, the capture's flag counts too.
-    host.recording = true;
-    host.driveOpen = true;
+    // The capture's flag counts too.
+    host.callActive = true;
     expect(r.rt.link.canPlay(true)).toBe(false);
     host.callActive = false;
     expect(r.rt.link.canPlay(true)).toBe(true);
@@ -709,6 +710,7 @@ describe('phone-first sound: the audio probe and the Android DashPal link servic
     const clock = { t: 1_791_600_000_000 };
     const r = svcRig({
       clock,
+      host: { recording: true, driveOpen: true, playerAvailable: true, callActive: false },
       audio: () => {
         reads += 1;
         if (fail) throw new Error('no audio manager');
@@ -953,7 +955,7 @@ describe('phone-first sound: the audio probe and the Android DashPal link servic
     r.rt.dispose();
   });
 
-  test('Android in the background with no drive recording: "can play" only while the link service runs (in front, or recording, it never matters); iOS never asks', async () => {
+  test('Android: no drive recording, nothing plays, in front or not, link service or not; a drive recording plays in the background (its capture keeps the process and its audio); iOS likewise', async () => {
     await createSettingsRepo(db).set(PAIRED_KEY, PAIRED);
     const svc = fakeService();
     svc.st.allowStart = false;
@@ -961,29 +963,20 @@ describe('phone-first sound: the audio probe and the Android DashPal link servic
     const r = svcRig({ service: svc, host });
     await r.rt.ready;
     await flush();
-    expect(svc.st.running).toBe(false);
-    // In front: the app plays whatever the service does.
-    expect(r.rt.link.canPlay(true)).toBe(true);
-    // In the background (a headless restart, a refused start, the service killed): the buzzer.
+    expect(r.rt.link.canPlay(true)).toBe(false);
+    svc.st.running = true;
     r.appState.emit('background');
     expect(r.rt.link.canPlay(true)).toBe(false);
-    // A drive recording keeps its own capture service: it can play.
+    svc.st.running = false;
     host.recording = true;
     host.driveOpen = true;
     expect(r.rt.link.canPlay(true)).toBe(true);
-    // The drive finalizing (open, no longer recording) without the service: the buzzer.
+    // The drive finalizing (open, no longer recording): nothing plays.
     host.recording = false;
     expect(r.rt.link.canPlay(true)).toBe(false);
-    host.driveOpen = false;
-    svc.st.running = true;
-    expect(r.rt.link.canPlay(true)).toBe(true);
-    // A running() that throws reads as not running, and is reported.
-    svc.st.runningThrows = true;
-    expect(r.rt.link.canPlay(true)).toBe(false);
-    expect(r.errors.some((e) => e.startsWith('link service: running'))).toBe(true);
     r.rt.dispose();
     const ios = fakeService();
-    const r2 = svcRig({ platform: 'ios', service: ios, foreground: false });
+    const r2 = svcRig({ platform: 'ios', service: ios, foreground: false, host: { recording: true, driveOpen: true, playerAvailable: true, callActive: false } });
     await r2.rt.ready;
     expect(r2.rt.link.canPlay(true)).toBe(true);
     r2.rt.dispose();

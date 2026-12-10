@@ -283,12 +283,12 @@ describe('DashPal alerts with JS timers paused (Android, app in the background, 
   });
 });
 
-describe('DashPal alerts with no drive open (Android, app in the background, the DashPal link service keeping the process alive)', () => {
+describe('DashPal alerts on the dashcam\'s frames alone (Android, app in the background, JS timers paused, no drive row in between)', () => {
   const STATUS = (r: Rig): TxFrame => ({ type: 'STATUS', uptimeMs: r.uptime(), state: 3, flags: STATUS_FLAG.LIVE, fpsX10: 150, tempC: 40, bondCount: 1 });
   const states = (r: Rig, from: number) => r.writes.filter((w) => w.frame.type === 'STATE' && w.at >= from);
 
   it('a routed glance: the wake lock first, ACK(1) and the first play in the same frame, repeats only on the dashcam frames (at the first one 2.5 s on)', async () => {
-    const r = await rig({ drive: false });
+    const r = await rig({ drive: true });
     await connect(r);
     background(r);
     const t0 = r.now();
@@ -313,7 +313,7 @@ describe('DashPal alerts with no drive open (Android, app in the background, the
     expect(r.holds.length).toBeGreaterThanOrEqual(5);
   });
 
-  it('nothing sounding: no STATE between the frames (quiet); sounding: STATE ≥ 900 ms apart; a critical: every frame (500 ms)', async () => {
+  it('no drive: no STATE between the frames (quiet), a routed ALERT answered ACK(0) and never played; a drive: STATE ≥ 900 ms apart, a critical: every frame (500 ms)', async () => {
     const r = await rig({ drive: false });
     await connect(r);
     background(r);
@@ -324,7 +324,19 @@ describe('DashPal alerts with no drive open (Android, app in the background, the
       await flushMicrotasks();
     }
     expect(states(r, from)).toEqual([]);
+    r.frame({ type: 'ALERT', alertId: 20, sound: SOUND.GLANCE, tier: 2, level: 0, mode: 1, route: 1, uptimeMs: r.uptime() });
+    await flushMicrotasks();
+    expect(r.tones).toEqual([]);
+    for (let i = 0; i < 4; i++) {
+      r.advance(2000);
+      r.frame(STATUS(r));
+      await flushMicrotasks();
+    }
+    expect(states(r, from)).toEqual([]);
 
+    // A drive starts (in the background): drive_active at the next frame, then the drive's cadence.
+    r.ctx.recording = true;
+    r.ctx.driveOpen = true;
     r.frame({ type: 'ALERT', alertId: 21, sound: SOUND.GLANCE, tier: 2, level: 0, mode: 1, route: 1, uptimeMs: r.uptime() });
     await flushMicrotasks();
     from = r.now();
@@ -352,11 +364,11 @@ describe('DashPal alerts with no drive open (Android, app in the background, the
     gaps = st.slice(1).map((w, i) => w.at - st[i]!.at);
     expect(st.length).toBe(10);
     for (const g of gaps) expect(g).toBe(500);
-    expect(alertAcks(r).map((w) => w.frame.outcome)).toEqual([1, 1]);
+    expect(alertAcks(r).map((w) => w.frame.outcome)).toEqual([0, 1, 1]);
   });
 
   it('a one-shot whose tone never loads: ACK(0) within its 3 s keep window, on a STATUS frame alone', async () => {
-    const r = await rig({ drive: false });
+    const r = await rig({ drive: true });
     await connect(r);
     background(r);
     nativeAudio.next.push('never');
@@ -378,7 +390,7 @@ describe('DashPal alerts with no drive open (Android, app in the background, the
   });
 
   it('a critical whose tone never starts: ACK(0) at the first frame 500 ms or more after the play call; "cannot" for 30 s after', async () => {
-    const r = await rig({ drive: false });
+    const r = await rig({ drive: true });
     await connect(r);
     background(r);
     nativeAudio.next.push('never');

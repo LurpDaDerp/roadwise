@@ -242,16 +242,20 @@ describe('phone-first sound wiring (bootstrap → the DashPal runtime → drive-
     return { rt, native, ble, cam, errors: d.errors, source: d.source };
   }
 
-  test('the player counts as available whenever the ports loaded, with or without a drive: a failed sound means "cannot play" for 30 s and no longer, also during a drive', async () => {
+  /** Start opens the wait; the capture's rows confirm the drive (10 mph held 15 s). */
+  async function record(rt: Awaited<ReturnType<typeof android>>['rt'], source: Awaited<ReturnType<typeof android>>['source'], t0: number): Promise<void> {
+    expect(await rt.drive.start()).toEqual({ ok: true, waiting: true });
+    source.loadTrace(rows(30, { t0 }));
+    while (source.step()) await rt.drive.settled();
+    expect(rt.drive.snapshot().status).toBe('recording');
+  }
+
+  test('DashPal alerts play only during a drive; the player counts as available whenever the ports loaded: a failed sound means "cannot play" for 30 s and no longer', async () => {
     const t = { now: clock };
     const { rt, source } = await android(false, () => t.now);
     rt.drive.reportAlertsUnavailable();
-    expect(rt.dashcam!.link.canPlay(true)).toBe(true);
-    // Start opens the wait; the capture's rows confirm the drive (10 mph held 15 s).
-    expect(await rt.drive.start()).toEqual({ ok: true, waiting: true });
-    source.loadTrace(rows(30, { t0: t.now }));
-    while (source.step()) await rt.drive.settled();
-    expect(rt.drive.snapshot().status).toBe('recording');
+    expect(rt.dashcam!.link.canPlay(true)).toBe(false);
+    await record(rt, source, t.now);
     expect(rt.dashcam!.link.canPlay(true)).toBe(true);
     // A DashPal sound fails during the drive: the host's flag stays set for the rest of the drive
     // (no DashPal sound plays to clear it), the link's rule holds 30 s.
@@ -265,7 +269,28 @@ describe('phone-first sound wiring (bootstrap → the DashPal runtime → drive-
     expect(rt.drive.snapshot().alertsAvailable).toBe(false);
     expect(rt.dashcam!.link.canPlay(true)).toBe(true);
     await rt.drive.end();
+    expect(rt.dashcam!.link.canPlay(true)).toBe(false);
     await rt.stop();
+  });
+
+  test('the drive\'s status reaches DashPal the moment it changes (recording, finalizing, idle): the runtime ticks the link (STATE drive_active) and its state\'s recording follows', async () => {
+    const t = { now: clock };
+    const { rt, source } = await android(false, () => t.now);
+    const dc = rt.dashcam!;
+    const seen: boolean[] = [];
+    const changed = jest.spyOn(dc, 'driveChanged').mockImplementation(() => void seen.push(dc.state().recording));
+    expect(dc.state().recording).toBe(false);
+    await record(rt, source, t.now);
+    expect(seen.at(-1)).toBe(true);
+    const calls = changed.mock.calls.length;
+    await rt.drive.end();
+    expect(changed.mock.calls.length).toBeGreaterThan(calls);
+    expect(seen.at(-1)).toBe(false);
+    expect(dc.state().recording).toBe(false);
+    // one call per status change, never two for the same status
+    expect(seen.length).toBeLessThanOrEqual(4);
+    await rt.stop();
+    changed.mockRestore();
   });
 
   test('the ports did not load: no sound with or without a drive', async () => {
@@ -283,7 +308,9 @@ describe('phone-first sound wiring (bootstrap → the DashPal runtime → drive-
   });
 
   test('the audio probe is drive-sense audioOutputState: a quiet phone cannot play', async () => {
-    const { rt, native } = await android(false);
+    const t = { now: clock };
+    const { rt, native, source } = await android(false, () => t.now);
+    await record(rt, source, t.now);
     native.setAudioOutput({ volume: 0.1 });
     expect(rt.dashcam!.link.canPlay(true)).toBe(false);
     native.setAudioOutput({ volume: 0.8, headphones: true });
@@ -293,6 +320,7 @@ describe('phone-first sound wiring (bootstrap → the DashPal runtime → drive-
     native.setAudioOutput({ callActive: false });
     expect(rt.dashcam!.link.canPlay(true)).toBe(true);
     expect(native.queries).toContain('audioOutputState');
+    await rt.drive.end();
     await rt.stop();
   });
 

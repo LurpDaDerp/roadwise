@@ -8,6 +8,8 @@ export type DashcamStatusKind =
   | 'unpaired'
   | 'monitoring'
   | 'calibrating'
+  | 'standby'
+  | 'paused'
   | 'connected'
   | 'not_in_range'
   | 'bluetooth_off'
@@ -53,6 +55,11 @@ function linkStatus(state: DashcamState | null): Omit<DashcamStatus, 'reaim'> {
       const st = link.status?.state;
       if (st === DASHCAM_STATE.MONITORING) return { kind: 'monitoring', label: s.status.monitoring, fix: null, dot: 'ok' };
       if (st === DASHCAM_STATE.CALIBRATING) return { kind: 'calibrating', label: s.status.calibrating, fix: null, dot: 'ok' };
+      // Paused: outside a drive DashPal stands by (it watches only during one); during a drive it
+      // pauses only when it gets too hot.
+      if (st === DASHCAM_STATE.PAUSED) {
+        return state?.recording === true ? { kind: 'paused', label: s.status.paused, fix: null, dot: 'ok' } : { kind: 'standby', label: s.status.standby, fix: null, dot: 'ok' };
+      }
       return { kind: 'connected', label: s.status.connected, fix: null, dot: 'ok' };
     }
     default:

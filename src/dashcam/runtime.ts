@@ -51,6 +51,8 @@ export interface DashcamState {
   newPhone: boolean;
   /** the paired DashPal's camera needs re-aiming (its STATUS bit 7, kept here while it is off: `dashcam.reaim`) */
   reaim: boolean;
+  /** a drive records now (the drive host's `recording`): DashPal monitors only then */
+  recording: boolean;
 }
 
 export interface DashcamRuntime {
@@ -61,6 +63,12 @@ export interface DashcamRuntime {
   /** The process transport, created on first use; null when Bluetooth is unavailable in this build. */
   transport(): DashcamTransport | null;
   // ——— the drive host's hooks ———
+  /**
+   * The drive host's status changed (recording started, finalizing, idle): the STATE goes at once
+   * with its new `drive_active`, a drive starting tries a waiting reconnect now, and the state's
+   * `recording` follows.
+   */
+  driveChanged(): void;
   /** `replay`: a journal row taken in again (the past): it counts toward neither STATE nor the coverage. */
   row(row: FeatureRow, drive: { clientTripId: string | null; recording: boolean; dryRun: boolean; replay?: boolean }): void;
   /** A drive continued after a relaunch: reload its coverage totals. */
@@ -276,29 +284,14 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
     }
   }
 
-  /**
-   * Android, RoadWise in the background with no drive recording: the phone can sound a DashPal alert
-   * only while the DashPal link service runs (it keeps the process running and gives it audio focus;
-   * a drive's capture service does the same while one records). Without it, "cannot": the buzzer.
-   */
-  function backgroundSoundHeld(h: DashcamHostView): boolean {
-    const port = deps.linkService;
-    if (deps.platform !== 'android' || !port || foreground || h.recording) return true;
-    try {
-      return port.running();
-    } catch (e) {
-      report(e, 'link service');
-      return false;
-    }
-  }
-
   const context = (): LinkContext => {
     const h = deps.host();
     return {
       recording: h.recording,
       driveOpen: h.driveOpen,
       foreground,
-      playerAvailable: h.playerAvailable && backgroundSoundHeld(h),
+      // DashPal alerts play only while a drive records, when its capture keeps the process and its audio.
+      playerAvailable: h.playerAvailable,
       styleAllowsSound: deps.styleAllowsSound(),
       // Android has no call signal the app can rely on (plan §7.3): only iOS reports one, and only
       // while a drive records (its capture watches calls). Outside a drive the host's flag is the
@@ -369,7 +362,17 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
       loaded,
       newPhone: phones?.notice === true && phones.dashcamId === pairedId,
       reaim: reaimFor !== null && reaimFor === pairedId,
+      recording: hostRecording(),
     };
+  }
+
+  function hostRecording(): boolean {
+    try {
+      return deps.host().recording;
+    } catch (e) {
+      report(e, 'host');
+      return false;
+    }
   }
 
   function notify(): void {
@@ -605,6 +608,19 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
     },
     link,
     transport: getTransport,
+
+    driveChanged() {
+      if (disposed) return;
+      const recording = hostRecording();
+      // A drive starting: a reconnect that waits (a soft repair, a backoff) tries at once.
+      if (recording && !lastRecording) {
+        transport?.retryNow();
+        void retryKey();
+      }
+      lastRecording = recording;
+      link.tick();
+      notify();
+    },
 
     row(row, drive) {
       // A drive starting: a reconnect that waits (a soft repair, a backoff) tries at once.

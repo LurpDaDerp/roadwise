@@ -18,6 +18,10 @@ export const dashpalCopy = {
       connected: 'Connected',
       monitoring: 'Connected · Monitoring',
       calibrating: 'Connected · Calibrating',
+      /** STATUS state 5 outside a drive: DashPal watches only during a drive */
+      standby: 'Connected · Waiting for a drive',
+      /** STATUS state 5 during a drive (it pauses when it gets too hot) */
+      paused: 'Connected · Paused',
       notInRange: 'Not in range',
       bluetoothOff: 'Bluetooth is off',
       notAllowed: 'Bluetooth not allowed',
