@@ -439,8 +439,13 @@ describe('the states and Next', () => {
     expect(hint()).toHaveTextContent('The picture stopped. Hold on…');
   });
 
+  it('an older firmware\'s moving stop reads as busy: never a stop-the-car message', async () => {
+    await show(<Screen f={feed()} status="refused" reason="moving" onRetry={jest.fn()} />);
+    expect(screen.getByTestId('wizard-aim-refused')).toHaveTextContent('DashPal’s camera is busy. Try again in a moment.');
+    expect(screen.queryByText(/Stop the car/)).toBeNull();
+  });
+
   it.each([
-    ['moving', 'Stop the car to aim DashPal.', true],
     ['drive', 'Finish your drive first.', false],
     ['budget', 'You’ve used up the aiming time for now. Press DashPal’s button twice to aim it again.', false],
     ['busy', 'DashPal’s camera is busy. Try again in a moment.', true],

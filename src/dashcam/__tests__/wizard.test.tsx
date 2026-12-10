@@ -303,8 +303,8 @@ describe('the steps', () => {
     expect(screen.getByTestId('wizard-aim-title').props.accessibilityLabel).toBe(`Step 3 of ${STEP_COUNT}. Aim DashPal`);
     expect(screen.getByTestId('aim-video')).toBeOnTheScreen();
     expect(screen.getByTestId('aim-hint')).toHaveTextContent('Starting the camera…');
-    await s.to({ kind: 'aim', status: 'refused', reason: 'moving', holdLeftS: 42, reconnecting: true });
-    expect(screen.getByTestId('wizard-aim-refused')).toHaveTextContent('Stop the car to aim DashPal.');
+    await s.to({ kind: 'aim', status: 'refused', reason: 'busy', holdLeftS: 42, reconnecting: true });
+    expect(screen.getByTestId('wizard-aim-refused')).toHaveTextContent('DashPal’s camera is busy. Try again in a moment.');
     expect(screen.getByTestId('wizard-hold-left')).toHaveTextContent('Finish setup within 0:42');
     expect(screen.getByTestId('wizard-hold-left').props.accessibilityLiveRegion).toBeUndefined();
     expect(screen.getByTestId('wizard-reconnecting')).toHaveTextContent('Reconnecting…');

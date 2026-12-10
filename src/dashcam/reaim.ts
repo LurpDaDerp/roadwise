@@ -15,7 +15,7 @@
 import type { DashcamLink } from './link';
 import { AIM_ARG, COMMAND, viewReason, type AimFrame, type ViewReason } from './protocol';
 import type { DashcamTransport } from './transport';
-import { createAimAutoRetry } from './aimRetry';
+import { aimStop, createAimAutoRetry } from './aimRetry';
 import { createCompactStart, createViewAssembler, type ViewOrient } from './view';
 
 /** No image this long after the start, or this long after the last one: stalled (the start sent again, every `REAIM_STALL_MS`). */
@@ -27,8 +27,8 @@ export const REAIM_GIVE_UP_MS = 10_000;
 export const REAIM_TICK_MS = 250;
 /** The firmware that streams to a paired phone (`dms-core 3.6`). */
 export const REAIM_MIN_FIRMWARE: readonly [number, number] = [3, 6];
-/** The refusals Try again can help with (mtu cannot change; the others can, once the car stops or a moment later). */
-export const REAIM_RETRY: readonly ViewReason[] = ['moving', 'drive', 'budget', 'busy', 'camera', 'memory', 'no_state', 'not_allowed', 'hold_ended', 'ok'];
+/** The refusals Try again can help with (mtu cannot change; the others can, once the drive ends or a moment later). */
+export const REAIM_RETRY: readonly ViewReason[] = ['drive', 'budget', 'busy', 'camera', 'memory', 'no_state', 'not_allowed', 'hold_ended', 'ok'];
 
 /** idle: not started; offline: no link to the DashPal (the picture starts once it is up); unsupported: firmware before 3.6. */
 export type ReaimStatus = 'idle' | 'offline' | 'unsupported' | 'starting' | 'live' | 'stalled' | 'refused';
@@ -146,7 +146,7 @@ export function createReaimFlow(deps: ReaimDeps): ReaimFlow {
     compactStart.answered();
     streamOn = f.on === 1;
     if (streamOn) everOn = true;
-    else if (f.reason !== 0) refusal = viewReason(f.reason);
+    else if (f.reason !== 0) refusal = aimStop(viewReason(f.reason));
   });
 
   /** The BLE steps run in the order asked, never two at once. */

@@ -2,6 +2,7 @@ import { View } from 'react-native';
 
 import { Button, Text, useTheme } from '@/ui';
 
+import { aimStop } from '../../aimRetry';
 import { dashpalCopy } from '../../copy';
 import type { ViewReason } from '../../protocol';
 import { AIM_RETRY, type AimStatus, type SetupFlow } from '../../setup';
@@ -12,7 +13,7 @@ import { StepTitle } from './StepTitle';
 const copy = dashpalCopy.wizard;
 
 /** The words for a refused or stopped picture. */
-export const refusalText = (reason: ViewReason | null): string => copy.aim.refused[reason ?? 'camera'];
+export const refusalText = (reason: ViewReason | null): string => copy.aim.refused[aimStop(reason ?? 'camera')];
 
 /**
  * Screen 3: DashPal's live picture to aim it by (`AimView`), the refusal in words with Try again

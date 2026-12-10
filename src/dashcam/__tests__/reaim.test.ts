@@ -193,12 +193,24 @@ test('Done while a restart waits: the restart never runs', async () => {
   expect(r.subs).toEqual(['sub', 'unsub']);
 });
 
-test('a refusal: refused with its reason, the picture listener gone; Try again starts it once more', async () => {
+test('an older firmware\'s moving stop (code 2) is a quiet restart, as busy: stalled, never refused for the car\'s speed', async () => {
   const r = rig();
   await r.flow.start();
   r.view({ type: 'VIEW_STATE', on: 0, reason: 2, leftS: 600 });
   await r.advance(250);
-  expect(r.flow.phase()).toMatchObject({ status: 'refused', reason: 'moving' });
+  expect(r.flow.phase()).toMatchObject({ status: 'stalled', reason: null });
+  await r.advance(1000);
+  expect(r.sent.filter((c) => c === START).length).toBeGreaterThanOrEqual(2);
+  expect(r.flow.phase().reason).not.toBe('moving');
+  await r.flow.close();
+});
+
+test('a refusal: refused with its reason, the picture listener gone; Try again starts it once more', async () => {
+  const r = rig();
+  await r.flow.start();
+  r.view({ type: 'VIEW_STATE', on: 0, reason: 3, leftS: 600 });
+  await r.advance(250);
+  expect(r.flow.phase()).toMatchObject({ status: 'refused', reason: 'drive' });
   expect(r.subs.at(-1)).toBe('unsub');
   await r.flow.start();
   expect(r.flow.phase().status).toBe('starting');

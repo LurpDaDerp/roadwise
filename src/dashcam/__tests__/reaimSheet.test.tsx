@@ -84,7 +84,7 @@ test('the body scrolls inside the sheet, so Done and Try again stay in reach wit
   const { rt } = connected();
   await renderSheet();
   await waitFor(() => expect(rt.log).toContain('command:10:3'));
-  await act(async () => rt.viewFrame({ type: 'VIEW_STATE', on: 0, reason: 2, leftS: 600 }));
+  await act(async () => rt.viewFrame({ type: 'VIEW_STATE', on: 0, reason: 3, leftS: 600 }));
   await screen.findByTestId('reaim-retry');
   const scrolls = (id: string): boolean => {
     for (let n = screen.getByTestId(id).parent; n; n = n.parent) {
@@ -101,12 +101,22 @@ test('a refusal Try again can help with offers it, and it asks once more', async
   const { rt } = connected();
   await renderSheet();
   await waitFor(() => expect(rt.log).toContain('command:10:3'));
-  await act(async () => rt.viewFrame({ type: 'VIEW_STATE', on: 0, reason: 2, leftS: 600 }));
-  expect(await screen.findByTestId('reaim-refused')).toHaveTextContent(copy.refused.moving);
+  await act(async () => rt.viewFrame({ type: 'VIEW_STATE', on: 0, reason: 3, leftS: 600 }));
+  expect(await screen.findByTestId('reaim-refused')).toHaveTextContent(copy.refused.drive);
   await act(async () => {
     fireEvent.press(screen.getByTestId('reaim-retry'));
   });
   await waitFor(() => expect(rt.log.filter((c) => c === 'command:10:3')).toHaveLength(2));
+});
+
+test('an older firmware\'s stop for the car\'s speed (code 2) restarts quietly: no refusal, never a stop-the-car message', async () => {
+  const { rt } = connected();
+  await renderSheet();
+  await waitFor(() => expect(rt.log).toContain('command:10:3'));
+  await act(async () => rt.viewFrame({ type: 'VIEW_STATE', on: 0, reason: 2, leftS: 600 }));
+  await waitFor(() => expect(rt.log.filter((c) => c === 'command:10:3').length).toBeGreaterThanOrEqual(2));
+  expect(screen.queryByTestId('reaim-refused')).toBeNull();
+  expect(screen.queryByText(/Stop the car/)).toBeNull();
 });
 
 test('firmware before 3.6: no picture asked, the update said; Done recalibrates', async () => {

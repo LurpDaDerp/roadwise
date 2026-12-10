@@ -3,6 +3,7 @@ import { AppState, View } from 'react-native';
 
 import { Button, Sheet, Text, useTheme } from '@/ui';
 
+import { aimStop } from '../aimRetry';
 import { dashpalCopy } from '../copy';
 import { createReaimFlow, REAIM_RETRY, type ReaimFlow, type ReaimPhase } from '../reaim';
 import type { DashcamRuntime } from '../runtime';
@@ -17,7 +18,7 @@ const copy = dashpalCopy.screen.reaim;
 export function reaimText(p: ReaimPhase): string | null {
   if (p.status === 'offline') return copy.offline;
   if (p.status === 'unsupported') return copy.unsupported;
-  if (p.status === 'refused') return copy.refused[p.reason ?? 'camera'];
+  if (p.status === 'refused') return copy.refused[aimStop(p.reason ?? 'camera')];
   return null;
 }
 
