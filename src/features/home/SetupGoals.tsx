@@ -1,9 +1,12 @@
 /**
  * Home's "Get set up" row: a few one-time things, each a tile in a row that scrolls sideways
  * (emergency contacts, your places, your car on a build with the car link, DashPal, a first
- * friend, permit hours: done once Permit mode is on). A tap opens its screen. Each tile has a ✕ in its top right corner, a check once its goal
- * is done (the tile then moves to the end); either removes the tile for good (until a sign-out). The
- * row goes once every goal is done or every tile is removed, and never shows during a drive.
+ * friend, permit hours). A tap opens its screen. Each tile has a ✕ in its top right corner, a check once its goal
+ * is done (the tile then moves to the end), both muted and the same size; either removes the tile for good
+ * (until a sign-out). While Permit mode is on, the permit tile's ring fills with the hours that count
+ * toward the hours needed (day and night), and it has neither until those hours are met (then a check)
+ * or Permit mode is turned off (then a ✕ again); it shows even if its ✕ removed it before. The row goes
+ * once every goal is done or every shown tile is removed, and never shows during a drive.
  */
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
@@ -21,7 +24,8 @@ import { useEmergencyContacts } from '@/features/emergency/useEmergencyContacts'
 import { FRIENDS_ADD_HREF } from '@/features/leagues/routes';
 import { PLACES_QUERY, usePlaces } from '@/features/places/usePlaces';
 import { SETTINGS_HREFS } from '@/features/settings/routes';
-import { usePermitPrefs } from '@/features/permit/usePermit';
+import { creditedMinutes, hoursMet, hoursNeededOf, hoursText, startingMinutes, targetsOf, targetText } from '@/features/permit/log';
+import { usePermitPrefs, usePracticeLog } from '@/features/permit/usePermit';
 import { useFriends } from '@/features/social/api';
 import { Card, ProgressRing, Text, useFontScale, useTheme } from '@/ui';
 
@@ -44,6 +48,12 @@ export type SetupGoalId = 'emergency' | 'places' | 'car' | 'dashpal' | 'friend' 
 export interface SetupGoal {
   id: SetupGoalId;
   done: boolean;
+  /** How far along an open goal is, from 0 to 1 (0 when left out). */
+  progress?: number;
+  /** The tile's own line and its spoken form, in place of the goal's usual line. */
+  line?: { shown: string; spoken: string };
+  /** Can't be removed (no ✕) and shows even if removed before: permit hours being logged. */
+  pinned?: boolean;
 }
 
 /** A tile's width at the default text size; it grows with larger text, up to 1.6 times. */
@@ -79,7 +89,7 @@ export function orderGoals(goals: readonly SetupGoal[]): SetupGoal[] {
  */
 const selectDashpalPaired = (s: DashcamState | null): boolean | null => (s === null ? false : s.loaded ? s.link.paired != null : null);
 
-/** The tile's corner: a ✕ while its goal is open, a green check once done; either removes the tile. */
+/** The tile's corner: a ✕ while its goal is open, a check once done, both muted; either removes the tile. */
 function TileCorner({ goal, onHide }: { goal: SetupGoal; onHide: () => void }) {
   const t = useTheme();
   const words = copy.goals[goal.id];
@@ -107,7 +117,7 @@ function TileCorner({ goal, onHide }: { goal: SetupGoal; onHide: () => void }) {
       })}
     >
       {goal.done ? (
-        <Ionicons name="checkmark-circle" size={t.size.icon} color={t.colors.signal.clean.text} testID={`home-setup-${goal.id}-check`} />
+        <Ionicons name="checkmark" size={t.size.icon} color={t.colors.textMuted} testID={`home-setup-${goal.id}-check`} />
       ) : (
         <Ionicons name="close" size={t.size.icon} color={t.colors.textMuted} testID={`home-setup-${goal.id}-x`} />
       )}
@@ -119,7 +129,8 @@ function GoalTile({ goal, onPress, onHide }: { goal: SetupGoal; onPress: () => v
   const t = useTheme();
   const scale = useFontScale();
   const words = copy.goals[goal.id];
-  const spoken = goal.done ? copy.spokenDone(words.title, words.line) : copy.spokenOpen(words.title, words.line);
+  const line = goal.line ?? { shown: words.line, spoken: words.line };
+  const spoken = goal.done ? copy.spokenDone(words.title, line.spoken) : copy.spokenOpen(words.title, line.spoken);
   return (
     <View>
       <Card
@@ -130,7 +141,7 @@ function GoalTile({ goal, onPress, onHide }: { goal: SetupGoal; onPress: () => v
         testID={`home-setup-${goal.id}`}
       >
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <ProgressRing value={goal.done ? 1 : 0} size={40} strokeWidth={5} tone={goal.done ? 'clean' : 'primary'} accessibilityLabel={spoken}>
+          <ProgressRing value={goal.done ? 1 : (goal.progress ?? 0)} size={40} strokeWidth={5} tone={goal.done ? 'clean' : 'primary'} accessibilityLabel={spoken}>
             <Ionicons
               name={ICONS[goal.id]}
               size={t.size.icon}
@@ -141,12 +152,12 @@ function GoalTile({ goal, onPress, onHide }: { goal: SetupGoal; onPress: () => v
         </View>
         <View style={{ gap: 2 }}>
           <Text variant="headline">{words.title}</Text>
-          <Text variant="subhead" tone="muted">
-            {words.line}
+          <Text variant="subhead" tone="muted" testID={`home-setup-${goal.id}-line`}>
+            {line.shown}
           </Text>
         </View>
       </Card>
-      <TileCorner goal={goal} onHide={onHide} />
+      {goal.pinned ? null : <TileCorner goal={goal} onHide={onHide} />}
     </View>
   );
 }
@@ -167,9 +178,10 @@ export function SetupGoalsView({
   onHide: (id: SetupGoalId) => void;
 }) {
   const t = useTheme();
-  const counted = goals.filter((g) => g.done || !hiddenIds.includes(g.id));
+  const removed = (g: SetupGoal) => !g.pinned && hiddenIds.includes(g.id);
+  const counted = goals.filter((g) => g.done || !removed(g));
   const done = counted.filter((g) => g.done).length;
-  const shown = goals.filter((g) => !hiddenIds.includes(g.id));
+  const shown = goals.filter((g) => !removed(g));
   return (
     <View style={{ gap: t.space.sm }} testID="home-setup">
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
@@ -222,6 +234,44 @@ export function HomeSetupGoals({ hidden }: { hidden: boolean }) {
   const dashpal = useDashcamSelector(selectDashpalPaired);
   // Turning Permit mode on settles this query at once, so the tile shows done on the way back.
   const { prefs: permit } = usePermitPrefs();
+  // While Permit mode is on: the hours so far against the hours needed.
+  const { log: permitLog, loading: permitLogLoading } = usePracticeLog(permit);
+  const permitGoal = useMemo((): SetupGoal | null => {
+    if (!permit?.enabled) return { id: 'permit', done: false };
+    if (permitLogLoading) return null;
+    const starting = startingMinutes(permit.startingHours);
+    const totals = permitLog?.totals ?? { nightMin: starting.nightMin, totalMin: starting.dayMin + starting.nightMin };
+    const targets = targetsOf(permit);
+    const need = hoursNeededOf(targets);
+    const credited = creditedMinutes(totals, targets);
+    const met = hoursMet(totals, targets);
+    const words = copy.goals.permit;
+    return {
+      id: 'permit',
+      done: met,
+      progress: need === null ? 0 : Math.min(1, credited / 60 / need),
+      line:
+        need === null
+          ? { shown: words.hours(hoursText(credited)), spoken: words.hoursSpoken(hoursText(credited)) }
+          : { shown: words.hoursOf(hoursText(credited), targetText(need)), spoken: words.hoursOfSpoken(hoursText(credited), targetText(need)) },
+      pinned: !met,
+    };
+  }, [permit, permitLog, permitLogLoading]);
+  // A permit tile removed before comes back while hours are logged, and keeps its check for when they're met.
+  const permitPinned = permitGoal?.pinned === true;
+  useEffect(() => {
+    if (!permitPinned || hiddenIds === null || !hiddenIds.includes('permit')) return;
+    // Shown at once all the same: a pinned tile ignores the removed list.
+    let live = true;
+    const next = hiddenIds.filter((id) => id !== 'permit');
+    void settings
+      .set(SETUP_GOALS_HIDDEN_KEY, next)
+      .then(() => live && setHiddenIds(next))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [permitPinned, hiddenIds, settings]);
   // Not read during a drive, and kept 10 minutes: Home is visited often and the row only needs a first
   // friend (adding or accepting one on this phone refreshes it at once).
   const friends = useFriends({ enabled: !hidden, staleMs: SERVER_SLOW_STALE_MS });
@@ -235,7 +285,7 @@ export function HomeSetupGoals({ hidden }: { hidden: boolean }) {
 
   // Wait for every goal that can still be read, so a finished driver never sees the row flash in.
   const friendsLoading = friends.data === undefined && friends.status === 'pending' && friends.fetchStatus === 'fetching';
-  if (hidden || hiddenIds === null || contacts === undefined || places === undefined || permit === undefined) return null;
+  if (hidden || hiddenIds === null || contacts === undefined || places === undefined || permit === undefined || permitGoal === null) return null;
   if (car.view.status === 'loading' || dashpal === null || friendsLoading) return null;
   const goals: SetupGoal[] = [
     { id: 'emergency', done: contacts.length > 0 },
@@ -244,9 +294,9 @@ export function HomeSetupGoals({ hidden }: { hidden: boolean }) {
     { id: 'dashpal', done: dashpal },
     // Friends that could not be read (offline, an error, signed out) leave their tile out.
     ...(friends.data ? [{ id: 'friend' as const, done: friends.data.friends.length >= 1 }] : []),
-    { id: 'permit', done: permit.enabled },
+    permitGoal,
   ];
-  if (goals.every((g) => g.done) || goals.every((g) => hiddenIds.includes(g.id))) return null;
+  if (goals.every((g) => g.done) || goals.every((g) => !g.pinned && hiddenIds.includes(g.id))) return null;
   return (
     <SetupGoalsView
       goals={goals}

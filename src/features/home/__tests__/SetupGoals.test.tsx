@@ -1,6 +1,7 @@
 /**
  * Home's "Get set up" row: which goals it offers and when each is done, open tiles first, where a
- * tile goes, its ✕ or check, and when the row is gone (all done, every tile removed, during a drive).
+ * tile goes, its ✕ or check, the permit tile's hours, and when the row is gone (all done, every tile
+ * removed, during a drive).
  */
 import { act, screen, waitFor, within } from '@testing-library/react-native';
 import { useEffect, useState } from 'react';
@@ -143,15 +144,70 @@ describe('Log permit hours', () => {
     expect(mockPush).toHaveBeenCalledWith('/settings/permit');
   });
 
-  it('is done once Permit mode is on (a check, at the end, counted as done)', async () => {
-    const w = await appWorld({ settings: { [PERMIT_KEYS.enabled]: true, [PERMIT_KEYS.startDay]: '2026-12-01' } });
+  const ON = { [PERMIT_KEYS.enabled]: true, [PERMIT_KEYS.startDay]: '2026-12-01' };
+  const TARGETS = { [PERMIT_KEYS.targets]: { totalH: 50, nightH: 10 } };
+
+  it('while Permit mode is on, shows the hours that count against the hours needed, with no ✕ or check', async () => {
+    // 12 h so far, 2 of them at night: 2 + 10 count toward 50.
+    const w = await appWorld({ settings: { ...ON, ...TARGETS, [PERMIT_KEYS.startingHours]: { totalH: 12, nightH: 2 } } });
+    await w.render(<HomeSetupGoals hidden={false} />);
+    await screen.findByTestId('home-setup');
+    expect(screen.getByTestId('home-setup-permit-line')).toHaveTextContent('12.0 of 50 h');
+    expect(screen.queryByTestId('home-setup-permit-hide')).toBeNull();
+    expect(screen.queryByTestId('home-setup-permit-done', { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByLabelText('Log permit hours. 12.0 of 50 hours')).toBeOnTheScreen();
+    expect(screen.getByTestId('home-setup-count')).toHaveTextContent('0 of 5');
+  });
+
+  it('counts night hours past the night target only toward the rest of the total', async () => {
+    // 20 h, all at night: 10 count as night, 10 toward the other 40.
+    const w = await appWorld({ settings: { ...ON, ...TARGETS, [PERMIT_KEYS.startingHours]: { totalH: 20, nightH: 20 } } });
+    await w.render(<HomeSetupGoals hidden={false} />);
+    await screen.findByTestId('home-setup');
+    expect(screen.getByTestId('home-setup-permit-line')).toHaveTextContent('20.0 of 50 h');
+  });
+
+  it('is not met while the night hours are short, even past the total', async () => {
+    const w = await appWorld({ settings: { ...ON, ...TARGETS, [PERMIT_KEYS.startingHours]: { totalH: 60, nightH: 5 } } });
+    await w.render(<HomeSetupGoals hidden={false} />);
+    await screen.findByTestId('home-setup');
+    expect(screen.getByTestId('home-setup-permit-line')).toHaveTextContent('45.0 of 50 h');
+    expect(screen.queryByTestId('home-setup-permit-hide')).toBeNull();
+  });
+
+  it('with no hour target, shows the hours logged and stays until Permit mode is off', async () => {
+    const w = await appWorld({ settings: { ...ON, [PERMIT_KEYS.targets]: { totalH: null, nightH: null }, [PERMIT_KEYS.startingHours]: { totalH: 3, nightH: 0 } } });
+    await w.render(<HomeSetupGoals hidden={false} />);
+    await screen.findByTestId('home-setup');
+    expect(screen.getByTestId('home-setup-permit-line')).toHaveTextContent('3.0 h logged');
+    expect(screen.queryByTestId('home-setup-permit-hide')).toBeNull();
+  });
+
+  it('comes back while hours are logged, even if its ✕ removed it before', async () => {
+    const w = await appWorld({ settings: { ...ON, ...TARGETS, [SETUP_GOALS_HIDDEN_KEY]: ['places', 'permit'] } });
+    await w.render(<HomeSetupGoals hidden={false} />);
+    await screen.findByTestId('home-setup');
+    expect(tileIds()).toEqual(['home-setup-emergency', 'home-setup-dashpal', 'home-setup-friend', 'home-setup-permit']);
+    await waitFor(async () => expect(await w.settings.get(SETUP_GOALS_HIDDEN_KEY)).toEqual(['places']));
+  });
+
+  it('is done once the hours are met (a check, at the end, counted as done)', async () => {
+    const w = await appWorld({ settings: { ...ON, ...TARGETS, [PERMIT_KEYS.startingHours]: { totalH: 50, nightH: 10 } } });
     await w.render(<HomeSetupGoals hidden={false} />);
     await screen.findByTestId('home-setup');
     expect(screen.getByTestId('home-setup-permit-check')).toBeOnTheScreen();
     expect(screen.getByTestId('home-setup-permit-done', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(tileIds()).toEqual(['home-setup-emergency', 'home-setup-places', 'home-setup-dashpal', 'home-setup-friend', 'home-setup-permit']);
     expect(screen.getByTestId('home-setup-count')).toHaveTextContent('1 of 5');
-    expect(screen.getByLabelText('Log permit hours, done. Track practice driving')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Log permit hours, done. 50.0 of 50 hours')).toBeOnTheScreen();
+  });
+
+  it('has its ✕ again once Permit mode is off', async () => {
+    const w = await appWorld({ settings: { [PERMIT_KEYS.enabled]: false, [PERMIT_KEYS.startDay]: '2026-12-01', ...TARGETS } });
+    await w.render(<HomeSetupGoals hidden={false} />);
+    await screen.findByTestId('home-setup');
+    expect(screen.getByTestId('home-setup-permit-x')).toBeOnTheScreen();
+    expect(screen.getByTestId('home-setup-permit-line')).toHaveTextContent('Track practice driving');
   });
 
   it('its ✕ removes it for good and takes it out of the count', async () => {
@@ -167,6 +223,15 @@ describe('Log permit hours', () => {
 });
 
 describe("each tile's ✕ or check", () => {
+  it('the check matches the ✕: the same plain mark, colour and size', async () => {
+    const w = await appWorld({ settings: { [EMERGENCY_CONTACTS_KEY]: [MOM] } });
+    await w.render(<HomeSetupGoals hidden={false} />);
+    await screen.findByTestId('home-setup');
+    const x = screen.getByTestId('home-setup-places-x');
+    const check = screen.getByTestId('home-setup-emergency-check');
+    expect(check.props.style).toEqual(x.props.style);
+  });
+
   it('an open goal has a ✕ in its corner and a done one a check; each removes its tile for good, until a sign-out', async () => {
     const w = await appWorld({ settings: { [EMERGENCY_CONTACTS_KEY]: [MOM] } });
     await w.render(<HomeSetupGoals hidden={false} />);
@@ -205,7 +270,7 @@ describe('when the row is gone', () => {
   it('once every goal is done', async () => {
     mockDashcam = PAIRED_DASHPAL;
     mockFriends = friendsList([{ username: 'pal' }]);
-    const w = await appWorld({ settings: { [EMERGENCY_CONTACTS_KEY]: [MOM], [PLACES_KEY]: [HOME], [PERMIT_KEYS.enabled]: true } });
+    const w = await appWorld({ settings: { [EMERGENCY_CONTACTS_KEY]: [MOM], [PLACES_KEY]: [HOME], [PERMIT_KEYS.enabled]: true, [PERMIT_KEYS.targets]: { totalH: 50, nightH: 10 }, [PERMIT_KEYS.startingHours]: { totalH: 50, nightH: 10 } } });
     await w.render(<HomeSetupGoals hidden={false} />);
     await waitFor(async () => expect(await w.settings.get(PLACES_KEY)).not.toBeNull());
     expect(screen.queryByTestId('home-setup')).toBeNull();

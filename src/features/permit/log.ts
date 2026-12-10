@@ -146,6 +146,31 @@ export const targetText = (h: number): string => String(Math.round(h * 10) / 10)
 export const progressOf = (minutes: number, targetH: number | null): number =>
   targetH === null || targetH <= 0 ? 0 : Math.min(1, Math.max(0, minutes / 60 / targetH));
 
+/** The hours needed in all: the total target, else the night one alone; null without either. */
+export function hoursNeededOf(t: PermitTargets): number | null {
+  const need = Math.max(t.totalH ?? 0, t.nightH ?? 0);
+  return need > 0 ? need : null;
+}
+
+/**
+ * The minutes that count toward the hours needed: night up to the night target, then any other
+ * minutes (extra night too) up to the rest of the total. So the targets are met exactly when this
+ * reaches the hours needed.
+ */
+export function creditedMinutes(totals: Pick<LogTotals, 'nightMin' | 'totalMin'>, t: PermitTargets): number {
+  const need = hoursNeededOf(t);
+  if (need === null) return totals.totalMin;
+  const nightNeed = Math.round((t.nightH ?? 0) * 60);
+  const night = Math.min(totals.nightMin, nightNeed);
+  return night + Math.max(0, Math.min(totals.totalMin - night, Math.round(need * 60) - nightNeed));
+}
+
+/** Every hour target is met (never without a target). */
+export function hoursMet(totals: Pick<LogTotals, 'nightMin' | 'totalMin'>, t: PermitTargets): boolean {
+  const need = hoursNeededOf(t);
+  return need !== null && creditedMinutes(totals, t) >= Math.round(need * 60);
+}
+
 /** The day target: the total less the night hours (both needed). */
 export const dayTargetOf = (t: PermitTargets): number | null =>
   t.totalH !== null && t.nightH !== null ? Math.max(0, Math.round((t.totalH - t.nightH) * 10) / 10) : null;

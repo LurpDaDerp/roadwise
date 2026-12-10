@@ -8,8 +8,11 @@ import { dayKey } from '@/lib/time';
 
 import { permitSubtitle } from '../PermitSettingRow';
 import {
+  creditedMinutes,
   dayTargetOf,
   driveDay,
+  hoursMet,
+  hoursNeededOf,
   hoursText,
   isKeptDrive,
   isPracticeDrive,
@@ -114,5 +117,32 @@ describe('targets and words', () => {
     expect(permitSubtitle(prefs(), { ...log, totals: { ...log.totals, totalMin: 750 } })).toBe('On · 12.5 of 50 h');
     expect(permitSubtitle(prefs({ state: { code: 'AR', auto: false } }), log)).toBe('On');
     expect(permitSubtitle(prefs(), undefined)).toBe('On');
+  });
+});
+
+describe('the hours needed and what counts toward them', () => {
+  const T = { totalH: 50, nightH: 10 };
+  const m = (totalH: number, nightH: number) => ({ totalMin: totalH * 60, nightMin: nightH * 60 });
+
+  it('needs the total, else the night hours alone, else nothing', () => {
+    expect(hoursNeededOf(T)).toBe(50);
+    expect(hoursNeededOf({ totalH: null, nightH: 10 })).toBe(10);
+    expect(hoursNeededOf({ totalH: null, nightH: null })).toBeNull();
+  });
+
+  it('counts night up to its target, then the rest up to the total', () => {
+    expect(creditedMinutes(m(12, 2), T)).toBe(12 * 60);
+    expect(creditedMinutes(m(20, 20), T)).toBe(20 * 60);
+    expect(creditedMinutes(m(60, 5), T)).toBe(45 * 60);
+    expect(creditedMinutes(m(70, 15), T)).toBe(50 * 60);
+    expect(creditedMinutes(m(3, 0), { totalH: null, nightH: null })).toBe(3 * 60);
+  });
+
+  it('is met only when both the night and the total are', () => {
+    expect(hoursMet(m(50, 10), T)).toBe(true);
+    expect(hoursMet(m(60, 9), T)).toBe(false);
+    expect(hoursMet(m(49, 10), T)).toBe(false);
+    expect(hoursMet(m(10, 10), { totalH: null, nightH: 10 })).toBe(true);
+    expect(hoursMet(m(500, 100), { totalH: null, nightH: null })).toBe(false);
   });
 });

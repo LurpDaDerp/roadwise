@@ -71,7 +71,17 @@ export const homeCopy = {
       },
       dashpal: { title: 'DashPal', line: 'Set up your dashcam', hint: 'Opens DashPal in Settings' },
       friend: { title: 'First friend', line: 'Add someone you know', hint: 'Opens Add friends' },
-      permit: { title: 'Log permit hours', line: 'Track practice driving', hint: 'Opens Permit mode in Settings' },
+      permit: {
+        title: 'Log permit hours',
+        line: 'Track practice driving',
+        hint: 'Opens Permit mode in Settings',
+        /** While Permit mode is on: the hours that count so far against the hours needed. */
+        hoursOf: (done: string, need: string) => `${done} of ${need} h`,
+        hoursOfSpoken: (done: string, need: string) => `${done} of ${need} hours`,
+        /** With no hour target. */
+        hours: (done: string) => `${done} h logged`,
+        hoursSpoken: (done: string) => `${done} hours logged`,
+      },
     },
   },
   how: { title: 'How it works', action: 'How scores work' },
