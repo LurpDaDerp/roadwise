@@ -62,7 +62,8 @@ describeSim('DashPal alerts play on the buzzer only (firmware simulator ↔ app 
       await w.resume(a);
       await w.advance(3000);
       expect(w.rxOf('ALERT_ACK', 1, t1)).toEqual([]);
-      expect(w.buzzer(t1)).toEqual([]);
+      // The phone coming back changes nothing on the buzzer: still the one start.
+      expect(w.buzzer(t0)).toEqual([{ at: t0, line: 'PLAY cont 1 0' }]);
     }));
 
   test('the quiet cadence: in the background with no drive no STATE for 30 s; a drive starting sends one, still can_play 0 and buzzer_too 1', () =>
@@ -75,8 +76,10 @@ describeSim('DashPal alerts play on the buzzer only (firmware simulator ↔ app 
       await w.advance(30_000);
       expect(w.rxOf('STATE', 1, t0)).toEqual([]);
       expect(w.txOf('STATUS', 1, t0 + 11_000)).toEqual([]);
+      // The drive host ticks the runtime on every change of the drive's status.
       const t1 = w.W;
       a.host.recording = true;
+      a.rt.driveChanged();
       await w.advance(3000);
       const sent = w.rxOf('STATE', 1, t1);
       expect(sent.length).toBeGreaterThanOrEqual(1);

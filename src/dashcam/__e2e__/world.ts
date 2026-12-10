@@ -174,7 +174,6 @@ export interface WorldOptions {
   bootId?: string;
   /** phones (by name) whose pairings the dashcam holds at boot; none opens the pairing window */
   bonded?: string[];
-  ackMs?: number;
   /** another identity address than `MAC` (a device answering at the paired address that is not the DashPal) */
   mac?: string;
 }
@@ -217,7 +216,6 @@ export class World {
   private static args(o: WorldOptions, phones: { id: string; kPair: string }[]): string[] {
     return [
       ...(o.bootId ? ['--boot-id', o.bootId] : []),
-      ...(o.ackMs !== undefined ? ['--ack-ms', String(o.ackMs)] : []),
       '--mac',
       o.mac ?? CAM,
       ...phones.flatMap((p) => ['--phone', `${p.id}:${p.kPair}`]),

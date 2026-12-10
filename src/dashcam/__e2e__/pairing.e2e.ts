@@ -144,7 +144,8 @@ describeSim('DashPal pairing v3 (firmware simulator ↔ app setup flow)', () => 
       const r = await setUp(w, p, {}, { next: false });
       expect(r.end.kind).toBe('instructions');
       await w.advance(2000);
-      expect(w.rxOf('STATE', 1).at(-1)!.f).toMatchObject({ flags: STATE_FLAG.SPEED_VALID, speedCms: 1000 });
+      // The setup STATE says the buzzer plays (buzzer_too) and never can_play, with the speed.
+      expect(w.rxOf('STATE', 1).at(-1)!.f).toMatchObject({ flags: STATE_FLAG.BUZZER_TOO | STATE_FLAG.SPEED_VALID, speedCms: 1000 });
       expect(Number((await ctx(w)).split(' ')[1])).toBeCloseTo(36, 0);
       await r.flow.cancel();
     }));
@@ -387,23 +388,30 @@ describeSim('DashPal pairing v3 (firmware simulator ↔ app setup flow)', () => 
       expect(a.rt.state().link.lifecycle).toBe('connected');
     }));
 
-  test('a co-resident writer: 31 frames that do not open keep the link and the routing; the 32nd ends it, and the phone reconnects with a new session', () =>
+  test('a co-resident writer: 31 frames that do not open keep the link (sealed frames still pass both ways); the 32nd ends it, and the phone reconnects with a new session', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
       const a = await linkedA(w, { recording: true });
       const junk = (i: number) => toHex(sealRaw(new Uint8Array(16).fill(i), DIR_PD, 1000 + i, encodeRx({ type: 'COMMAND', op: 7, arg: 0 })));
       for (let i = 0; i < 31; i++) await w.dashcam(`RX 1 ${junk(i)}`);
       expect(w.lines('DROP 1 bad')).toHaveLength(31);
       expect(w.lines('TERM 1')).toEqual([]);
+      // The link still carries sealed frames both ways: the buzzer's STATUS reaches the phone and
+      // opens there, and the phone's STATEs reach the dashcam with nothing dropped.
       const t0 = w.W;
+      const bad = a.rt.state().link.counters.badFrames;
       await w.dashcam('SND 1 2 0');
-      expect(w.rxOf('ALERT_ACK', 1, t0).map((x) => x.f.outcome)).toEqual([1]);
+      await w.advance(1500);
       await w.dashcam('SNDOFF');
+      expect(w.txOf('STATUS', 1, t0).length).toBeGreaterThanOrEqual(1);
+      expect(a.rt.state().link.counters.badFrames).toBe(bad);
+      expect(w.rxOf('STATE', 1, t0).length).toBeGreaterThanOrEqual(1);
+      expect(w.lines('DROP 1')).toHaveLength(31);
       await w.dashcam(`RX 1 ${junk(31)}`);
       expect(w.lines('TERM 1 seal')).toHaveLength(1);
       await w.connected(a, 5000);
     }));
 
-  test('an iPhone relaunched with the connection kept (state restoration): the session runs again on it (AUTH rekey), COMMAND 7, and a routed ALERT reaches the new process sealed', () =>
+  test('an iPhone relaunched with the connection kept (state restoration): the session runs again on it (AUTH rekey), COMMAND 7, and the dashcam\'s frames reach the new process sealed', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
       const a = await linkedA(w, { platform: 'ios', recording: true });
       const t0 = w.mark();
@@ -412,10 +420,15 @@ describeSim('DashPal pairing v3 (firmware simulator ↔ app setup flow)', () => 
       expect(w.lines('AUTH 1 rekey', t0)).toHaveLength(1);
       expect(w.log.slice(t0.mark).filter((l) => l.dir === 'in' && l.line.startsWith('C 1'))).toEqual([]);
       expect(w.rxOf('COMMAND', 1, t0).map((x) => x.f.op)).toContain(7);
+      // A STATUS (the buzzer starting) reaches the new process and opens; its STATEs reach the dashcam.
       const t1 = w.W;
+      const bad = a2.rt.state().link.counters.badFrames;
       await w.dashcam('SND 1 2 0');
-      expect(w.txOf('ALERT', 1, t1).map((x) => x.f.route)).toEqual([1]);
-      expect(w.rxOf('ALERT_ACK', 1, t1).map((x) => x.f.outcome)).toEqual([1]);
+      await w.advance(1500);
+      expect(w.txOf('STATUS', 1, t1).length).toBeGreaterThanOrEqual(1);
+      expect(a2.rt.state().link.counters.badFrames).toBe(bad);
+      expect(w.rxOf('STATE', 1, t1).length).toBeGreaterThanOrEqual(1);
+      expect(w.lines('DROP 1', t1)).toEqual([]);
     }));
 
   test('the phone’s identity is blinded: two sessions of the same phone send different blinded ids, neither its id', () =>
@@ -626,26 +639,18 @@ describeSim('DashPal aiming picture (firmware simulator ↔ app setup flow)', ()
       expect(p.errors).toEqual([]);
     }));
 
-  test('the car moving: a start is refused (moving, Try again); a running picture stops when the phone reports 5 km/h; Next still finishes', () =>
+  test('the car moving with no drive: the picture starts and keeps running (no speed gate); Next finishes', () =>
     scenario({ bootId: BOOT, bonded: [] }, async (w) => {
       const p = await w.addPhone({ name: 'P', conn: 1, platform: 'android' });
       p.setupSpeed.cms = 150;
       const a = await toAim(w, p, { start: false });
       await w.advance(1000); // a STATE with the speed
       a.flow.startAim();
-      await w.until(() => aimOf(a.flow)?.status === 'refused', 3000, 'refused');
-      expect(aimOf(a.flow)).toMatchObject({ status: 'refused', reason: 'moving' });
-      expect(w.lines('VIEW 1 on')).toHaveLength(0);
-      // Stopped: Try again starts it; moving again stops it.
-      p.setupSpeed.cms = null;
-      await w.advance(1000);
-      a.flow.startAim();
       await w.until(() => w.lines('VIEW 1 on').length === 1, 3000, 'the stream on');
-      p.setupSpeed.cms = 150;
-      await w.until(() => w.lines('VIEW 1 off 2').length === 1, 3000, 'stopped for moving');
-      await w.until(() => aimOf(a.flow).status === 'refused', 1000, 'refused');
-      expect(aimOf(a.flow)).toMatchObject({ reason: 'moving' });
-      expect(w.lines('LED aim 0')).toHaveLength(1);
+      await w.advance(3000);
+      expect(w.lines('VIEW 1 off')).toHaveLength(0);
+      expect(w.lines('LED aim 0')).toHaveLength(0);
+      expect(aimOf(a.flow).status).not.toBe('refused');
       a.flow.next();
       expect(await setupTo(w, a.flow, END)).toMatchObject({ kind: 'done' });
     }));
