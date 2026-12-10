@@ -157,12 +157,13 @@ function readPage(file) {
   return { meta, body: text.slice(m[0].length) };
 }
 
-function storesHtml(config) {
+/** The store links; `light`: the hero's QR code, white on the sky with no card (`app-store-qr-light.svg`). */
+function storesHtml(config, light = false) {
   const buttons = [];
   if (config.appStoreId) {
     const url = appStoreUrl(config.appStoreId);
-    buttons.push(`<div class="app-qr">
-          <a href="${url}" tabindex="-1" aria-hidden="true"><img src="/app-store-qr.svg" alt="" width="184" height="184"></a>
+    buttons.push(`<div class="app-qr${light ? ' light' : ''}">
+          <a href="${url}" tabindex="-1" aria-hidden="true"><img src="/app-store-qr${light ? '-light' : ''}.svg" alt="" width="184" height="184"></a>
           <a class="app-qr-link" href="${url}">Download on the App Store</a>
         </div>`);
   }
@@ -227,7 +228,7 @@ function heroHeader(config) {
           <h1>RoadWise</h1>
           <p class="lede">Improve driving habits and drive safer with friends.</p>
           <div class="stores">
-          ${storesHtml(config)}
+          ${storesHtml(config, true)}
           </div>
         </div>
         <figure class="shot hero-shot">
