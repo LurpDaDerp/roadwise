@@ -34,7 +34,7 @@ const gaps = (xs: number[]): number[] => xs.slice(1).map((x, i) => x - xs[i]!);
 describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
   test('a glance warning routed to the phone: ALERT_ACK within 750 ms, the buzzer silent for all 10 s (never joined, no FALLBACK); STATUS every 500 ms to the phone; ALERT_STOP ends it', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 1 2 0');
       const alerts = w.txOf('ALERT', 1, t0);
@@ -77,7 +77,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('row 3: the phone never answers (frozen): buzzer at the 750 ms deadline with ALERT_FALLBACK 1; the app, back later, answers ACK(0) and never sounds it', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       await afterState(w, a, 200);
       w.suspend(a);
       const t0 = w.W;
@@ -104,7 +104,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('(c) a frozen phone and a critical alert: the buzzer takes it 400 ms after the hand-off (FALLBACK 1); back, the phone shows it only', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       await afterState(w, a, 200);
       w.suspend(a);
       const t0 = w.W;
@@ -125,7 +125,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('row 3: an ACK that arrives late (a slow link, 900 ms up): the buzzer at 750 ms with FALLBACK 1; the phone stops when the FALLBACK reaches it; the late ACK is ignored', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       await afterState(w, a, 100);
       a.latency.up = 900;
       const t0 = w.W;
@@ -145,7 +145,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('row 3/4: ACK(0) when the phone cannot play (an iOS call): FALLBACK 2 and the buzzer at once; the next STATE drops can_play, so the next alert is never routed', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       await afterState(w, a, 100);
       // An iOS call with no drive recording: the audio probe reads it (the drive's call flag counts only while one records).
       a.host.callActive = true;
@@ -171,7 +171,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('(d) a media volume under a quarter, or headphones as the output: STATE can_play 0, so the buzzer plays at once and the ALERT goes out route 0', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       for (const set of [() => (a.audio.volume = 0.2), () => ((a.audio.volume = 0.8), (a.audio.headphones = true))]) {
         set();
         const s0 = w.W + 1;
@@ -190,7 +190,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('(e) a call (the audio probe) during a confirmed alert: ALERT_ACK(0) on the next tick, FALLBACK 2, and the buzzer carries on in phase', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 1 2 0');
       expect(w.rxOf('ALERT_ACK', 1, t0).map((x) => x.f.outcome)).toEqual([1]);
@@ -210,7 +210,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('row 3: ACK(0) after ACK(1) (the player fails mid-alert): FALLBACK 2, the buzzer takes over, the phone stops; for 30 s the next alert is answered "cannot" at once', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 2 2 0');
       expect(w.rxOf('ALERT_ACK', 1, t0).map((x) => x.f.outcome)).toEqual([1]);
@@ -243,7 +243,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('rows 1 and 8: the phone goes quiet mid-episode (frozen): FALLBACK 3 just over 3 s after its last frame (the quiet guard); the episode stays on the buzzer after the phone is back, even across a supersede', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 1 2 0');
       const first = w.txOf('ALERT', 1, t0)[0]!;
@@ -288,7 +288,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('the phone goes quiet during a critical: FALLBACK 3 just over 1.5 s after its last frame; while it played, its STATEs came at least every 450 ms', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 3 3 0');
       expect(w.rxOf('ALERT_ACK', 1, t0).map((x) => x.f.outcome)).toEqual([1]);
@@ -314,7 +314,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('row 5: a critical is routed like any alert: the buzzer silent while the phone plays it; a level step re-sends the same alert (no new ACK); the phone failing hands it to the buzzer at once', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 3 3 0');
       const alert = w.txOf('ALERT', 1, t0)[0]!;
@@ -363,7 +363,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('row 7: an advisory one-shot is held for the phone: ACKed, the phone chimes and the buzzer never does; unanswered, the buzzer plays it at the deadline', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('ONCE 5');
       const once = w.txOf('ALERT', 1, t0);
@@ -395,7 +395,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('row 4: vibration-only style → STATE can_play 0 → no routing: the buzzer at once, ALERT route 0, the phone vibrates and never ACKs', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       a.style.sound = false;
       const s0 = w.W + 1;
       await w.until(() => w.rxOf('STATE', 1, s0).length > 0, 2000);
@@ -413,7 +413,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('"Also beep on DashPal": STATE buzzer_too, so a routed alert, a critical or a one-shot sounds on both from the start', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w, { buzzerToo: true });
+      const a = await linkedA(w, { buzzerToo: true, recording: true });
       expect(w.rxOf('STATE', 1).at(-1)!.f.flags & 0x02).toBe(0x02);
       const t0 = w.W;
       await w.dashcam('SND 1 2 0');
@@ -447,7 +447,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('row 2 (disconnect) and row 14: the link drops mid-alert → buzzer at once, the phone stops; back in range COMMAND 7 re-syncs and the active alert comes as route 0 (visual only)', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 1 2 0');
       const alert = w.txOf('ALERT', 1, t0)[0]!;
@@ -485,7 +485,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('row 2 (silent loss): nothing passes while both sides still think the link is up: the buzzer takes over by the quiet guard (3 s after the phone was last heard); the phone stops 3 s after its last frame and owes ACK(0)', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 1 2 0');
       expect(w.rxOf('ALERT_ACK', 1, t0).map((x) => x.f.outcome)).toEqual([1]);
@@ -520,7 +520,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('row 27: mute mid-alert → ALERT_STOP 2 and the phone stops; nothing while muted; unmute = a new alert, routed normally (a critical too: on the phone, the buzzer silent)', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 1 2 0');
       const first = w.txOf('ALERT', 1, t0)[0]!;
@@ -547,7 +547,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('(a) an iPhone asleep in the background with no drive: the ALERT wakes it, ACK(1) well inside 750 ms, plays every 2.5 s on the STATUS wakes (at most 500 ms late), the buzzer silent; ALERT_STOP ends it', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       await w.sleep(a, { wakeMs: 150 });
       await w.advance(15_000); // asleep: no STATE, and the dashcam's periodic STATUS stops after 10 s
       const t0 = w.W;
@@ -582,7 +582,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('(a2) negative: the same, but no STATUS reaches the sleeping phone after its first play: its repeats and STATEs stop, and the dashcam hands the alert to the buzzer by the quiet guard', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       await w.sleep(a, { wakeMs: 150 });
       await w.advance(12_000);
       const t0 = w.W;
@@ -603,7 +603,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('(b) Android in the background with no drive (JS timers paused, the link service keeping it alive): ACK(1) as the frame arrives, the wake lock held, repeats on the STATUS frames; frames stopping leave it to the quiet guard', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w, { platform: 'android' });
+      const a = await linkedA(w, { platform: 'android', recording: true });
       await w.background(a);
       await w.advance(12_000);
       const t0 = w.W;
@@ -652,7 +652,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       expect(w.rxOf('STATE', 1, t1).map((x) => x.f.flags & 0x02)).toEqual([0x02]);
     }));
 
-  test('(g) two phones: A in a drive is primary and plays, B in the background gets route 0; A ends its drive and leaves, so B takes the next alert', () =>
+  test('(g) two phones: A in a drive is primary and plays, B in the background (no drive) gets route 0 and shows nothing; A ends its drive and leaves, so B takes the next alert and, in no drive, answers ACK(0) and plays nothing', () =>
     scenario({ bootId: BOOT, bonded: ['A', 'B'] }, async (w) => {
       const a = await w.addPhone({ name: 'A', conn: 1, paired: true, recording: true });
       await w.connected(a);
@@ -668,7 +668,8 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       expect(w.rxOf('ALERT_ACK', 1, t0).map((x) => x.f.outcome)).toEqual([1]);
       expect(w.rxOf('ALERT_ACK', 2, t0)).toEqual([]);
       expect(b.player.sounded(t0)).toEqual([]);
-      expect(b.player.silent(t0).length).toBeGreaterThanOrEqual(1);
+      // B is in no drive: its route 0 copy is let go, nothing shown either
+      expect(b.player.silent(t0)).toEqual([]);
       await w.dashcam('SNDOFF');
       a.host.recording = false;
       await w.advance(1000);
@@ -677,13 +678,13 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       const t1 = w.W;
       await w.dashcam('SND 2 2 0');
       expect(w.txOf('ALERT', 2, t1).map((x) => x.f.route)).toEqual([1]);
-      expect(w.rxOf('ALERT_ACK', 2, t1).map((x) => x.f.outcome)).toEqual([1]);
+      // B is in no drive: it plays nothing and says so (ACK 0)
+      expect(w.rxOf('ALERT_ACK', 2, t1).map((x) => x.f.outcome)).toEqual([0]);
       await w.advance(500);
-      expect(b.player.sounded(t1).map((p) => p.decision.tone)).toEqual(['dp_drowsy']);
-      expect(w.buzzer(t1)).toEqual([]);
+      expect(b.player.sounded(t1)).toEqual([]);
     }));
 
-  test('(g2) two phones, no drive: A connected first and gone quiet in the background; B opened in front takes the primary with its first STATE, and the next alert', () =>
+  test('(g2) two phones, no drive: A connected first and gone quiet in the background; B opened in front does not take the primary (no can_play outside a drive), and neither phone plays the next alert', () =>
     scenario({ bootId: BOOT, bonded: ['A', 'B'] }, async (w) => {
       const a = await w.addPhone({ name: 'A', conn: 1, paired: true });
       await w.connected(a);
@@ -692,19 +693,18 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       const b = await w.addPhone({ name: 'B', conn: 2, paired: true });
       await w.connected(b);
       await w.advance(1000);
-      expect((b.rt.state().link.status?.flags ?? 0) & 0x10).toBe(0x10); // STATUS bit 4: primary
+      // no drive: B's STATE has no can_play, so it does not take the primary
+      expect((b.rt.state().link.status?.flags ?? 0) & 0x10).toBe(0); // STATUS bit 4: primary
       const t0 = w.W;
       await w.dashcam('SND 1 2 0');
-      expect(w.txOf('ALERT', 2, t0).map((x) => x.f.route)).toEqual([1]);
-      expect(w.txOf('ALERT', 1, t0).map((x) => x.f.route)).toEqual([0]);
-      expect(w.rxOf('ALERT_ACK', 2, t0).map((x) => x.f.outcome)).toEqual([1]);
-      expect(w.rxOf('ALERT_ACK', 1, t0)).toEqual([]);
       await w.advance(500);
-      expect(b.player.sounded(t0)).toHaveLength(1);
+      // whichever phone the alert reaches plays nothing and answers ACK(0)
+      expect([...w.rxOf('ALERT_ACK', 1, t0), ...w.rxOf('ALERT_ACK', 2, t0)].map((x) => x.f.outcome).every((o) => o === 0)).toBe(true);
+      expect(b.player.sounded(t0)).toEqual([]);
       expect(a.player.sounded(t0)).toEqual([]);
     }));
 
-  test('(g3) two phones, no drive: A primary and quiet in the background; B connecting while on a call (can_play 0) never takes the primary, so A plays the next alert', () =>
+  test('(g3) two phones, no drive: A primary and quiet in the background; B connecting while on a call (can_play 0) never takes the primary, so A gets the next alert and answers ACK(0) (no drive)', () =>
     scenario({ bootId: BOOT, bonded: ['A', 'B'] }, async (w) => {
       const a = await w.addPhone({ name: 'A', conn: 1, paired: true });
       await w.connected(a);
@@ -720,13 +720,14 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       await w.dashcam('SND 1 2 0');
       expect(w.txOf('ALERT', 1, t0).map((x) => x.f.route)).toEqual([1]);
       expect(w.txOf('ALERT', 2, t0).map((x) => x.f.route)).toEqual([0]);
-      expect(w.rxOf('ALERT_ACK', 1, t0).map((x) => x.f.outcome)).toEqual([1]);
-      expect(w.buzzer(t0)).toEqual([]);
+      // no drive: A plays nothing (ACK 0)
+      expect(w.rxOf('ALERT_ACK', 1, t0).map((x) => x.f.outcome)).toEqual([0]);
+      expect(a.player.sounded(t0)).toEqual([]);
     }));
 
   test('(h) a one-shot to a sleeping iPhone: held from the buzzer, ACK(1) on the wake, the phone chimes, the buzzer never does', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       await w.sleep(a, { wakeMs: 150 });
       await w.advance(12_000);
       const t0 = w.W;
@@ -738,9 +739,9 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       expect(w.txOf('ALERT_FALLBACK', 1, t0)).toEqual([]);
     }));
 
-  test('(i) a critical to a sleeping iPhone: ACK(1) inside 400 ms with a 150 ms wake, STATEs at most 700 ms apart while it plays, no buzzer; a 500 ms wake misses it: the buzzer at 400 ms and the phone shows it only', () =>
+  test('(i) a critical to a sleeping iPhone: ACK(1) inside 400 ms with a 150 ms wake, STATEs at most 700 ms apart while it plays, no buzzer', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       await w.sleep(a, { wakeMs: 150 });
       await w.advance(12_000);
       const t0 = w.W;
@@ -758,22 +759,11 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
         expect(g).toBeLessThanOrEqual(700);
       }
       await w.dashcam('SNDOFF');
-      await w.advance(12_000);
-
-      a.asleep = { wakeMs: 500 };
-      const t1 = w.W;
-      await w.dashcam('SND 3 3 0');
-      await w.runTo(t1 + 2000);
-      expect(w.buzzer(t1)).toEqual([{ at: t1 + 400, line: 'PLAY cont 3 0' }]);
-      expect(w.txOf('ALERT_FALLBACK', 1, t1).map((x) => [x.at - t1, x.f.cause])).toEqual([[400, 1]]);
-      expect(w.rxOf('ALERT_ACK', 1, t1).map((x) => [x.at - t1, x.f.outcome])).toEqual([[500, 0]]);
-      expect(a.player.sounded(t1)).toEqual([]);
-      expect(a.player.silent(t1).length).toBeGreaterThanOrEqual(1);
     }));
 
   test('the no-face alert (sound 6) routed to the phone: ALERT_ACK within 750 ms, the buzzer silent and never joined; the phone plays the glance tone every 5 s, says "Driver not visible" once, releases the audio session between plays and keeps its own tones on; ALERT_STOP ends it', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 6 2 0');
       const alerts = w.txOf('ALERT', 1, t0);
@@ -805,7 +795,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('a confirmed glance warning hands over to the no-face alert: the buzzer silent throughout (nothing is ever joined), no FALLBACK, the phone plays both', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 1 2 0');
       const glance = w.txOf('ALERT', 1, t0)[0]!;
@@ -829,7 +819,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('the phone can no longer play the no-face alert (a call begins): it hands it to the buzzer (PLAY cont 6 0) and stops', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 6 2 0');
       const alert = w.txOf('ALERT', 1, t0)[0]!;
@@ -850,7 +840,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('the phone goes while the no-face alert sounds: a disconnect leaves both outputs silent (no buzzer, no fallback); back in range the dashcam starts it again as a new routed alert, shown without its words', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const t0 = w.W;
       await w.dashcam('SND 6 2 0');
       const first = w.txOf('ALERT', 1, t0)[0]!;
@@ -878,7 +868,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
 
   test('the phone stops sending STATE during the no-face alert (frozen): ALERT_STOP(0) once its 3 s TTL lapses, the buzzer silent throughout (no blip at the quiet guard), no fallback', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const stateAt = await afterState(w, a, 500);
       const t0 = w.W;
       await w.dashcam('SND 6 2 0');

@@ -1084,7 +1084,7 @@ export class World {
     this.timers = this.timers.filter((t) => t.owner !== phone);
     phone.suspended = true; // the old process runs nothing more; its frames go nowhere
     this.phones.splice(this.phones.indexOf(phone), 1);
-    const next = await this.addPhone({ name: phone.name, conn: phone.conn, platform: phone.platform, db: phone.rawDb, secureStore: phone.secureStore, restoredLink: true });
+    const next = await this.addPhone({ name: phone.name, conn: phone.conn, platform: phone.platform, db: phone.rawDb, secureStore: phone.secureStore, restoredLink: true, recording: phone.host.recording });
     await this.settle();
     return next;
   }
