@@ -14,7 +14,7 @@ import { randomBytes, x25519Public } from '../crypto';
 import { COMMAND, decodeInfo, encodeRx, fromHex, STATE_FLAG, toHex } from '../protocol';
 import type { SetupFlow, SetupPhase, SetupStart } from '../setup';
 import { describeSim } from './suite';
-import { CAM, linkedA, phoneKey, scenario, type Phone, type World } from './world';
+import { CAM, linkedA, phoneKey, scenario, VIEW_UNACKED_MAX, type Phone, type World } from './world';
 
 const BOOT = '5eed0003';
 const END: SetupPhase['kind'][] = ['done', 'failed', 'cancelled', 'busy', 'denied'];
@@ -532,8 +532,46 @@ describeSim('DashPal aiming picture (firmware simulator ↔ app setup flow)', ()
   test.each([
     ['android', 247],
     ['ios', 185],
+  ] as const)('compact pictures (%s, MTU %i): Start asks COMMAND 10 arg 3; a whole picture first, then body-only records (kind 2); each picture rebuilt byte for byte under the last whole one\'s header', (platform, mtu) =>
+    scenario({ bootId: BOOT, bonded: [] }, async (w) => {
+      const p = await w.addPhone({ name: 'P', conn: 1, platform, mtu });
+      const a = await toAim(w, p);
+      await w.until(() => w.lines('VIEW 1 on').length === 1, 3000, 'the stream on');
+      expect(w.rxOf('COMMAND', 1).filter((c) => c.f.op === COMMAND.AIM && c.f.arg !== 2).map((c) => c.f.arg)).toEqual([3]);
+      for (let k = 0; k < 3; k++) {
+        // the stream takes a picture once its period has run since the last one
+        await w.advance(300);
+        await w.dashcam('VIEWJ 3000 600 5');
+        await w.until(() => a.frames.length === k + 1, 3000, `picture ${k + 1}`);
+      }
+      // What the records carry, per frame: its kind and its data in offset order.
+      const byFrame = new Map<number, { kind: number; parts: [number, number[]][] }>();
+      for (const l of w.lines('VX 1 ')) {
+        const rec = fromHex(l.line.split(' ')[3]!);
+        const f = byFrame.get(rec[2]!) ?? { kind: rec[0]!, parts: [] };
+        f.parts.push([rec[6]! | (rec[7]! << 8), rec.slice(8)]);
+        byFrame.set(rec[2]!, f);
+      }
+      const frames = [...byFrame.entries()].sort((x, y) => x[0] - y[0]);
+      expect(frames.map(([, f]) => f.kind)).toEqual([1, 2, 2]);
+      let header: number[] = [];
+      frames.forEach(([, f], k) => {
+        const data = f.parts.sort((x, y) => x[0] - y[0]).flatMap(([, d]) => d);
+        const jpeg = f.kind === 1 ? data : [...header, ...data];
+        if (f.kind === 1) header = data.slice(0, 600);
+        expect(a.frames[k]).toEqual(jpeg);
+        expect(jpeg.slice(0, 4)).toEqual([0xff, 0xd8, 0xff, 0xdb]);
+        expect(jpeg.slice(-2)).toEqual([0xff, 0xd9]);
+      });
+      // a compact picture is 600 bytes (the header) lighter on the air
+      expect(frames[1]![1].parts.flatMap(([, d]) => d).length).toBe(a.frames[1]!.length - 600);
+    }));
+
+  test.each([
+    ['android', 247],
+    ['ios', 185],
     ['android', 100],
-  ] as const)('Start streams the picture (%s, MTU %i): VIEW records reassembled byte for byte and acknowledged, at most 2 images unacknowledged, AIM frames decoded, the dash-dot LED; Next stops it, then commits', (platform, mtu) =>
+  ] as const)('Start streams the picture (%s, MTU %i): VIEW records reassembled byte for byte and acknowledged, at most VIEW_UNACKED_MAX images unacknowledged, AIM frames decoded, the dash-dot LED; Next stops it, then commits', (platform, mtu) =>
     scenario({ bootId: BOOT, bonded: [] }, async (w) => {
       const p = await w.addPhone({ name: 'P', conn: 1, platform, mtu });
       const a = await toAim(w, p);
@@ -553,7 +591,8 @@ describeSim('DashPal aiming picture (firmware simulator ↔ app setup flow)', ()
       // AIM: the engine's result reaches the screen.
       await w.dashcam('AIMF 96 0 7 60 -8 5');
       await w.until(() => a.aims.includes(96), 2000, 'the AIM frame');
-      // The phone's acknowledgements held up: never more than 2 images out.
+      // The phone's acknowledgements held up: never more than VIEW_UNACKED_MAX images out (4 on
+      // firmware 4.0, 2 before; a fifth is held and replaced by the next offer).
       p.latency.up = 1200;
       for (let k = 0; k < 3; k++) {
         await w.advance(300);
@@ -561,10 +600,12 @@ describeSim('DashPal aiming picture (firmware simulator ↔ app setup flow)', ()
       }
       await w.advance(100);
       const q = await viewq(w);
-      expect(Number(q[3])).toBe(2);
-      expect(Number(q[4])).toBe(3);
+      // unacked, then images sent: the first one, plus the offers the window let out
+      expect(Number(q[3])).toBe(Math.min(3, VIEW_UNACKED_MAX));
+      expect(Number(q[4])).toBe(1 + Math.min(3, VIEW_UNACKED_MAX));
       p.latency.up = 0;
-      await w.until(() => a.frames.length === 3, 5000, 'two more images');
+      // every offer the window let out arrives once the acknowledgements flow again
+      await w.until(() => a.frames.length === 1 + Math.min(3, VIEW_UNACKED_MAX), 5000, 'the images let out');
       expect(a.frames[1]).toEqual(standIn(2900, 2));
       // Next: the stream stops before the commit.
       const t0 = w.mark();

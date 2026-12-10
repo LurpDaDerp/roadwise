@@ -2,7 +2,7 @@
 // Time, context and two phones end to end (plan §3.3–3.4, §3.7; §10 rows 15, 16, 24): the clock
 // offset over a link with latency, the speed and local time the engine gets (CTXQ), and the primary
 // link with two phones.
-import { CAM, EPOCH0, linkedA, scenario, type Phone, type World } from './world';
+import { CAM, EPOCH0, fallbackBuzz, linkedA, scenario, type Phone, type World } from './world';
 import { describeSim } from './suite';
 
 const BOOT = 'ab5e0001';
@@ -165,7 +165,8 @@ describeSim('DashPal time, context and two phones (firmware simulator ↔ app li
       // B leaves mid-alert: the routed episode falls back to the buzzer; A becomes primary.
       const t1 = w.W;
       await w.outOfRange(b);
-      expect(w.buzzer(t1)).toEqual([{ at: t1, line: 'PLAY cont 1 0' }]);
+      // A, still connected with a fresh STATE and no buzzer_too, holds the buzzer on this firmware
+      expect(w.buzzer(t1)).toEqual(fallbackBuzz(t1, 'PLAY cont 1 0'));
       expect(w.txOf('ALERT_FALLBACK', 1, t1).map((x) => x.f.cause)).toEqual([3]);
       await w.dashcam('SNDOFF');
       await w.advance(3000);

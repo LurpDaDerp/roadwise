@@ -5,7 +5,7 @@
 // fallback (no answer in time, "cannot", the phone lost or gone quiet). Every test checks both
 // sides: what the dashcam sent and its buzzer did, and what the phone acknowledged and played.
 import { describeSim } from './suite';
-import { linkedA, scenario, type Phone, type World } from './world';
+import { BUZZER_HELD_FOR_LIVE_PHONE, fallbackBuzz, linkedA, scenario, type Phone, type World } from './world';
 
 const BOOT = '9e3779b9';
 const GLANCE = 1;
@@ -87,7 +87,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       await w.runTo(t0 + 740);
       expect(w.buzzer(t0)).toEqual([]);
       await w.runTo(t0 + 800);
-      expect(w.buzzer(t0)).toEqual([{ at: t0 + 750, line: 'PLAY cont 1 0' }]);
+      expect(w.buzzer(t0)).toEqual(fallbackBuzz(t0 + 750, 'PLAY cont 1 0'));
       expect(w.txOf('ALERT_FALLBACK', 1, t0).map((x) => [x.at - t0, x.f.cause])).toEqual([[750, 1]]);
 
       // The app runs again: the held frames arrive one after the other (ALERT, then FALLBACK 1). The
@@ -113,7 +113,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       await w.runTo(t0 + 390);
       expect(w.buzzer(t0)).toEqual([]);
       await w.runTo(t0 + 450);
-      expect(w.buzzer(t0)).toEqual([{ at: t0 + 400, line: 'PLAY cont 3 0' }]);
+      expect(w.buzzer(t0)).toEqual(fallbackBuzz(t0 + 400, 'PLAY cont 3 0'));
       expect(w.txOf('ALERT_FALLBACK', 1, t0).map((x) => [x.at - t0, x.f.cause])).toEqual([[400, 1]]);
       const t1 = w.W;
       await w.resume(a);
@@ -132,7 +132,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       await w.dashcam('SND 1 2 0');
       expect(w.txOf('ALERT', 1, t0).map((x) => x.f.route)).toEqual([1]);
       await w.runTo(t0 + 1000);
-      expect(w.buzzer(t0)).toEqual([{ at: t0 + 750, line: 'PLAY cont 1 0' }]);
+      expect(w.buzzer(t0)).toEqual(fallbackBuzz(t0 + 750, 'PLAY cont 1 0'));
       expect(w.txOf('ALERT_FALLBACK', 1, t0).map((x) => [x.at - t0, x.f.cause])).toEqual([[750, 1]]);
       expect(w.rxOf('ALERT_ACK', 1, t0).map((x) => [x.at - t0, x.f.outcome])).toEqual([[900, 1]]);
       // The phone played from the ALERT until the FALLBACK arrived (750 ms), then stopped.
@@ -156,7 +156,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       expect(alert.f.route).toBe(1);
       expect(w.rxOf('ALERT_ACK', 1, t0).map((x) => x.f.outcome)).toEqual([0]);
       expect(w.txOf('ALERT_FALLBACK', 1, t0).map((x) => [x.at - t0, x.f.cause])).toEqual([[0, 2]]);
-      expect(w.buzzer(t0)).toEqual([{ at: t0, line: 'PLAY cont 1 0' }]);
+      expect(w.buzzer(t0)).toEqual(fallbackBuzz(t0, 'PLAY cont 1 0'));
       await w.advance(1500);
       expect(a.player.sounded(t0)).toEqual([]);
       expect(a.player.silent(t0).length).toBeGreaterThanOrEqual(1);
@@ -165,7 +165,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       const t1 = w.W;
       await w.dashcam('SND 2 2 0');
       expect(w.txOf('ALERT', 1, t1).map((x) => x.f.route)).toEqual([0]);
-      expect(w.buzzer(t1)).toContainEqual({ at: t1, line: 'PLAY cont 2 0' });
+      expect(w.buzzer(t1)).toEqual(expect.arrayContaining(fallbackBuzz(t1, 'PLAY cont 2 0')));
       expect(w.rxOf('ALERT_ACK', 1, t1)).toEqual([]);
     }));
 
@@ -179,7 +179,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
         const t0 = w.W;
         await w.dashcam('SND 1 2 0');
         expect(w.txOf('ALERT', 1, t0).map((x) => x.f.route)).toEqual([0]);
-        expect(w.buzzer(t0)).toEqual([{ at: t0, line: 'PLAY cont 1 0' }]);
+        expect(w.buzzer(t0)).toEqual(fallbackBuzz(t0, 'PLAY cont 1 0'));
         await w.advance(2000);
         expect(w.rxOf('ALERT_ACK', 1, t0)).toEqual([]);
         expect(a.player.sounded(t0)).toEqual([]);
@@ -203,7 +203,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       expect(acks[0]!.at - t1).toBeLessThanOrEqual(1100);
       const fb = w.txOf('ALERT_FALLBACK', 1, t1);
       expect(fb.map((x) => x.f.cause)).toEqual([2]);
-      expect(w.buzzer(t1)).toEqual([{ at: fb[0]!.at, line: 'PLAY cont 1 0' }]);
+      expect(w.buzzer(t1)).toEqual(fallbackBuzz(fb[0]!.at, 'PLAY cont 1 0'));
       await w.advance(3000);
       expect(a.player.sounded(fb[0]!.at + 1)).toEqual([]);
     }));
@@ -221,7 +221,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       const t1 = w.W;
       expect(w.rxOf('ALERT_ACK', 1, t0).map((x) => x.f.outcome)).toEqual([1, 0]);
       expect(w.txOf('ALERT_FALLBACK', 1, t0).map((x) => [x.at - t1, x.f.cause])).toEqual([[0, 2]]);
-      expect(w.buzzer(t0)).toEqual([{ at: t1, line: 'PLAY cont 2 0' }]);
+      expect(w.buzzer(t0)).toEqual(fallbackBuzz(t1, 'PLAY cont 2 0'));
       await w.advance(9000);
       expect(a.player.sounded(t1 + 1)).toEqual([]);
       // A new episode 10 s later: the phone's STATE says it cannot play yet, so the buzzer plays it.
@@ -230,7 +230,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       const t2 = w.W;
       await w.dashcam('SND 1 2 0');
       expect(w.txOf('ALERT', 1, t2).map((x) => x.f.route)).toEqual([0]);
-      expect(w.buzzer(t2)).toEqual([{ at: t2, line: 'PLAY cont 1 0' }]);
+      expect(w.buzzer(t2)).toEqual(fallbackBuzz(t2, 'PLAY cont 1 0'));
       await w.dashcam('SNDOFF');
       // After 30 s the phone can play again.
       await w.runTo(t1 + 31_000);
@@ -259,7 +259,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       expect(fb.map((x) => x.f.cause)).toEqual([3]);
       expect(fb[0]!.at - last).toBeGreaterThan(3000);
       expect(fb[0]!.at - last).toBeLessThanOrEqual(3010);
-      expect(w.buzzer(t0)).toEqual([{ at: fb[0]!.at, line: 'PLAY cont 1 0' }]);
+      expect(w.buzzer(t0)).toEqual(fallbackBuzz(fb[0]!.at, 'PLAY cont 1 0'));
 
       // The phone comes back: the held FALLBACK stops it; its STATEs flow again.
       await w.runTo(t0 + 6000);
@@ -278,7 +278,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       const second = w.txOf('ALERT', 1, t1);
       expect(second.map((x) => [x.f.sound, x.f.route])).toEqual([[DROWSY, 0]]);
       expect(second[0]!.f.alertId).not.toBe(first.f.alertId);
-      expect(w.buzzer(t1)).toEqual([{ at: t1, line: 'PLAY cont 2 0' }]);
+      expect(w.buzzer(t1)).toEqual(fallbackBuzz(t1, 'PLAY cont 2 0'));
       expect(w.rxOf('ALERT_ACK', 1, t1)).toEqual([]);
       await w.advance(5000);
       expect(a.player.sounded(t1)).toEqual([]);
@@ -309,7 +309,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       expect(fb.map((x) => x.f.cause)).toEqual([3]);
       expect(fb[0]!.at - last).toBeGreaterThan(1500);
       expect(fb[0]!.at - last).toBeLessThanOrEqual(1510);
-      expect(w.buzzer(t0)).toEqual([{ at: fb[0]!.at, line: 'PLAY cont 3 0' }]);
+      expect(w.buzzer(t0)).toEqual(fallbackBuzz(fb[0]!.at, 'PLAY cont 3 0'));
     }));
 
   test('row 5: a critical is routed like any alert: the buzzer silent while the phone plays it; a level step re-sends the same alert (no new ACK); the phone failing hands it to the buzzer at once', () =>
@@ -351,11 +351,12 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       await w.settle();
       expect(w.rxOf('ALERT_ACK', 1, t2).map((x) => x.f.outcome)).toEqual([0]);
       expect(w.txOf('ALERT_FALLBACK', 1, t2).map((x) => [x.at - t2, x.f.cause])).toEqual([[0, 2]]);
-      expect(w.buzzer(t2)).toEqual([{ at: t2, line: 'PLAY cont 3 2' }]);
+      expect(w.buzzer(t2)).toEqual(fallbackBuzz(t2, 'PLAY cont 3 2'));
       await w.advance(100);
       const t3 = w.W;
       await w.dashcam('SNDOFF');
-      expect(w.buzzer(t3)).toEqual([{ at: t3, line: 'STOP' }]);
+      // nothing played on the buzzer where the firmware held it, so nothing to stop
+      expect(w.buzzer(t3)).toEqual(BUZZER_HELD_FOR_LIVE_PHONE ? [] : [{ at: t3, line: 'STOP' }]);
       expect(w.txOf('ALERT_STOP', 1, t3).map((x) => x.f.reason)).toEqual([0]);
       await w.advance(3000);
       expect(a.player.sounded(t2 + 1)).toEqual([]);
@@ -381,7 +382,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       await w.runTo(t1 + 740);
       expect(w.buzzer(t1)).toEqual([]);
       await w.runTo(t1 + 800);
-      expect(w.buzzer(t1)).toEqual([{ at: t1 + 750, line: 'PLAY once 5' }]);
+      expect(w.buzzer(t1)).toEqual(fallbackBuzz(t1 + 750, 'PLAY once 5'));
       expect(w.txOf('ALERT_FALLBACK', 1, t1).map((x) => x.f.cause)).toEqual([1]);
       // The app runs again after the deadline: the held ALERT is late by the live offset, so it is
       // shown and answered ACK(0) without a chime; the one-shot sounds once, on the buzzer only.
@@ -402,7 +403,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       expect(w.rxOf('STATE', 1, s0).at(-1)!.f.flags & 0x01).toBe(0);
       const t0 = w.W;
       await w.dashcam('SND 1 2 0');
-      expect(w.buzzer(t0)).toEqual([{ at: t0, line: 'PLAY cont 1 0' }]);
+      expect(w.buzzer(t0)).toEqual(fallbackBuzz(t0, 'PLAY cont 1 0'));
       expect(w.txOf('ALERT', 1, t0).map((x) => x.f.route)).toEqual([0]);
       await w.advance(3000);
       expect(w.rxOf('ALERT_ACK', 1, t0)).toEqual([]);
@@ -457,6 +458,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       expect(held).toMatchObject({ sound: GLANCE, tier: 2, level: 0 });
       const t1 = w.W;
       await w.outOfRange(a);
+      // a phone no longer connected holds nothing: the buzzer at once
       expect(w.buzzer(t1)).toEqual([{ at: t1, line: 'PLAY cont 1 0' }]);
       expect(a.rt.state().link.lifecycle).toBe('connecting');
       expect(a.rt.state().link.held).toBeNull();
@@ -480,7 +482,9 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       expect(w.rxOf('ALERT_ACK', 1, t2)).toEqual([]);
       expect(a.player.sounded(t2)).toEqual([]);
       expect(a.player.silent(t2).length).toBeGreaterThanOrEqual(1);
-      expect(w.buzzer(t2)).toEqual([]); // the buzzer kept playing throughout
+      // Back with a fresh STATE without buzzer_too, the phone holds the buzzer again: it stops (an older
+      // firmware kept it playing throughout).
+      expect(w.buzzer(t2).map((x) => x.line)).toEqual(BUZZER_HELD_FOR_LIVE_PHONE ? ['STOP'] : []);
     }));
 
   test('row 2 (silent loss): nothing passes while both sides still think the link is up: the buzzer takes over by the quiet guard (3 s after the phone was last heard); the phone stops 3 s after its last frame and owes ACK(0)', () =>
@@ -494,10 +498,13 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       const lastFrame = Math.max(...w.tx(1, t0).map((x) => x.at)); // nothing reaches the phone after this
       const heard = lastHeard(w, 1, w.W);
       await w.runTo(heard + 3100);
-      const fb = w.lines('PLAY cont 1 0', t0);
-      expect(fb).toHaveLength(1);
+      // The quiet guard's hand-off: ALERT_FALLBACK 3 just over 3 s after the phone was last heard; the
+      // buzzer plays it only where the firmware does not hold it for a phone heard within 10 s.
+      const fb = w.txOf('ALERT_FALLBACK', 1, t0);
+      expect(fb.map((x) => x.f.cause)).toEqual([3]);
       expect(fb[0]!.at - heard).toBeGreaterThan(3000);
       expect(fb[0]!.at - heard).toBeLessThanOrEqual(3010);
+      expect(w.lines('PLAY cont 1 0', t0)).toEqual(fallbackBuzz(fb[0]!.at, 'PLAY cont 1 0'));
       await w.runTo(lastFrame + 4000);
       const plays = a.player.sounded(t0);
       expect(plays.length).toBeGreaterThan(0);
@@ -596,7 +603,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       const heard = lastHeard(w, 1, fb[0]!.at - 1);
       expect(fb[0]!.at - heard).toBeGreaterThan(3000);
       expect(fb[0]!.at - heard).toBeLessThanOrEqual(3010);
-      expect(w.buzzer(t0)).toEqual([{ at: fb[0]!.at, line: 'PLAY cont 1 0' }]);
+      expect(w.buzzer(t0)).toEqual(fallbackBuzz(fb[0]!.at, 'PLAY cont 1 0'));
       // Only the first play: nothing woke it for a repeat.
       expect(a.player.sounded(t0).map((p) => p.at - t0)).toEqual([150]);
     }));
@@ -630,7 +637,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       const heard = lastHeard(w, 1, fb[0]!.at - 1);
       expect(fb[0]!.at - heard).toBeGreaterThan(3000);
       expect(fb[0]!.at - heard).toBeLessThanOrEqual(3010);
-      expect(w.buzzer(t1)).toEqual([{ at: fb[0]!.at, line: 'PLAY cont 1 0' }]);
+      expect(w.buzzer(t1)).toEqual(fallbackBuzz(fb[0]!.at, 'PLAY cont 1 0'));
       // The FALLBACK frame reached it: it stopped.
       expect(a.player.sounded(fb[0]!.at + 1)).toEqual([]);
     }));
@@ -833,7 +840,7 @@ describeSim('DashPal alert routing (firmware simulator ↔ app link)', () => {
       expect(fb).toHaveLength(1);
       expect(fb[0]!.f.alertId).toBe(alert.f.alertId);
       expect([2, 3]).toContain(fb[0]!.f.cause);
-      expect(w.buzzer(t1)).toEqual([{ at: fb[0]!.at, line: 'PLAY cont 6 0' }]);
+      expect(w.buzzer(t1)).toEqual(fallbackBuzz(fb[0]!.at, 'PLAY cont 6 0'));
       await w.advance(6000);
       expect(a.player.sounded(t1)).toEqual([]);
     }));

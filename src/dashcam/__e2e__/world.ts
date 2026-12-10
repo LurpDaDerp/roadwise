@@ -1161,6 +1161,18 @@ export async function scenario(o: WorldOptions, fn: (w: World) => Promise<void>)
 }
 
 /** A dashcam with phone A paired (on both sides), linked and synced (its first STATE sent). */
+/**
+ * Firmware 4.0 (firmware-4.0-gaze): the buzzer plays no engine sound (PLAY cont / PLAY once) while a
+ * phone whose STATE is under 10 s old lacks buzzer_too, a fallback included (the ALERT_FALLBACK
+ * frame still goes; a phone no longer connected holds nothing). Set false for a firmware that plays
+ * the fallback on the buzzer (firmware-4.0-engine).
+ */
+export const BUZZER_HELD_FOR_LIVE_PHONE = true;
+/** The buzzer's lines for a fallback `line` at `at`: none where the firmware holds it. */
+export const fallbackBuzz = (at: number, line: string): { at: number; line: string }[] => (BUZZER_HELD_FOR_LIVE_PHONE ? [] : [{ at, line }]);
+/** The most aiming pictures the dashcam keeps out unacknowledged: 4 on firmware-4.0-gaze, 2 before. */
+export const VIEW_UNACKED_MAX = 4;
+
 export async function linkedA(w: World, o: { platform?: 'ios' | 'android'; recording?: boolean; buzzerToo?: boolean } = {}): Promise<Phone> {
   const a = await w.addPhone({ name: 'A', conn: 1, paired: true, ...o });
   await w.connected(a);
