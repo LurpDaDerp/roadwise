@@ -814,7 +814,7 @@ test('frames that opened before a link was attached are buffered and delivered a
   ]);
 });
 
-test('setup: the scans pass low latency and aggressive matching (fast); the nearby prompt keeps the default', async () => {
+test('setup: the scans pass low latency and aggressive matching (fast); the nearby prompt keeps the default; both report every advertisement (iOS allowDuplicates)', async () => {
   const r = rig('android');
   const hits: string[] = [];
   const a = await r.t.scan({ services: [PAIRING_NEW, PAIRING_SETUP, PAIRING_OPEN, DASHPAL_SERVICE], seconds: 15, fast: true, onHit: (h) => hits.push(`${h.id}:${h.adv}`) });
@@ -828,8 +828,8 @@ test('setup: the scans pass low latency and aggressive matching (fast); the near
   await b.stop();
   expect(hits).toEqual([`${PID}:closed`, 'N:new', 'H:setup', 'O:open']);
   expect(r.ble.scans).toEqual([
-    { serviceUUIDs: [PAIRING_NEW, PAIRING_SETUP, PAIRING_OPEN, DASHPAL_SERVICE], seconds: 15, scanMode: 2, matchMode: 1 },
-    { serviceUUIDs: [PAIRING_NEW], seconds: 15 },
+    { serviceUUIDs: [PAIRING_NEW, PAIRING_SETUP, PAIRING_OPEN, DASHPAL_SERVICE], seconds: 15, allowDuplicates: true, scanMode: 2, matchMode: 1 },
+    { serviceUUIDs: [PAIRING_NEW], seconds: 15, allowDuplicates: true },
   ]);
 });
 

@@ -63,7 +63,10 @@ export interface BleServicesInfo {
 export interface BleApi {
   start(opts: { showAlert?: boolean; restoreIdentifierKey?: string }): Promise<void>;
   checkState(): Promise<string>;
-  /** `scanMode` 2 LowLatency, `matchMode` 1 Aggressive (Android only; ble-manager defaults to LowPower). */
+  /**
+   * `scanMode` 2 LowLatency, `matchMode` 1 Aggressive (Android only; ble-manager defaults to LowPower).
+   * `allowDuplicates` (iOS only): every advertisement is reported, not only a peripheral's first.
+   */
   scan(opts: { serviceUUIDs: string[]; seconds: number; allowDuplicates: boolean; scanMode?: number; matchMode?: number }): Promise<void>;
   stopScan(): Promise<void>;
   connect(id: string, opts?: { autoconnect?: boolean }): Promise<void>;
@@ -164,8 +167,10 @@ export interface DashcamTransport {
   // ——— setup (foreground, the driver's explicit action) ———
   /**
    * `fast`: Android scans in low-latency mode (setup); otherwise the platform default (the nearby
-   * prompt). Rejects when the start is not answered within `OP_TIMEOUT_MS` (Android's ble-manager
-   * never answers a scan asked while the adapter is not on).
+   * prompt). Every advertisement heard is a hit, on iOS too (Android always reports each one), so a
+   * DashPal first heard below a caller's signal floor is still found once it is heard stronger.
+   * Rejects when the start is not answered within `OP_TIMEOUT_MS` (Android's ble-manager never
+   * answers a scan asked while the adapter is not on).
    */
   scan(opts: { services: string[]; seconds: number; onHit(hit: ScanHit): void; fast?: boolean }): Promise<{ stop(): Promise<void> }>;
   /**
@@ -1181,7 +1186,9 @@ export function createBleTransport(api: BleApi, opts: TransportOptions): Dashcam
         // Bounded like every other native call that can hang: Android's ble-manager returns without
         // answering a scan asked while the adapter is not on (Bluetooth still turning on, or just
         // switched off), and the search and Home's check would wait on it for ever.
-        await bounded(api.scan({ serviceUUIDs: services, seconds, allowDuplicates: false, ...(fast ? { scanMode: 2, matchMode: 1 } : {}) }), OP_TIMEOUT_MS, 'scan');
+        // allowDuplicates: iOS otherwise reports a peripheral once per scan, so a DashPal whose
+        // first advertisement came in weak (under the callers' signal floor) was never offered.
+        await bounded(api.scan({ serviceUUIDs: services, seconds, allowDuplicates: true, ...(fast ? { scanMode: 2, matchMode: 1 } : {}) }), OP_TIMEOUT_MS, 'scan');
       } catch (e) {
         // Stopped only while this scan still owns the hits: a newer scan started meanwhile (Home's
         // check timing out under setup's search) keeps its native search running.

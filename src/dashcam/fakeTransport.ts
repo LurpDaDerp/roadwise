@@ -43,7 +43,7 @@ export interface FakeBle extends BleApi {
   readonly calls: string[];
   readonly writes: FakeWrite[];
   /** every scan's options */
-  readonly scans: { serviceUUIDs: string[]; seconds: number; scanMode?: number; matchMode?: number }[];
+  readonly scans: { serviceUUIDs: string[]; seconds: number; allowDuplicates: boolean; scanMode?: number; matchMode?: number }[];
   readonly connected: Set<string>;
   /** How the next `connect` calls behave, per peripheral (default resolve). */
   connectMode: Map<string, ConnectMode>;
@@ -177,7 +177,7 @@ export function createFakeBle(): FakeBle {
     },
     async scan(o) {
       calls.push(`scan:${o.serviceUUIDs.join(',')}:${o.seconds}`);
-      scans.push({ serviceUUIDs: [...o.serviceUUIDs], seconds: o.seconds, ...(o.scanMode !== undefined ? { scanMode: o.scanMode } : {}), ...(o.matchMode !== undefined ? { matchMode: o.matchMode } : {}) });
+      scans.push({ serviceUUIDs: [...o.serviceUUIDs], seconds: o.seconds, allowDuplicates: o.allowDuplicates, ...(o.scanMode !== undefined ? { scanMode: o.scanMode } : {}), ...(o.matchMode !== undefined ? { matchMode: o.matchMode } : {}) });
       // Android's ble-manager never answers a scan asked while the adapter is not on (`hangNext('scan')`).
       if (hang('scan')) return never();
       fail('scan');
