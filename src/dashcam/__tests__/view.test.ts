@@ -4,6 +4,8 @@
  * starting again and the zeroed buffers; the header's orientation byte; the base64 the screen's URI uses.
  */
 import vectors from '../__fixtures__/ble_vectors.json';
+import { DIR_VIEW, openRaw, sealView } from '../auth';
+import { sha256 } from '../crypto';
 import { fromHex } from '../protocol';
 import { jpegHeaderLength } from '../jpeg';
 import { createViewAssembler, fastBase64, jpegDataUri, toBase64, viewOrient, VIEW_MAX_JPEG, VIEW_SLOTS } from '../view';
@@ -17,13 +19,22 @@ interface ChunkVector {
   jpeg: string;
   records: string[];
 }
-interface CompactVectors {
-  streams: { desc: string; header_len: number; records: string[]; images: { frame: number; jpeg: string }[]; acks: number[] }[];
-  headers: { desc: string; jpeg: string; header_len: number | null }[];
+/** The firmware's compact-picture vectors: a stream of whole and compact pictures, and its records sealed. */
+interface CompactVector {
+  desc: string;
+  mtu: number;
+  data_max: number;
+  hdr_len: number;
+  hdr_seed: number;
+  images: { frame: number; kind: number; jpeg_len: number; total: number; jpeg: string; records: string[]; sha256: string }[];
+  sealed: { frame: number; ctr: number; record: string; wire: string }[];
 }
-const v3view = (vectors as unknown as { v3: { view: { chunks: ChunkVector[]; compact: CompactVectors } } }).v3.view;
+const v3 = vectors as unknown as { v3: { view: { chunks: ChunkVector[]; compact: CompactVector[] }; session_after_pair: { k_dp: string } } };
+const v3view = v3.v3.view;
 const chunks = v3view.chunks;
 const compact = v3view.compact;
+
+const toHexStr = (b: ArrayLike<number>): string => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
 /** A record as the dashcam builds it. */
 function record(frame: number, total: number, offset: number, data: number[]): number[] {
@@ -64,28 +75,59 @@ describe('the v3 VIEW vectors', () => {
 });
 
 describe('compact pictures (kind 0x02)', () => {
-  it.each(compact.streams.map((c) => [c.desc, c] as const))('%s', (_d, c) => {
+  it.each(compact.map((c) => [c.desc, c] as const))('%s: each picture rebuilt whole (its SHA-256), acknowledged once; the header kept', (_d, c) => {
     const a = createViewAssembler();
-    const images: { frame: number; jpeg: string }[] = [];
-    const acks: number[] = [];
-    for (const hex of c.records) {
-      const r = a.put(Uint8Array.from(fromHex(hex)));
-      acks.push(...r.acks);
-      if (r.image) images.push({ frame: r.image.frame, jpeg: Array.from(r.image.jpeg, (b) => b.toString(16).padStart(2, '0')).join('') });
+    for (const im of c.images) {
+      const acks: number[] = [];
+      let image: { frame: number; jpeg: Uint8Array } | null = null;
+      im.records.forEach((hex, i) => {
+        const rec = fromHex(hex);
+        expect(rec[0]).toBe(im.kind);
+        expect(rec.length - 8).toBeLessThanOrEqual(c.data_max);
+        const r = a.put(Uint8Array.from(rec));
+        acks.push(...r.acks);
+        if (i < im.records.length - 1) expect(r.image).toBeNull();
+        else image = r.image;
+      });
+      expect(image!.frame).toBe(im.frame);
+      expect(image!.jpeg).toHaveLength(im.jpeg_len);
+      expect(toHexStr(image!.jpeg)).toBe(im.jpeg);
+      expect(toHexStr(sha256(image!.jpeg))).toBe(im.sha256);
+      // a compact picture carries the body only: its total is the picture less the header
+      expect(im.total).toBe(im.kind === 0x02 ? im.jpeg_len - c.hdr_len : im.jpeg_len);
+      expect(acks).toEqual([im.frame]);
     }
-    expect(images).toEqual(c.images);
-    expect(acks).toEqual(c.acks);
-    expect(a.headerLength()).toBe(c.header_len);
+    expect(c.images.some((im) => im.kind === 0x02)).toBe(true);
+    expect(a.headerLength()).toBe(c.hdr_len);
+    expect(jpegHeaderLength(fromHex(c.images[0]!.jpeg))).toBe(c.hdr_len);
     expect(a.open()).toBe(0);
   });
 
-  it.each(compact.headers.map((h) => [h.desc, h] as const))('the header’s end: %s', (_d, h) => {
-    expect(jpegHeaderLength(fromHex(h.jpeg))).toBe(h.header_len);
+  it.each([
+    ['SOI, DQT, SOS: past the SOS segment', [0xff, 0xd8, 0xff, 0xdb, 0x00, 0x03, 0x01, 0xff, 0xda, 0x00, 0x03, 0x00, 0x11, 0x22], 12],
+    ['no SOS', [0xff, 0xd8, 0xff, 0xdb, 0x00, 0x03, 0x01, 0xff, 0xd9], null],
+    ['not a JPEG', [0x00, 0x01, 0x02], null],
+    ['a segment running past the end', [0xff, 0xd8, 0xff, 0xdb, 0x00, 0x40, 0x01], null],
+  ] as const)('the header’s end: %s', (_d, jpeg, len) => {
+    expect(jpegHeaderLength(Uint8Array.from(jpeg))).toBe(len);
+  });
+
+  it.each(compact.map((c) => [c.desc, c] as const))('%s: the sealed records (direction 3, k_dp of session_after_pair) open to the records, counters from 0', (_d, c) => {
+    const kdp = Uint8Array.from(fromHex(v3.v3.session_after_pair.k_dp));
+    c.sealed.forEach((x, i) => {
+      expect(x.ctr).toBe(i);
+      const opened = openRaw(kdp, DIR_VIEW, fromHex(x.wire));
+      expect(opened).not.toBeNull();
+      expect(opened!.ctr).toBe(x.ctr);
+      expect(toHexStr(opened!.frame)).toBe(x.record);
+      expect(opened!.frame[2]).toBe(x.frame);
+      expect(toHexStr(sealView(kdp, x.ctr, fromHex(x.record)))).toBe(x.wire);
+    });
   });
 
   /** The first stream's whole picture, header and two compact bodies. */
-  const s0 = compact.streams[0]!;
-  const whole = s0.records.slice(0, 3).map((h) => fromHex(h));
+  const s0 = { header_len: compact[0]!.hdr_len, images: compact[0]!.images };
+  const whole = s0.images[0]!.records.map((h) => fromHex(h));
   const compactRecord = (frame: number, body: number[], offset = 0, total = body.length): number[] => [0x02, 0x01, frame, 0x80, total & 0xff, total >> 8, offset & 0xff, offset >> 8, ...body];
 
   it('start() forgets the header: a compact picture after it is acknowledged and dropped until a whole one comes', () => {
