@@ -15,11 +15,9 @@
 //   3 h one waits for the first stop from 3:58.
 // - It fires on a row where the car has been stopped (`snap.stopped`: a known speed of 5 mph or
 //   less) for 2 rows in a row at least, a red light included; with RoadWise in front only, never
-//   while a Start-card drive waits, never while the screen is busy (a phone or DashPal alert showing
-//   or just shown, a DashPal alert sounding, a DashPal continuous alert), never while the drive is
-//   about to end at a saved place (the place-arrival end pending), and never within 10 min after a
-//   DashPal drowsy alert (it already said "Take a break"). Each of those only defers it to a later
-//   stop: nothing is used up.
+//   while a Start-card drive waits, never while the screen is busy (a phone alert showing or just
+//   shown), and never while the drive is about to end at a saved place (the place-arrival end
+//   pending). Each of those only defers it to a later stop: nothing is used up.
 // - A reminder the player drops unplayed (RoadWise went behind before it started) is handed back
 //   (`release`): its hours count again, and it comes at the next such stop.
 // - A threshold passed while RoadWise was behind fires at the next such stop in front. Several
@@ -39,8 +37,6 @@ export const HOUR_MS = 3_600_000;
 export const BREAK_FIRST_H = 2;
 /** Consecutive stopped rows before a row counts as a stop. */
 export const BREAK_STOP_ROWS = 2;
-/** No reminder this long after a DashPal drowsy alert (ms). */
-export const BREAK_AFTER_DROWSY_MS = 10 * 60_000;
 /** How long the driving screen's band shows the reminder (ms, row clock). */
 export const BREAK_REMINDER_MS = 4000;
 
@@ -57,12 +53,10 @@ export interface BreakInput {
   foreground: boolean;
   /** A Start-card drive still waits for driving speed. */
   waiting: boolean;
-  /** Another alert (phone or DashPal) is showing or just showed, or a DashPal alert sounds or is continuous. */
+  /** A phone alert is showing or just showed. */
   busy: boolean;
   /** The drive is about to end where it stopped (`EngineSnapshot.arriveAt` set: the place-arrival end pending). */
   ending: boolean;
-  /** How long ago a DashPal drowsy alert last started or ended (ms), or null when none did. */
-  drowsyAgoMs: number | null;
 }
 
 /** The reminder the driving screen flashes (`DriveState.breakReminder`): shown once per `key`. */
@@ -117,8 +111,6 @@ export function createBreakWatch(opts: { remindedH?: number; remindedAt?: number
       const since = lastAt === null ? null : input.ts - lastAt;
       if (since !== null && since >= 0 && since < HOUR_MS) return null;
       if (stoppedRows < BREAK_STOP_ROWS || !input.foreground || input.busy || input.ending) return null;
-      const drowsy = input.drowsyAgoMs;
-      if (drowsy !== null && drowsy >= 0 && drowsy < BREAK_AFTER_DROWSY_MS) return null;
       // Every hour passed is covered by this one reminder; the next is the first whole hour after now.
       before = reminded;
       beforeAt = lastAt;

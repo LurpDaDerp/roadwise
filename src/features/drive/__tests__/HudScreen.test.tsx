@@ -1729,6 +1729,7 @@ describe('the emergency button and its panel (round 12)', () => {
         .getAllByRole('button')
         .map((b) => b.props.testID)
     ).toEqual(['hud-sos-911', 'hud-sos-contact-contact-1', 'hud-sos-contact-contact-2', 'hud-sos-close']);
+    jest.restoreAllMocks();
   });
 
   test('an automatic end waits while the panel is open, and leaves once it closes', async () => {
@@ -2237,18 +2238,6 @@ describe('DashPal (plan §7.10)', () => {
     await act(async () => setActiveDashcam(null));
   });
 
-  const visual = (o: { tier: number; sound: number; level?: number; id?: number }) => ({
-    key: `${o.id ?? 1}:${o.level ?? 0}`,
-    alertId: o.id ?? 1,
-    sound: o.sound,
-    tier: o.tier,
-    level: o.level ?? 0,
-    onPhone: true,
-    resend: false,
-    at: Date.now(),
-  });
-  const held = (sound: number, tier: number, level = 0) => ({ sound, tier, level, since: Date.now() });
-
   test('no chip without a paired DashPal; a static chip whose dot follows the link when paired', async () => {
     setActiveDashcam(createFakeDashcamRuntime());
     await renderHud();
@@ -2279,102 +2268,15 @@ describe('DashPal (plan §7.10)', () => {
     expect(screen.getByTestId('hud-dashpal-dot-ok')).toBeTruthy();
   });
 
-  test('a compact window with "Not driving?" offered: the DashPal banner yields to the link; the halo still bursts', async () => {
-    compactWindow();
+  test('a connected DashPal shows only its chip: no alert banner, the halo calm, the screen still dims', async () => {
     const rt = createFakeDashcamRuntime({ link: { paired: PAIRED, lifecycle: 'connected' } });
     setActiveDashcam(rt);
-    await renderHud({ rowTs: T, notDrivingAvailable: true });
-    await act(async () => rt.set({ link: { visual: visual({ tier: 3, sound: 3 }), held: held(3, 3) } }));
-    expect(screen.queryByTestId('hud-dashpal-alert')).toBeNull();
-    expect(within(screen.getByTestId('hud-line')).getByTestId('hud-not-driving')).toBeTruthy();
-    expect(halo()).toMatchObject({ mode: 'burst', burst: { key: 'dashpal:1:0' } });
-    // gone before the window hook is given back (the afterEach re-renders with the dashcam cleared)
-    await screen.unmount();
-    jest.restoreAllMocks();
-  });
-
-  test('a DashPal alert: its banner for 1.5 s per start or level change, over the event chip; the chip steps aside; a critical bursts red', async () => {
-    const rt = createFakeDashcamRuntime({ link: { paired: PAIRED, lifecycle: 'connected' } });
-    setActiveDashcam(rt);
-    const h = await renderHud({ rowTs: T, speedMph: 41 });
+    await renderHud({ rowTs: T });
     expect(screen.getByTestId('hud-dashpal-chip')).toBeTruthy();
-    await h.update({ rowTs: T + 1000, lastAlert: { type: 'hard_brake', tier: 'moderate', at: T + 1000 } });
-    expect(screen.queryByTestId('hud-dashpal-chip')).toBeNull(); // the event banner takes the band
-    await act(async () => rt.set({ link: { visual: visual({ tier: 3, sound: 3 }), held: held(3, 3) } }));
-    expect(screen.getByTestId('hud-dashpal-alert')).toHaveTextContent(/Wake up/);
-    expect(screen.queryByTestId('hud-alert')).toBeNull();
-    expect(halo()).toMatchObject({ mode: 'burst', colorSeverity: 1, burst: { key: 'dashpal:1:0', pulses: 3 } });
-    await act(() => jest.advanceTimersByTime(1500));
     expect(screen.queryByTestId('hud-dashpal-alert')).toBeNull();
-    expect(screen.getByTestId('hud-dashpal-chip')).toBeTruthy();
-    // the critical still held: distraction at 0.80 and more
-    expect(halo().mode).toBe('distraction');
-    expect(halo().severity).toBeGreaterThanOrEqual(0.8);
-  });
-
-  test('a held glance warning ramps from 0.50 to 0.80 over 10 s; a level change flashes and bursts red', async () => {
-    const rt = createFakeDashcamRuntime({ link: { paired: PAIRED, lifecycle: 'connected' } });
-    setActiveDashcam(rt);
-    const h = await renderHud({ rowTs: T });
-    await act(async () => rt.set({ link: { held: held(1, 2) } }));
-    expect(halo()).toMatchObject({ mode: 'distraction', severity: 0.5 });
-    await act(() => jest.advanceTimersByTime(10_000));
-    await h.update({ rowTs: T + 10_000 });
-    expect(halo().severity).toBeCloseTo(0.8, 6);
-    await act(async () => rt.set({ link: { visual: visual({ tier: 2, sound: 1, level: 1 }) } }));
-    expect(screen.getByTestId('hud-dashpal-alert')).toHaveTextContent(/Eyes on the road/);
-    expect(halo().burst).toMatchObject({ severity: 1, pulses: 3 });
-    expect(halo().colorSeverity).toBe(1);
-  });
-
-  test('the no-face alert (sound 6): "Driver not visible" banner, a burst, then a pulsing halo that reddens the longer it lasts', async () => {
-    const rt = createFakeDashcamRuntime({ link: { paired: PAIRED, lifecycle: 'connected' } });
-    setActiveDashcam(rt);
-    const h = await renderHud({ rowTs: T });
-    await act(async () => rt.set({ link: { visual: visual({ tier: 2, sound: 6 }), held: held(6, 2) } }));
-    expect(screen.getByTestId('hud-dashpal-alert')).toHaveTextContent(/Driver not visible/);
-    expect(screen.getByTestId('hud-dashpal-alert').props.accessibilityLabel).toBe('DashPal: Driver not visible');
-    expect(halo()).toMatchObject({ mode: 'burst', severity: 0.5, colorSeverity: 1, burst: { severity: 1, pulses: 3 } });
-    await act(() => jest.advanceTimersByTime(10_000));
-    await h.update({ rowTs: T + 10_000 });
-    expect(halo()).toMatchObject({ mode: 'distraction', burst: null });
-    expect(halo().severity).toBeCloseTo(0.8, 6);
-    expect(halo().pulsePeriodMs).toBeGreaterThan(0);
-  });
-
-  test('an advisory (a phone-in-hand chime): red three times too', async () => {
-    const rt = createFakeDashcamRuntime({ link: { paired: PAIRED, lifecycle: 'connected' } });
-    setActiveDashcam(rt);
-    await renderHud({ rowTs: T });
-    await act(async () => rt.set({ link: { visual: visual({ tier: 1, sound: 4 }) } }));
-    expect(halo().burst).toMatchObject({ severity: 1, pulses: 3 });
-  });
-
-  test('a reconnect re-send shows its banner but never bursts; a visual 5 s old at mount shows nothing', async () => {
-    const rt = createFakeDashcamRuntime({ link: { paired: PAIRED, lifecycle: 'connected' } });
-    setActiveDashcam(rt);
-    await renderHud({ rowTs: T });
-    await act(async () => rt.set({ link: { visual: { ...visual({ tier: 3, sound: 3 }), resend: true } } }));
-    expect(screen.getByTestId('hud-dashpal-alert')).toBeTruthy();
-    expect(halo().burst).toBeNull();
-    await act(async () => setActiveDashcam(null));
-
-    const old = createFakeDashcamRuntime({ link: { paired: PAIRED, lifecycle: 'connected', visual: { ...visual({ tier: 3, sound: 3, id: 9 }), at: Date.now() - 5000 } } });
-    await act(async () => setActiveDashcam(old));
-    mockHalo.length = 0;
-    await renderHud({ rowTs: T });
-    expect(screen.queryByTestId('hud-dashpal-alert')).toBeNull();
-    expect(mockHalo.every((x) => x.visual.burst === null)).toBe(true);
-  });
-
-  test('never dims while a DashPal alert shows', async () => {
-    const rt = createFakeDashcamRuntime({ link: { paired: PAIRED, lifecycle: 'connected' } });
-    setActiveDashcam(rt);
-    await renderHud();
-    await act(() => jest.advanceTimersByTime(DIM_AFTER_MS - 500));
-    await act(async () => rt.set({ link: { visual: visual({ tier: 2, sound: 2 }) } }));
-    await act(() => jest.advanceTimersByTime(1000));
-    expect(screen.queryByTestId('hud-dim')).toBeNull();
+    expect(halo()).toMatchObject({ mode: 'calm', burst: null });
+    await act(() => jest.advanceTimersByTime(DIM_AFTER_MS + 1000));
+    expect(screen.getByTestId('hud-dim')).toBeTruthy();
   });
 });
 

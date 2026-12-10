@@ -2,9 +2,9 @@
 // on one side, the app's real DashPal code on the other, joined by the fake BLE stack.
 //
 // Phone side, per phone: `createFakeBle()` → `createBleTransport` → `createDashcamRuntime` (which
-// builds the real `createDashcamLink` with its alert controller) over a migrated sql.js database
-// (the real SQLite engine), a recording alert player and the phone's own SecureStore (an in-memory
-// one per phone: its pairing key lives there); `createSetupFlow` for pairing.
+// builds the real `createDashcamLink`) over a migrated sql.js database (the real SQLite engine) and
+// the phone's own SecureStore (an in-memory one per phone: its pairing key lives there);
+// `createSetupFlow` for pairing.
 // Wiring (link v3, docs/BLE_PROTOCOL.md §2.2, §3.3, §9): the INFO read is `INFO <conn>`, an AUTH write
 // `AW <conn> <hex>` (ATT 00, or 80 for a malformed one: the write fails), an AUTH read `AR <conn>`;
 // every RX write goes to the simulator sealed as `RX <conn> <wire>`; every `TX <conn> <wire> <plain>`
@@ -18,8 +18,8 @@
 // session's phone → dashcam key, so `rx()` can still read the frames a phone wrote (`RXP` log lines;
 // the simulator never sees them).
 //
-// One clock: world time `W` (ms). The phones read epoch `EPOCH0 + W` (link, transport, setup and
-// player all take it injected; nothing runs on real timers), and the simulator's uptime is
+// One clock: world time `W` (ms). The phones read epoch `EPOCH0 + W` (link, transport and setup
+// all take it injected; nothing runs on real timers), and the simulator's uptime is
 // `W − (when it booted)`, sent with `T`. Time moves in steps of at most `STEP_MS`, stopping exactly
 // at every phone timer; each step sends `T`, delivers what came out, runs the due timers and lets
 // the promise chains (sql.js included) drain.
@@ -31,19 +31,16 @@
 // phone of the bench holds (NVS survives a reboot). A phone's setup reports the speed
 // `setupSpeed.cms` in its STATE (null: none, as without a fresh location sample).
 //
-// Phone conditions for the phone-first sound routing (BLE_PROTOCOL §1, §5): `suspend` freezes a
-// phone outright (nothing runs, frames held: an Android app with no foreground service, a hung JS
-// thread); `sleep` is an iOS app suspended in the background (its timers stop; a frame wakes it
-// `wakeMs` later, and it runs while it handles frames and while a sound it started plays, then is
+// Phone conditions: `suspend` freezes a phone outright (nothing runs, frames held: an Android app
+// with no foreground service, a hung JS thread); `sleep` is an iOS app suspended in the background
+// (its timers stop; a frame wakes it `wakeMs` later, and it runs while it handles frames, then is
 // frozen again; timers due meanwhile fire at the next wake); `background` on Android pauses its JS
-// timers (only a frame or a row reaching it fires the due ones, as `processTimers.pump`); a sound in
-// the fake player is native (it ends on time while JS timers are paused). `dropStatus` discards the
-// dashcam's STATUS frames to a phone (negative tests), and each phone has an audio-output probe stub.
+// timers (only a frame or a row reaching it fires the due ones, as `processTimers.pump`).
+// `dropStatus` discards the dashcam's STATUS frames to a phone (negative tests). The phone plays no
+// DashPal alert: it has no player, and its STATE says the buzzer plays.
 // What the simulator does not contain is modelled here: advertising, with the service the
 // simulator's `ADV` lines name (0001 closed, 00f0 open with no phone, 00f1 being set up, 00f2 open
 // with phones).
-import type { AlertPlayer } from '@/core/alerts/player';
-import type { AlertDecision } from '@/core/alerts/types';
 import type { FeatureRow } from '@/core/engine/types';
 import { createSqlJsDb } from '@/data/db/__fixtures__/sqljsDriver';
 import { createSettingsRepo, createTripsRepo, migrate, type Db } from '@/data/db';
@@ -67,31 +64,9 @@ export const CAM = 'a4cf12b3c4d5';
 export const NAME = 'DashPal-C4D5';
 export const TRIP_PREFIX = '11111111-1111-4111-8111-';
 
-/** Tone lengths the fake player takes (ms), as `scripts/make-tones.js` renders them. */
-const TONE_MS: Record<string, number> = { dp_glance: 440, dp_drowsy: 940, dp_wake: 760, dp_phone: 360 };
-const LEVEL_MS: Record<number, number> = { 1: 180, 2: 300, 3: 880 };
-
 /** A phone's pairing with the bench's dashcam, derived from its name: its id there and its key. */
 export function phoneKey(name: string): { id: string; kPair: string } {
   return { id: toHex(sha256(utf8(`phone id ${name}`)).slice(0, 8)), kPair: toHex(sha256(utf8(`phone key ${name}`))) };
-}
-
-export interface Played {
-  at: number;
-  decision: AlertDecision;
-  /** `stillWanted()` said no as the item started */
-  dropped: boolean;
-}
-
-export interface FakePlayer extends AlertPlayer {
-  played: Played[];
-  stops: number[];
-  /** a sound is playing now (it keeps an iOS app awake) */
-  busy(): boolean;
-  /** items that made a sound (not dropped, not silent) */
-  sounded(since?: number): Played[];
-  /** haptic + visual only items */
-  silent(since?: number): Played[];
 }
 
 interface Timer {
@@ -100,7 +75,7 @@ interface Timer {
   seq: number;
   fn: () => void;
   owner: Phone | null;
-  /** a native timer of the phone's (a sound playing): it runs while JS timers are paused or asleep */
+  /** a native timer of the phone's: it runs while JS timers are paused or asleep */
   native: boolean;
 }
 
@@ -156,10 +131,8 @@ export interface Phone {
   /** the phone's SecureStore (its pairing key), and its raw entries */
   secrets: DashpalSecrets;
   secureStore: Map<string, string>;
-  player: FakePlayer;
   /** the drive host; `driveOpen` (the drive is open, finalize included) follows `recording` when unset */
-  host: { recording: boolean; driveOpen?: boolean; playerAvailable: boolean; callActive: boolean };
-  style: { sound: boolean };
+  host: { recording: boolean; driveOpen?: boolean };
   appState: { currentState: string; emit(s: string): void; addEventListener(t: 'change', fn: (s: string) => void): { remove(): void } };
   tripId: string;
   errors: string[];
@@ -173,10 +146,6 @@ export interface Phone {
   held: number[][];
   /** a silent link loss: nothing passes either way, no disconnect yet */
   blackholed: boolean;
-  /** what drive-sense `audioOutputState` answers */
-  audio: { callActive: boolean; volume: number | null; headphones: boolean | null };
-  /** Android: when the link held the alert wake lock */
-  holds: number[];
   /** iOS asleep in the background: frames wake it after `wakeMs` */
   asleep: { wakeMs: number } | null;
   /** asleep: it runs until then (handling a frame) */
@@ -287,9 +256,9 @@ export class World {
     return t.id;
   }
 
-  /** A sleeping iOS app with nothing to do now: no frame being handled, no sound playing. */
+  /** A sleeping iOS app with nothing to do now: no frame being handled. */
   private frozen(phone: Phone): boolean {
-    return phone.asleep !== null && this.W >= phone.awakeUntil && !phone.player.busy();
+    return phone.asleep !== null && this.W >= phone.awakeUntil;
   }
 
   /** Whether `t` may fire now. */
@@ -657,7 +626,6 @@ export class World {
     /** the app holds the pairing (its record and its key; the dashcam holds it when the phone is in `bonded`) */
     paired?: boolean;
     recording?: boolean;
-    buzzerToo?: boolean;
     db?: Db;
     /** one-way delays (ms), from the first connect */
     latency?: { up: number; down: number };
@@ -700,7 +668,6 @@ export class World {
       await secrets.writePendingAuth({ dashcamId: CAM, phoneId: k.id, kPair: k.kPair });
       await secrets.finalizeAuth();
     }
-    if (o.buzzerToo !== undefined) await settings.set('dashcam.buzzerToo', o.buzzerToo);
     const ble = createFakeBle();
     const listeners = new Set<(s: string) => void>();
     const appState = {
@@ -725,8 +692,7 @@ export class World {
       gate,
       secrets,
       secureStore,
-      host: { recording: o.recording ?? false, playerAvailable: true, callActive: false },
-      style: { sound: true },
+      host: { recording: o.recording ?? false },
       appState,
       tripId,
       errors: [] as string[],
@@ -736,8 +702,6 @@ export class World {
       held: [] as number[][],
       blackholed: false,
       latency: { up: o.latency?.up ?? 0, down: o.latency?.down ?? 0 },
-      audio: { callActive: false, volume: null, headphones: null },
-      holds: [] as number[],
       asleep: null,
       awakeUntil: 0,
       waking: null,
@@ -748,7 +712,6 @@ export class World {
       setupSpeed: { cms: null as number | null },
       mtu: o.mtu ?? 247,
     } as unknown as Phone;
-    phone.player = this.makePlayer(phone);
     this.wireBle(phone);
     let transport: DashcamTransport | null = null;
     const getTransport = (): DashcamTransport => {
@@ -764,10 +727,8 @@ export class World {
     phone.transport = getTransport;
     phone.rt = createDashcamRuntime({
       db,
-      player: phone.player,
       transport: getTransport,
       host: () => ({ ...phone.host, driveOpen: phone.host.driveOpen ?? phone.host.recording }),
-      styleAllowsSound: () => phone.style.sound,
       platform,
       appState,
       now: () => this.now(),
@@ -787,16 +748,8 @@ export class World {
       },
       clearRepeat: (h) => this.clearTimer((h as { id: number }).id),
       onError: (e, ctx) => phone.errors.push(`${ctx}: ${describe(e)}`),
-      audioOutput: () => ({ ...phone.audio }),
       secrets,
       ensureInstallMarker: async () => {},
-      ...(platform === 'android'
-        ? {
-            holdAwake: () => {
-              phone.holds.push(this.W);
-            },
-          }
-        : {}),
     });
     phone.setup = () =>
       createSetupFlow({
@@ -829,42 +782,6 @@ export class World {
     await phone.rt.ready;
     await this.settle();
     return phone;
-  }
-
-  private makePlayer(phone: Phone): FakePlayer {
-    const played: Played[] = [];
-    const stops: number[] = [];
-    let current: (() => void) | null = null;
-    const p: FakePlayer = {
-      played,
-      stops,
-      busy: () => current !== null,
-      sounded: (since = 0) => played.filter((x) => x.at >= since && !x.dropped && !x.decision.silent),
-      silent: (since = 0) => played.filter((x) => x.at >= since && !x.dropped && x.decision.silent === true),
-      deliver: (d) => {
-        const wanted = d.stillWanted ? d.stillWanted() : true;
-        played.push({ at: this.W, decision: d, dropped: !wanted });
-        if (!wanted) return Promise.resolve();
-        const ms = d.silent ? 50 : d.tone ? (TONE_MS[d.tone] ?? 500) : (LEVEL_MS[d.level] ?? 300);
-        return new Promise<void>((resolve) => {
-          const done = () => {
-            if (current === done) current = null;
-            resolve();
-          };
-          current = done;
-          this.timer(ms, done, phone, true);
-        });
-      },
-      stopCurrent: () => {
-        stops.push(this.W);
-        const c = current;
-        current = null;
-        c?.();
-        return Promise.resolve();
-      },
-      announce: async () => {},
-    };
-    return p;
   }
 
   /** The fake BLE stack's edges, joined to the simulator (INFO, AUTH, RX, connects) and advertising. */
@@ -1160,20 +1077,11 @@ export async function scenario(o: WorldOptions, fn: (w: World) => Promise<void>)
   }
 }
 
-/** A dashcam with phone A paired (on both sides), linked and synced (its first STATE sent). */
-/**
- * Firmware 4.0 (firmware-4.0-gaze): the buzzer plays no engine sound (PLAY cont / PLAY once) while a
- * phone whose STATE is under 10 s old lacks buzzer_too, a fallback included (the ALERT_FALLBACK
- * frame still goes; a phone no longer connected holds nothing). Set false for a firmware that plays
- * the fallback on the buzzer (firmware-4.0-engine).
- */
-export const BUZZER_HELD_FOR_LIVE_PHONE = true;
-/** The buzzer's lines for a fallback `line` at `at`: none where the firmware holds it. */
-export const fallbackBuzz = (at: number, line: string): { at: number; line: string }[] => (BUZZER_HELD_FOR_LIVE_PHONE ? [] : [{ at, line }]);
 /** The most aiming pictures the dashcam keeps out unacknowledged: 4 on firmware-4.0-gaze, 2 before. */
 export const VIEW_UNACKED_MAX = 4;
 
-export async function linkedA(w: World, o: { platform?: 'ios' | 'android'; recording?: boolean; buzzerToo?: boolean } = {}): Promise<Phone> {
+/** A dashcam with phone A paired (on both sides), linked and synced (its first STATE sent). */
+export async function linkedA(w: World, o: { platform?: 'ios' | 'android'; recording?: boolean } = {}): Promise<Phone> {
   const a = await w.addPhone({ name: 'A', conn: 1, paired: true, ...o });
   await w.connected(a);
   return a;

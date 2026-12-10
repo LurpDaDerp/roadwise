@@ -210,11 +210,14 @@ export const STOP_REASON = { CLEARED: 0, SUPERSEDED: 1, MUTED: 2 } as const;
 /**
  * ALERT_FALLBACK `cause`: 1 no ACK in time, 2 the phone said cannot, 3 the phone was lost (another
  * primary, a disconnect, a fresh STATE without can_play, the phone gone quiet, its hello again),
- * 4 reserved: the dashcam never sends it, and a phone that gets it keeps playing.
+ * 4 reserved. Only an older firmware sends ALERT, ALERT_STOP and ALERT_FALLBACK; this app drops them.
  */
 export const FALLBACK_CAUSE = { NO_ACK: 1, CANNOT: 2, LOST: 3, ESCALATION: 4 } as const;
 
-/** STATE `flags` bits. */
+/**
+ * STATE `flags` bits. This app never sets CAN_PLAY and always sets BUZZER_TOO: an older firmware then
+ * plays every alert on its buzzer; firmware that plays them there anyway ignores both.
+ */
 export const STATE_FLAG = { CAN_PLAY: 1 << 0, BUZZER_TOO: 1 << 1, DRIVE_ACTIVE: 1 << 2, SPEED_VALID: 1 << 3 } as const;
 
 /** COMMAND `op`. */

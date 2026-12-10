@@ -79,8 +79,8 @@ export const WIPE_KEEPS_SETTINGS: readonly string[] = [
 ];
 
 /**
- * The phone's DashPal pairing and preferences (`dashcam.*`: the paired dashcam, "Also beep on
- * DashPal", the Bluetooth opt-in, the prompt snoozes) belong to the phone, not to an account: the
+ * The phone's DashPal pairing and preferences (`dashcam.*`: the paired dashcam, the Bluetooth
+ * opt-in, the prompt snoozes) belong to the phone, not to an account: the
  * dashcam holds this phone's bond whoever signs in, so a handover keeps them. Its events, boots and
  * coverage are the driver's and go with the account.
  */

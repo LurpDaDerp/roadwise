@@ -4,7 +4,6 @@
 import { isDashcamId } from './protocol';
 
 export const PAIRED_KEY = 'dashcam.paired';
-export const BUZZER_TOO_KEY = 'dashcam.buzzerToo';
 /** The driver asked for DashPal at least once: the auto-detect prompt may scan (never prompts for permission). */
 export const BT_OPT_IN_KEY = 'dashcam.btOptIn';
 /** `{ [dashcamId]: snoozedUntilMs }`: "Not now" on the auto prompt, 7 days per dashcam. */

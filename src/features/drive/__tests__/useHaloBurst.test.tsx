@@ -8,14 +8,6 @@ import { newBurstMemory, stepHaloBurst, useHaloBurst } from '../useHaloBurst';
 
 const T = 1_790_000_000_000;
 const event = (at: number, until: number, type: 'hard_brake' | 'speeding' | 'hard_corner' = 'hard_brake'): BurstSource => ({ kind: 'event', type, at, until });
-const dashpal = (key: string, until: number, tier = 3, o: { sound?: number; resend?: boolean } = {}): BurstSource => ({
-  kind: 'dashpal',
-  key,
-  sound: o.sound ?? 3,
-  tier,
-  resend: o.resend ?? false,
-  until,
-});
 
 describe('stepHaloBurst', () => {
   const cand = (k: string, until: number, severity = 1, pulses: 1 | 2 | 3 = 3) => ({ key: k, severity, pulses, until });
@@ -23,15 +15,15 @@ describe('stepHaloBurst', () => {
   test('overlapping flashes: the one first seen latest bursts once; the older never bursts after it; nothing re-bursts as one ends', () => {
     const m = newBurstMemory();
     const a = cand('event:hard_brake:1', T + 1500);
-    const b = cand('dashpal:1:7:0', T + 200 + 1500, 0.75);
+    const b = cand('event:hard_corner:2', T + 200 + 1500, 0.75);
     expect(stepHaloBurst(m, [a], T, true)).toMatchObject({ key: a.key, pulses: 3 });
-    // the DashPal flash arrives 200 ms later: it takes over
+    // the second flash arrives 200 ms later: it takes over
     expect(stepHaloBurst(m, [a, b], T + 200, true)).toMatchObject({ key: b.key, severity: 0.75 });
-    // the event flash outlives nothing; the DashPal one stays the burst while both show
+    // the first flash outlives nothing; the second stays the burst while both show
     expect(stepHaloBurst(m, [a, b], T + 400, true)).toMatchObject({ key: b.key });
-    // the event flash ends: still the same burst, never the event one again
+    // the first flash ends: still the same burst, never the first one again
     expect(stepHaloBurst(m, [b], T + 1500, true)).toMatchObject({ key: b.key });
-    // the DashPal flash ends: nothing
+    // the second flash ends: nothing
     expect(stepHaloBurst(m, [], T + 1700, true)).toBeNull();
     expect(stepHaloBurst(m, [a], T + 1800, true)).toBeNull();
   });
@@ -39,7 +31,7 @@ describe('stepHaloBurst', () => {
   test('two new flashes seen in the same render: the later-seen tie goes to the stronger, the other never bursts', () => {
     const m = newBurstMemory();
     const a = cand('event:hard_brake:1', T + 1500, 1);
-    const b = cand('dashpal:1:1:0', T + 1500, 0.45, 1);
+    const b = cand('event:hard_corner:1', T + 1500, 0.45, 1);
     expect(stepHaloBurst(m, [a, b], T, true)).toMatchObject({ key: a.key });
     expect(stepHaloBurst(m, [b], T + 100, true)).toBeNull();
   });
@@ -57,7 +49,7 @@ describe('stepHaloBurst', () => {
 
   test('a flash seen while RoadWise is not in front never bursts, also once it is back', () => {
     const m = newBurstMemory();
-    const a = cand('dashpal:9:1:0', T + 1500);
+    const a = cand('event:hard_brake:9', T + 1500);
     expect(stepHaloBurst(m, [a], T, false)).toBeNull();
     expect(stepHaloBurst(m, [a], T + 100, true)).toBeNull();
   });
@@ -80,8 +72,8 @@ describe('stepHaloBurst', () => {
 
 describe('useHaloBurst', () => {
   let seen: (HaloBurst | null)[] = [];
-  function Probe({ p, d, now }: { p: BurstSource | null; d: BurstSource | null; now: number }) {
-    const b = useHaloBurst({ event: p, dashpal: d, now });
+  function Probe({ p, now }: { p: BurstSource | null; now: number }) {
+    const b = useHaloBurst({ event: p, now });
     seen.push(b);
     return <Text>{b?.key ?? 'none'}</Text>;
   }
@@ -89,13 +81,11 @@ describe('useHaloBurst', () => {
     seen = [];
   });
 
-  test('a speeding alert and a resend never burst; a hard brake and driver not visible do', async () => {
-    const r = await render(<Probe p={event(T, T + 1500, 'speeding')} d={dashpal('2:1:0', T + 1500, 3, { resend: true })} now={T} />);
+  test('a speeding alert never bursts; a hard brake does', async () => {
+    const r = await render(<Probe p={event(T, T + 1500, 'speeding')} now={T} />);
     expect(seen.at(-1)).toBeNull();
-    await r.rerender(<Probe p={event(T + 20, T + 1520)} d={null} now={T + 20} />);
+    await r.rerender(<Probe p={event(T + 20, T + 1520)} now={T + 20} />);
     expect(seen.at(-1)).toMatchObject({ key: `event:hard_brake:${T + 20}`, severity: 1, pulses: 3 });
-    await r.rerender(<Probe p={null} d={dashpal('1:1:0', T + 1540, 2, { sound: 6 })} now={T + 40} />);
-    expect(seen.at(-1)).toMatchObject({ key: 'dashpal:1:1:0', pulses: 3 });
   });
 
   test('a flash that arrives while the app is in the background never bursts, also after it comes back', async () => {
@@ -104,12 +94,12 @@ describe('useHaloBurst', () => {
       listener = fn;
       return { remove: () => {} };
     }) as unknown as typeof AppState.addEventListener);
-    const r = await render(<Probe p={null} d={null} now={T} />);
+    const r = await render(<Probe p={null} now={T} />);
     await act(async () => listener!('background'));
-    await r.rerender(<Probe p={null} d={dashpal('5:1:0', T + 1600)} now={T + 100} />);
+    await r.rerender(<Probe p={event(T + 100, T + 1600)} now={T + 100} />);
     expect(seen.at(-1)).toBeNull();
     await act(async () => listener!('active'));
-    await r.rerender(<Probe p={null} d={dashpal('5:1:0', T + 1600)} now={T + 200} />);
+    await r.rerender(<Probe p={event(T + 100, T + 1600)} now={T + 200} />);
     expect(seen.at(-1)).toBeNull();
     spy.mockRestore();
   });

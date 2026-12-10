@@ -219,7 +219,7 @@ test('row 32: the foreground jobs prune DashPal events no drive claimed after 7 
   await rt.stop();
 });
 
-describe('phone-first sound wiring (bootstrap → the DashPal runtime → drive-sense)', () => {
+describe('DashPal wiring (bootstrap → the DashPal runtime → drive-sense)', () => {
   let restoreOS: (() => void) | null = null;
   afterEach(() => {
     restoreOS?.();
@@ -250,29 +250,6 @@ describe('phone-first sound wiring (bootstrap → the DashPal runtime → drive-
     expect(rt.drive.snapshot().status).toBe('recording');
   }
 
-  test('DashPal alerts play only during a drive; the player counts as available whenever the ports loaded: a failed sound means "cannot play" for 30 s and no longer', async () => {
-    const t = { now: clock };
-    const { rt, source } = await android(false, () => t.now);
-    rt.drive.reportAlertsUnavailable();
-    expect(rt.dashcam!.link.canPlay(true)).toBe(false);
-    await record(rt, source, t.now);
-    expect(rt.dashcam!.link.canPlay(true)).toBe(true);
-    // A DashPal sound fails during the drive: the host's flag stays set for the rest of the drive
-    // (no DashPal sound plays to clear it), the link's rule holds 30 s.
-    rt.drive.reportAlertsUnavailable();
-    rt.dashcam!.playerUnavailable();
-    expect(rt.drive.snapshot().alertsAvailable).toBe(false);
-    expect(rt.dashcam!.link.canPlay(true)).toBe(false);
-    t.now += 30_000 - 1;
-    expect(rt.dashcam!.link.canPlay(true)).toBe(false);
-    t.now += 2;
-    expect(rt.drive.snapshot().alertsAvailable).toBe(false);
-    expect(rt.dashcam!.link.canPlay(true)).toBe(true);
-    await rt.drive.end();
-    expect(rt.dashcam!.link.canPlay(true)).toBe(false);
-    await rt.stop();
-  });
-
   test('the drive\'s status reaches DashPal the moment it changes (recording, finalizing, idle): the runtime ticks the link (STATE drive_active) and its state\'s recording follows', async () => {
     const t = { now: clock };
     const { rt, source } = await android(false, () => t.now);
@@ -293,45 +270,27 @@ describe('phone-first sound wiring (bootstrap → the DashPal runtime → drive-
     changed.mockRestore();
   });
 
-  test('the ports did not load: no sound with or without a drive', async () => {
-    restoreOS = jest.replaceProperty(Platform, 'OS', 'android').restore;
-    const d = deps({
-      dashpal: createFakeDriveSense({ platform: 'android', now: () => clock }),
-      createPlayer: async () => {
-        throw new Error('no ports');
-      },
-    });
-    const rt = await bootstrapApp(d.deps);
-    await rt.dashcam!.ready;
-    expect(rt.dashcam!.link.canPlay(true)).toBe(false);
+  test('the bootstrapped app, linked: a routed DashPal ALERT is not answered, played or shown, and the state has no buzzer setting (in a drive and the STATE bits: link.test.ts)', async () => {
+    const { rt, native, cam } = await android(true);
+    const played: unknown[] = [];
+    const deliver = jest.spyOn(player, 'deliver').mockImplementation(async (d) => void played.push(d));
+    const rxBefore = cam.received.length;
+    cam.notify(encodeTx({ type: 'ALERT', alertId: 5, sound: 3, tier: 3, level: 0, mode: 1, route: 1, uptimeMs: 1000 }));
+    for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(played).toEqual([]);
+    expect(native.holdAwakeCalls).toEqual([]);
+    expect(cam.received.slice(rxBefore).filter((f) => f.type === 'ALERT_ACK')).toEqual([]);
+    expect(rt.dashcam!.state()).not.toHaveProperty('buzzerToo');
+    deliver.mockRestore();
     await rt.stop();
   });
 
-  test('the audio probe is drive-sense audioOutputState: a quiet phone cannot play', async () => {
-    const t = { now: clock };
-    const { rt, native, source } = await android(false, () => t.now);
-    await record(rt, source, t.now);
-    native.setAudioOutput({ volume: 0.1 });
-    expect(rt.dashcam!.link.canPlay(true)).toBe(false);
-    native.setAudioOutput({ volume: 0.8, headphones: true });
-    expect(rt.dashcam!.link.canPlay(true)).toBe(false);
-    native.setAudioOutput({ headphones: false, callActive: true });
-    expect(rt.dashcam!.link.canPlay(true)).toBe(false);
-    native.setAudioOutput({ callActive: false });
-    expect(rt.dashcam!.link.canPlay(true)).toBe(true);
-    expect(native.queries).toContain('audioOutputState');
-    await rt.drive.end();
-    await rt.stop();
-  });
-
-  test('Android with a DashPal paired: the link service runs (connected once linked), a routed ALERT takes the wake lock, the tick is subscribed; forget stops the service', async () => {
-    const { rt, native, cam, errors } = await android(true);
+  test('Android with a DashPal paired: the link service runs (connected once linked), the tick is subscribed; forget stops the service', async () => {
+    const { rt, native, errors } = await android(true);
     expect(rt.dashcam!.state().link.lifecycle).toBe('connected');
     expect(native.dashpalLink).toBe('connected');
     expect(native.calls.filter((c) => c.startsWith('setDashpalLink'))).toEqual(['setDashpalLink:waiting', 'setDashpalLink:connected']);
     expect(native.listenerCount('dashpalLinkTick')).toBe(1);
-    cam.notify(encodeTx({ type: 'ALERT', alertId: 5, sound: 1, tier: 2, level: 0, mode: 1, route: 1, uptimeMs: 1000 }));
-    expect(native.holdAwakeCalls).toEqual([5000]);
     await rt.dashcam!.forget();
     for (let i = 0; i < 40; i++) await new Promise<void>((resolve) => setImmediate(resolve));
     expect(native.dashpalLink).toBeNull();
@@ -341,7 +300,7 @@ describe('phone-first sound wiring (bootstrap → the DashPal runtime → drive-
     expect(native.listenerCount('dashpalLinkTick')).toBe(0);
   });
 
-  test('iOS: no link service and no wake lock, the probe still decides', async () => {
+  test('iOS: no link service', async () => {
     restoreOS = jest.replaceProperty(Platform, 'OS', 'ios').restore;
     await migrate(db);
     await createSettingsRepo(db).set(PAIRED_KEY, { dashcamId: CAM, peripheralId: '7D3E1C20-4B6A-4E8F-9A21-0C6E5A7D2B10', name: 'DashPal-C4D5', pairedAt: 1, secure: true });
@@ -351,8 +310,6 @@ describe('phone-first sound wiring (bootstrap → the DashPal runtime → drive-
     for (let i = 0; i < 40; i++) await new Promise<void>((resolve) => setImmediate(resolve));
     expect(native.calls.filter((c) => c.startsWith('setDashpalLink'))).toEqual([]);
     expect(native.listenerCount('dashpalLinkTick')).toBe(0);
-    native.setAudioOutput({ volume: 0 });
-    expect(rt.dashcam!.link.canPlay(true)).toBe(false);
     await rt.stop();
   });
 });

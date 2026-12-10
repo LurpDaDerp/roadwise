@@ -2,7 +2,7 @@
 // Time, context and two phones end to end (plan §3.3–3.4, §3.7; §10 rows 15, 16, 24): the clock
 // offset over a link with latency, the speed and local time the engine gets (CTXQ), and the primary
 // link with two phones.
-import { CAM, EPOCH0, fallbackBuzz, linkedA, scenario, type Phone, type World } from './world';
+import { CAM, EPOCH0, linkedA, scenario, type Phone, type World } from './world';
 import { describeSim } from './suite';
 
 const BOOT = 'ab5e0001';
@@ -124,7 +124,7 @@ describeSim('DashPal time, context and two phones (firmware simulator ↔ app li
       expect((await ctx(w))[0]).toBe('nan');
     }));
 
-  test('row 24: two phones: the one in a drive becomes primary and holds the lease; the other gets alerts visual-only; coverage counts only on the primary; the primary leaving hands over', () =>
+  test('row 24: two phones: the one in a drive becomes primary and holds the lease; coverage counts only on the primary; an alert sounds on the buzzer with neither phone taking it; the primary leaving hands over', () =>
     scenario({ bootId: BOOT, bonded: ['A', 'B'] }, async (w) => {
       await w.dashcam('STATE 3 72'); // monitoring, calibrated, live face
       const a = await w.addPhone({ name: 'A', conn: 1, paired: true });
@@ -148,33 +148,26 @@ describeSim('DashPal time, context and two phones (firmware simulator ↔ app li
       expect(await coverage(b)).toEqual({ moving_s: 5, covered_s: 5 });
       expect(await coverage(a)).toEqual({ moving_s: 5, covered_s: 0 });
 
+      // Neither phone can play (can_play 0, buzzer_too 1): the buzzer plays at once and no phone answers.
       const t0 = w.W;
       await w.dashcam('SND 1 2 0');
-      const toA = w.txOf('ALERT', 1, t0);
-      const toB = w.txOf('ALERT', 2, t0);
-      expect(toB.map((x) => x.f.route)).toEqual([1]);
-      expect(toA.map((x) => [x.f.alertId, x.f.route])).toEqual([[toB[0]!.f.alertId, 0]]);
-      expect(w.rxOf('ALERT_ACK', 2, t0).map((x) => x.f.outcome)).toEqual([1]);
-      expect(w.rxOf('ALERT_ACK', 1, t0)).toEqual([]);
+      expect(w.buzzer(t0)).toEqual([{ at: t0, line: 'PLAY cont 1 0' }]);
+      expect([...w.txOf('ALERT', 1, t0), ...w.txOf('ALERT', 2, t0)].every((x) => x.f.route === 0)).toBe(true);
       await w.advance(1000);
-      expect(b.player.sounded(t0).map((p) => p.decision.tone)).toEqual(['dp_glance']);
-      expect(a.player.sounded(t0)).toEqual([]);
-      expect(a.player.silent(t0).length).toBeGreaterThanOrEqual(1);
-      expect(w.buzzer(t0)).toEqual([]);
+      expect(w.rxOf('ALERT_ACK', 1, t0)).toEqual([]);
+      expect(w.rxOf('ALERT_ACK', 2, t0)).toEqual([]);
 
-      // B leaves mid-alert: the routed episode falls back to the buzzer; A becomes primary.
+      // B leaves mid-alert: A becomes primary; the buzzer carries on and nothing falls back.
       const t1 = w.W;
       await w.outOfRange(b);
-      // A, still connected with a fresh STATE and no buzzer_too, holds the buzzer on this firmware
-      expect(w.buzzer(t1)).toEqual(fallbackBuzz(t1, 'PLAY cont 1 0'));
-      expect(w.txOf('ALERT_FALLBACK', 1, t1).map((x) => x.f.cause)).toEqual([3]);
+      expect(w.txOf('ALERT_FALLBACK', 1, t1)).toEqual([]);
       await w.dashcam('SNDOFF');
       await w.advance(3000);
       expect((a.rt.state().link.status?.flags ?? 0) & 0x10).toBe(0x10);
       const t2 = w.W;
       await w.dashcam('SND 2 2 0');
-      expect(w.txOf('ALERT', 1, t2).map((x) => x.f.route)).toEqual([1]);
-      expect(w.rxOf('ALERT_ACK', 1, t2).map((x) => x.f.outcome)).toEqual([1]);
-      expect(w.buzzer(t2)).toEqual([]);
+      expect(w.buzzer(t2)).toEqual([{ at: t2, line: 'PLAY cont 2 0' }]);
+      await w.advance(1000);
+      expect(w.rxOf('ALERT_ACK', 1, t2)).toEqual([]);
     }));
 });

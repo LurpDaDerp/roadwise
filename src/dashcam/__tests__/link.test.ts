@@ -1,33 +1,17 @@
 /** @jest-environment node */
-import type { AlertPlayer } from '@/core/alerts/player';
-import type { AlertDecision } from '@/core/alerts/types';
 import type { FeatureRow } from '@/core/engine/types';
 import { createSqlJsDb } from '@/data/db/__fixtures__/sqljsDriver';
 import { createTripsRepo, migrate, type Db } from '@/data/db';
 
-import { cadenceMs } from '../alerts';
 import type { PairedDashcam } from '../keys';
 import {
-  AUDIBLE_VOLUME_MIN,
-  audible,
   createDashcamLink,
   HELLO_GIVE_UP_MS,
   HELLO_RETRY_MS,
-  HOLD_AWAKE_EVERY_MS,
-  HOLD_AWAKE_MS,
-  LATE_ALERT_MS,
-  LATE_CRITICAL_ALERT_MS,
-  LIVE_OFFSET_MAX_AGE_MS,
-  LIVE_OFFSET_WINDOW_MAX,
   LINK_SILENT_MS,
-  nextLiveOffset,
-  PLAYER_RETRY_MS,
   ROW_STATE_FLOOR_MS,
   STATE_EVERY_AIM_MS,
-  STATE_EVERY_CRITICAL_MS,
   STATE_EVERY_MS,
-  usableLiveOffset,
-  type AudioOutputProbe,
   type DashcamLink,
   type LinkContext,
 } from '../link';
@@ -60,41 +44,6 @@ interface Written {
   at: number;
 }
 
-function fakePlayer() {
-  const delivered: (AlertDecision & { at: number; dropped: boolean; acksBefore: number })[] = [];
-  let acks = () => 0;
-  let stops = 0;
-  let hold: (() => void) | null = null;
-  let holding = false;
-  let clock = () => 0;
-  const player: AlertPlayer = {
-    async deliver(d) {
-      const wanted = d.stillWanted ? d.stillWanted() : true;
-      delivered.push({ ...d, at: clock(), dropped: !wanted, acksBefore: acks() });
-      if (holding) await new Promise<void>((resolve) => (hold = resolve));
-    },
-    async stopCurrent() {
-      stops += 1;
-      hold?.();
-      hold = null;
-    },
-    announce: async () => {},
-  };
-  return {
-    player,
-    delivered,
-    played: () => delivered.filter((d) => !d.dropped),
-    stops: () => stops,
-    setClock: (c: () => number) => (clock = c),
-    countAcks: (f: () => number) => (acks = f),
-    holdNext: (on: boolean) => (holding = on),
-    release: () => {
-      hold?.();
-      hold = null;
-    },
-  };
-}
-
 interface Rig {
   link: DashcamLink;
   db: Db;
@@ -102,7 +51,6 @@ interface Rig {
   clock: { t: number };
   writes: Written[];
   ctx: LinkContext;
-  player: ReturnType<typeof fakePlayer>;
   errors: string[];
   wakes: (number | null)[];
   paired: number[];
@@ -113,13 +61,6 @@ interface Rig {
   advance(ms: number): void;
   settle(): Promise<void>;
   failWrites: boolean;
-  /** what the audio probe answers */
-  audio: AudioOutputProbe;
-  /** every probe read: `fresh` */
-  probes: boolean[];
-  /** every holdAwake call, with how many frames had been written before it */
-  holds: { ms: number; at: number; writesBefore: number }[];
-  holdThrows: boolean;
   /** every `onDead` the link asked for */
   dead: string[];
 }
@@ -133,18 +74,15 @@ beforeEach(async () => {
   n = 0;
 });
 
-/** `drive`: a drive records from the start (the default; DashPal alerts sound and show only then). */
+/** `drive`: a drive records from the start (the default). */
 function rig(over: { store?: Partial<DashcamStore>; delay?: (ms: number) => Promise<void>; timersPaused?: () => boolean; drive?: boolean } = {}): Rig {
   const clock = { t: T0 };
   const writes: Written[] = [];
   const errors: string[] = [];
   const wakes: (number | null)[] = [];
   const paired: number[] = [];
-  const player = fakePlayer();
-  player.setClock(() => clock.t);
-  player.countAcks(() => writes.filter((w) => w.frame.type === 'ALERT_ACK').length);
   const drive = over.drive !== false;
-  const ctx: LinkContext = { recording: drive, driveOpen: drive, foreground: true, playerAvailable: true, styleAllowsSound: true, callActive: false, buzzerToo: false };
+  const ctx: LinkContext = { recording: drive, driveOpen: drive, foreground: true };
   const store = { ...createDashcamStore(db), ...over.store } as DashcamStore;
   const r: Rig = {
     link: null as unknown as DashcamLink,
@@ -153,15 +91,10 @@ function rig(over: { store?: Partial<DashcamStore>; delay?: (ms: number) => Prom
     clock,
     writes,
     ctx,
-    player,
     errors,
     wakes,
     paired,
     failWrites: false,
-    audio: { callActive: false, volume: null, headphones: null },
-    probes: [],
-    holds: [],
-    holdThrows: false,
     dead: [],
     sent: (type) => writes.filter((w) => w.frame.type === type).map((w) => w.frame) as never,
     clear: () => {
@@ -188,7 +121,6 @@ function rig(over: { store?: Partial<DashcamStore>; delay?: (ms: number) => Prom
       if (!d.ok) throw new Error(`bad rx frame ${d.reason}`);
       writes.push({ frame: d.frame, withResponse: opts.withResponse, urgent: opts.urgent === true, at: clock.t });
     },
-    player: player.player,
     context: () => ctx,
     localMinute: () => 615,
     delay:
@@ -198,14 +130,6 @@ function rig(over: { store?: Partial<DashcamStore>; delay?: (ms: number) => Prom
         await new Promise<void>((resolve) => setImmediate(resolve));
       }),
     timersPaused: over.timersPaused,
-    audioOutput: (fresh) => {
-      r.probes.push(fresh);
-      return { ...r.audio };
-    },
-    holdAwake: (ms) => {
-      r.holds.push({ ms, at: clock.t, writesBefore: writes.length });
-      if (r.holdThrows) throw new Error('wake lock');
-    },
     wake: (at) => wakes.push(at),
     onPaired: (c) => paired.push(c),
     onError: (e, c) => errors.push(`${c}: ${e instanceof Error ? e.message : String(e)}`),
@@ -471,7 +395,7 @@ describe('events (§3.6)', () => {
     r.clear();
     r.link.restart();
     expect(r.sent('COMMAND')).toEqual([{ type: 'COMMAND', op: 7, arg: 0 }]);
-    expect(r.link.snapshot()).toMatchObject({ lifecycle: 'connected', synced: false, visual: { alertId: 4 } });
+    expect(r.link.snapshot()).toMatchObject({ lifecycle: 'connected', synced: false });
     r.advance(30);
     r.rx({ type: 'HELLO', bootId: 0xdeadbeef, nextSeq: 3, oldestSeq: 0, uptimeMs: uptime(r) });
     await r.settle();
@@ -499,13 +423,11 @@ describe('events (§3.6)', () => {
     expect(r.writes).toEqual([]);
   });
 
-  test('row 13: a reboot (new random boot id) keeps its own offsets and stores seq 0 again; the alert table is cleared', async () => {
+  test('row 13: a reboot (new random boot id) keeps its own offsets and stores seq 0 again', async () => {
     const r = rig();
     await connect(r, { bootId: 111 });
     r.rx(ev(0));
-    r.rx(alert());
     await r.settle();
-    expect(r.player.played()).toHaveLength(1);
     r.link.linkDown();
     await connect(r, { bootId: 222 });
     r.rx(ev(0));
@@ -755,62 +677,46 @@ describe('events with no drive open', () => {
 // ——— STATE: lease and context (§3.2, §3.7) ———
 
 describe('STATE (§3.2, §3.7)', () => {
-  test('can_play and drive_active only while a drive records; buzzer_too; local_min; ttl 30; a drive starting or ending sends STATE at once', async () => {
+  test('buzzer_too always, can_play never; drive_active only while a drive records; local_min; ttl 30; a drive starting or ending sends STATE at once', async () => {
     const r = rig({ drive: false });
     await connect(r);
     const last = () => r.sent('STATE').at(-1)!;
     r.advance(1000);
-    expect(last()).toMatchObject({ flags: 0, ttlDs: 30, localMin: 615, speedCms: 0 });
-    r.ctx.buzzerToo = true;
-    r.advance(1000);
-    expect(last().flags).toBe(STATE_FLAG.BUZZER_TOO);
+    expect(last()).toMatchObject({ flags: STATE_FLAG.BUZZER_TOO, ttlDs: 30, localMin: 615, speedCms: 0 });
     // the drive starts: the STATE goes on the tick that sees it, not at the next 900 ms
     const before = r.sent('STATE').length;
     r.ctx.recording = true;
     r.ctx.driveOpen = true;
     r.advance(1);
     expect(r.sent('STATE')).toHaveLength(before + 1);
-    expect(last().flags).toBe(STATE_FLAG.CAN_PLAY | STATE_FLAG.BUZZER_TOO | STATE_FLAG.DRIVE_ACTIVE);
-    // it ends (finalizing: no longer recording): drive_active 0 at once, can_play with it
+    expect(last().flags).toBe(STATE_FLAG.BUZZER_TOO | STATE_FLAG.DRIVE_ACTIVE);
+    // it ends (finalizing: no longer recording): drive_active 0 at once
     r.ctx.recording = false;
     r.advance(1);
     expect(r.sent('STATE')).toHaveLength(before + 2);
     expect(last().flags).toBe(STATE_FLAG.BUZZER_TOO);
   });
 
-  test('row 4: no can_play under vibration-only, on a call (the host\'s or the probe\'s), with the player unavailable, a media volume under a quarter or headphones, or with no drive recording; in the background during a drive it can play', async () => {
+  test('every STATE, in front or behind, in a drive or not, says the buzzer plays: can_play 0, buzzer_too 1', async () => {
     const r = rig();
     await connect(r);
-    const can = () => {
+    for (const [recording, foreground] of [
+      [true, true],
+      [true, false],
+      [false, true],
+      [false, false],
+    ] as const) {
+      r.ctx.recording = recording;
+      r.ctx.driveOpen = recording;
+      r.ctx.foreground = foreground;
       r.advance(1000);
-      return (r.sent('STATE').at(-1)!.flags & STATE_FLAG.CAN_PLAY) !== 0;
-    };
-    expect(can()).toBe(true);
-    r.ctx.styleAllowsSound = false;
-    expect(can()).toBe(false);
-    r.ctx.styleAllowsSound = true;
-    r.ctx.callActive = true;
-    expect(can()).toBe(false);
-    r.ctx.callActive = false;
-    r.audio.callActive = true;
-    expect(can()).toBe(false);
-    r.audio.callActive = false;
-    r.ctx.playerAvailable = false;
-    expect(can()).toBe(false);
-    r.ctx.playerAvailable = true;
-    r.audio.volume = 0.2;
-    expect(can()).toBe(false);
-    r.audio.volume = 0.5;
-    r.audio.headphones = true;
-    expect(can()).toBe(false);
-    r.audio.headphones = false;
-    expect(can()).toBe(true);
-    // RoadWise in front is not needed; a drive recording is.
-    r.ctx.foreground = false;
-    expect(r.link.canPlay()).toBe(true);
-    expect(r.link.canPlay(true)).toBe(true);
-    r.ctx.recording = false;
-    expect(r.link.canPlay(true)).toBe(false);
+    }
+    const states = r.sent('STATE');
+    expect(states.length).toBeGreaterThanOrEqual(4);
+    for (const st of states) {
+      expect(st.flags & STATE_FLAG.CAN_PLAY).toBe(0);
+      expect(st.flags & STATE_FLAG.BUZZER_TOO).toBe(STATE_FLAG.BUZZER_TOO);
+    }
   });
 
   test('speed_valid only while recording, from a row ≤ 2 s old with a fix, speed ≥ 0 and accuracy ≤ 2 m/s', async () => {
@@ -870,7 +776,7 @@ describe('STATE (§3.2, §3.7)', () => {
     expect(states).toHaveLength(20);
     const gaps = states.slice(1).map((w, i) => w.at - states[i]!.at);
     expect(Math.max(...gaps)).toBeLessThanOrEqual(2200);
-    expect(states.every((w) => ((w.frame as Extract<RxFrame, { type: 'STATE' }>).flags & STATE_FLAG.CAN_PLAY) !== 0)).toBe(true);
+    expect(states.every((w) => ((w.frame as Extract<RxFrame, { type: 'STATE' }>).flags & (STATE_FLAG.CAN_PLAY | STATE_FLAG.BUZZER_TOO)) === STATE_FLAG.BUZZER_TOO)).toBe(true);
     // With timers running, the 1 s cadence stands: a row 0.85 s after a STATE sends none.
     paused.on = false;
     r.clock.t += 1000;
@@ -956,268 +862,62 @@ describe('STATE (§3.2, §3.7)', () => {
 
 // ——— §3.5 alerts on the phone ———
 
-describe('alerts (§3.5)', () => {
-  test('no drive recording: a routed ALERT is answered ALERT_ACK(0) and neither plays nor shows; a visual copy (route 0) is let go; the event is still stored', async () => {
-    const r = rig({ drive: false });
-    await connect(r);
-    r.clear();
-    r.rx(alert({ alertId: 70, sound: 1, tier: 2 }));
-    r.rx(alert({ alertId: 71, sound: 2, tier: 2, route: 0 }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 70, outcome: 0 }]);
-    expect(r.player.played()).toEqual([]);
-    expect(r.link.snapshot().visual).toBeNull();
-    expect(r.link.continuousAlertActive()).toBe(false);
-  });
+describe('alert frames from an older firmware', () => {
+  const statusFrame = (r: Rig): TxFrame => ({ type: 'STATUS', uptimeMs: uptime(r), state: 3, flags: STATUS_FLAG.LIVE, fpsX10: 150, tempC: 40, bondCount: 1 });
 
-  test('the drive ends while an alert sounds: ALERT_ACK(0) for the one the phone confirmed, the sound cut, nothing held or shown', async () => {
-    const r = rig();
-    await connect(r);
-    r.rx(alert({ alertId: 72, sound: 3, tier: 3 }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 72, outcome: 1 }]);
-    expect(r.link.continuousAlertActive()).toBe(true);
-    r.ctx.recording = false;
-    r.advance(1);
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toEqual([
-      { type: 'ALERT_ACK', alertId: 72, outcome: 1 },
-      { type: 'ALERT_ACK', alertId: 72, outcome: 0 },
-    ]);
-    expect(r.link.continuousAlertActive()).toBe(false);
-    expect(r.link.snapshot().held).toBeNull();
-    // a re-send of it after the drive is answered as any other outside a drive
-    r.rx(alert({ alertId: 72, sound: 3, tier: 3, level: 1 }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK').at(-1)).toEqual({ type: 'ALERT_ACK', alertId: 72, outcome: 0 });
-    expect(r.player.played()).toHaveLength(1);
-  });
-
-  test('route 1 and able to play: ALERT_ACK(1) goes out before the first play, urgent; the first play speaks and vibrates at its first-play strength', async () => {
-    const r = rig();
-    await connect(r);
-    r.clear();
-    r.rx(alert({ sound: 1, tier: 2 }));
-    expect(r.writes.map((w) => [w.frame.type, w.urgent])).toEqual([['ALERT_ACK', true]]);
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 513, outcome: 1 }]);
-    await r.settle();
-    // The ACK was written before the play was handed to the player.
-    expect(r.player.delivered[0]!.acksBefore).toBe(1);
-    expect(r.player.played()).toEqual([
-      expect.objectContaining({ kind: 'dashpal', level: 2, tone: 'dp_glance', voice: 'Eyes on the road', intensity: 2, holdSession: true }),
-    ]);
-    expect(r.link.snapshot().visual).toMatchObject({ alertId: 513, sound: 1, level: 0, onPhone: true });
-  });
-
-  test('repeats at the sound cadence, never faster than an item finishes; repeats are voiceless at strength 2; a level change speaks again and shortens the wake cadence', async () => {
-    const r = rig();
-    await connect(r);
-    r.rx(alert({ alertId: 9, sound: 3, tier: 3, level: 0 }));
-    await r.settle();
-    expect(r.player.played()[0]).toMatchObject({ tone: 'dp_wake', voice: 'Wake up', voiceAlways: true, intensity: 4 });
-    const step = (ms: number) => {
-      r.clock.t += ms;
-      r.rx({ type: 'STATUS', uptimeMs: uptime(r), state: 3, flags: 0, fpsX10: 200, tempC: 40, bondCount: 1 });
-    };
-    step(cadenceMs(3, 0) - 1);
-    await r.settle();
-    expect(r.player.played()).toHaveLength(1);
-    step(1);
-    await r.settle();
-    expect(r.player.played()).toHaveLength(2);
-    expect(r.player.played()[1]).toMatchObject({ intensity: 2 });
-    expect(r.player.played()[1]!.voice).toBeUndefined();
-    // Level 2: the same id again, no new ACK; speaks once more; 1.0 s cadence.
-    r.clear();
-    r.rx(alert({ alertId: 9, sound: 3, tier: 3, level: 2 }));
-    expect(r.sent('ALERT_ACK')).toEqual([]);
-    step(1500);
-    await r.settle();
-    expect(r.player.played()[2]).toMatchObject({ voice: 'Wake up' });
-    step(1000);
-    await r.settle();
-    expect(r.player.played()).toHaveLength(4);
-    expect(r.player.played()[3]!.voice).toBeUndefined();
-    expect(r.link.snapshot().visual).toMatchObject({ key: expect.stringMatching(/^\d+:9:2$/), alertId: 9, level: 2 });
-  });
-
-  test('an item still playing holds the next repeat (at most one DashPal item in the player)', async () => {
-    const r = rig();
-    await connect(r);
-    r.player.holdNext(true);
-    r.rx(alert({ alertId: 1, sound: 1, tier: 2 }));
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(r.player.delivered).toHaveLength(1);
-    for (let i = 0; i < 10; i++) {
-      r.clock.t += 1000; // the dashcam keeps talking: not stale
-      r.rx({ type: 'STATUS', uptimeMs: uptime(r), state: 3, flags: 0, fpsX10: 200, tempC: 40, bondCount: 1 });
-    }
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(r.player.delivered).toHaveLength(1);
-    r.player.holdNext(false);
-    r.player.release();
-    await r.settle();
-    expect(r.player.delivered).toHaveLength(2); // the one owed, at once (it is past due)
-  });
-
-  test('row 3: ALERT_FALLBACK cause 1, 2 or 3 stops the phone; cause 4 (the buzzer joined) keeps it playing; ALERT_STOP ends it', async () => {
-    for (const cause of [1, 2, 3]) {
-      const r = rig();
+  test('ALERT (routed or not), ALERT_STOP and ALERT_FALLBACK are decoded and dropped: no reply, no change, nothing counted bad; events still stored', async () => {
+    for (const drive of [true, false]) {
+      const r = rig({ drive });
       await connect(r);
-      r.rx(alert({ alertId: 5 }));
+      r.rx(ev(0));
       await r.settle();
-      r.rx({ type: 'ALERT_FALLBACK', alertId: 5, cause });
+      r.clear();
+      const before = r.link.snapshot();
+      const wakeBefore = r.link.nextWakeAt();
+      r.rx(alert({ alertId: 7, route: 1, uptimeMs: uptime(r) }));
+      r.rx(alert({ alertId: 8, sound: 3, tier: 3, route: 1, uptimeMs: uptime(r) }));
+      r.rx(alert({ alertId: 9, mode: 0, route: 0, uptimeMs: uptime(r) }));
+      r.rx(alert({ alertId: 8, sound: 3, tier: 3, level: 2, route: 1, uptimeMs: uptime(r) }));
+      r.rx({ type: 'ALERT_FALLBACK', alertId: 7, cause: 1 });
+      r.rx({ type: 'ALERT_STOP', alertId: 8, reason: 0 });
       await r.settle();
-      const before = r.player.played().length;
-      r.clock.t += 10_000;
-      r.rx({ type: 'STATUS', uptimeMs: uptime(r), state: 3, flags: 0, fpsX10: 200, tempC: 40, bondCount: 1 });
+      expect(r.writes.map((w) => w.frame.type)).toEqual([]);
+      expect(r.link.snapshot()).toEqual(before);
+      expect(r.link.nextWakeAt()).toBe(wakeBefore);
+      expect(r.errors).toEqual([]);
+      r.rx(ev(1));
       await r.settle();
-      expect(r.player.played().length).toBe(before);
-      expect(r.player.stops()).toBeGreaterThan(0);
-      // the dashcam took it over: the phone owes no ALERT_ACK(0)
-      expect(r.sent('ALERT_ACK').filter((a) => a.outcome === 0)).toEqual([]);
+      r.advance(300);
+      expect(r.link.snapshot().counters.stored).toBe(2);
+      expect(r.sent('ACK').at(-1) ?? r.sent('STATE').at(-1)).toMatchObject({ ackSeq: 2 });
     }
-    const r = rig();
-    await connect(r);
-    r.rx(alert({ alertId: 5 }));
-    await r.settle();
-    r.rx({ type: 'ALERT_FALLBACK', alertId: 5, cause: 4 });
-    r.clock.t += 2500;
-    r.rx({ type: 'STATUS', uptimeMs: uptime(r), state: 3, flags: 0, fpsX10: 200, tempC: 40, bondCount: 1 });
-    await r.settle();
-    expect(r.player.played()).toHaveLength(2);
-    r.rx({ type: 'ALERT_STOP', alertId: 5, reason: 0 });
-    r.clock.t += 5000;
-    r.rx({ type: 'STATUS', uptimeMs: uptime(r), state: 3, flags: 0, fpsX10: 200, tempC: 40, bondCount: 1 });
-    await r.settle();
-    expect(r.player.played()).toHaveLength(2);
-    expect(r.link.continuousAlertActive()).toBe(false);
   });
 
-  test('row 2: no frame for 3 s mid continuous alert: the phone stops and sends ALERT_ACK(0) (the buzzer takes over)', async () => {
+  test('a critical ALERT changes nothing in the STATE cadence: still every ≥ 900 ms, never the old 450 ms', async () => {
     const r = rig();
     await connect(r);
-    r.rx(alert({ alertId: 77, sound: 2, tier: 2 }));
-    await r.settle();
-    r.clear();
-    r.advance(3000);
+    r.rx(alert({ alertId: 51, sound: 3, tier: 3, uptimeMs: uptime(r) }));
+    const from = r.clock.t + 1;
+    for (let i = 0; i < 30; i++) {
+      r.advance(100);
+      r.rx(statusFrame(r));
+    }
+    const states = r.writes.filter((w) => w.frame.type === 'STATE' && w.at >= from);
+    expect(states.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < states.length; i++) expect(states[i]!.at - states[i - 1]!.at).toBeGreaterThanOrEqual(STATE_EVERY_MS);
     expect(r.sent('ALERT_ACK')).toEqual([]);
-    r.advance(1);
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 77, outcome: 0 }]);
-    const n = r.player.played().length;
-    r.advance(10_000);
-    await r.settle();
-    expect(r.player.played().length).toBe(n);
   });
 
-  test('row 4: route 1 when the phone cannot play: ALERT_ACK(0), haptic + visual only; route 0: no ACK, haptic + visual only', async () => {
+  test('an alert frame is still a frame from the dashcam: it answers a STATE for the liveness rule', async () => {
     const r = rig();
     await connect(r);
-    r.ctx.callActive = true;
-    r.clear();
-    r.rx(alert({ alertId: 3, sound: 2, tier: 2 }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 3, outcome: 0 }]);
-    expect(r.player.played()).toEqual([expect.objectContaining({ silent: true, intensity: 3 })]);
-    r.ctx.callActive = false;
-    r.rx(alert({ alertId: 4, sound: 1, tier: 2, route: 0 }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toHaveLength(1);
-    expect(r.player.played()[1]).toMatchObject({ silent: true, tone: 'dp_glance' });
-    expect(r.player.played()[1]!.voice).toBeUndefined();
-    r.advance(10_000);
-    await r.settle();
-    expect(r.player.played()).toHaveLength(2); // no repeats for a visual-only alert
-    expect(r.link.snapshot().visual).toMatchObject({ alertId: 4, onPhone: false });
-  });
-
-  test('a routed ALERT handled past the ACK deadline (the JS thread woke late): ALERT_ACK(0), visual only, never a second chime; a late level step of a playing alert keeps it', async () => {
-    const r = rig();
-    await connect(r);
-    r.clear();
-    const sentAt = uptime(r);
-    r.advance(LATE_ALERT_MS + 1);
-    r.rx(alert({ alertId: 21, sound: 5, tier: 1, mode: 0, uptimeMs: sentAt }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 21, outcome: 0 }]);
-    expect(r.player.played()).toEqual([expect.objectContaining({ silent: true })]);
-    expect(r.link.snapshot().counters.lateAlerts).toBe(1);
-
-    // On time: played and confirmed; its level step arriving late is still the same alert.
-    r.clear();
-    r.rx(alert({ alertId: 22, sound: 3, tier: 3, uptimeMs: uptime(r) }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 22, outcome: 1 }]);
-    const stepAt = uptime(r);
-    r.advance(LATE_ALERT_MS + 1);
-    r.rx(alert({ alertId: 22, sound: 3, tier: 3, level: 1, uptimeMs: stepAt }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 22, outcome: 1 }]);
-    expect(r.link.snapshot().visual).toMatchObject({ alertId: 22, onPhone: true });
-  });
-
-  test('the phone that can no longer play mid alert (a call starts) says ALERT_ACK(0) and stops', async () => {
-    const r = rig();
-    await connect(r);
-    r.rx(alert({ alertId: 8 }));
-    await r.settle();
-    r.clear();
-    r.ctx.callActive = true;
-    r.advance(100);
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 8, outcome: 0 }]);
-  });
-
-  test('the player failing during a confirmed item: ALERT_ACK(0) and stop', async () => {
-    const r = rig();
-    await connect(r);
-    r.player.holdNext(true);
-    r.rx(alert({ alertId: 12 }));
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    r.clear();
-    r.link.playerUnavailable();
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 12, outcome: 0 }]);
-    r.player.holdNext(false);
-    r.player.release();
-  });
-
-  test('a tier-3 alert preempts the player; one-shots play once; a disconnect clears the table and stops the phone', async () => {
-    const r = rig();
-    await connect(r);
-    const stops = r.player.stops();
-    r.rx(alert({ alertId: 20, sound: 3, tier: 3 }));
-    expect(r.player.stops()).toBe(stops + 1);
-    await r.settle();
-    r.rx(alert({ alertId: 21, sound: 5, tier: 1, mode: 0 }));
-    await r.settle();
-    expect(r.player.played().filter((d) => d.level === 1)).toHaveLength(1);
-    r.advance(5000);
-    await r.settle();
-    expect(r.player.played().filter((d) => d.level === 1)).toHaveLength(1);
-    expect(r.link.continuousAlertActive()).toBe(true);
-    r.link.linkDown();
-    expect(r.link.continuousAlertActive()).toBe(false);
-    const n = r.player.played().length;
-    r.advance(10_000);
-    await r.settle();
-    expect(r.player.played().length).toBe(n);
-  });
-
-  test('a reconnect clears the alert table; an active alert re-sent with route 0 is visual only', async () => {
-    const r = rig();
-    await connect(r);
-    r.rx(alert({ alertId: 30 }));
-    await r.settle();
-    r.link.linkDown();
-    await connect(r);
-    r.clear();
-    r.rx(alert({ alertId: 30, route: 0 }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toEqual([]);
-    expect(r.player.played().at(-1)).toMatchObject({ silent: true });
+    for (let i = 0; i < 20; i++) {
+      r.advance(900);
+      r.rx(alert({ alertId: 100 + i, mode: 0, route: 0, uptimeMs: uptime(r) }));
+    }
+    expect(r.dead).toEqual([]);
   });
 });
-
-// ——— lifecycle, repair, malformed ———
 
 describe('lifecycle', () => {
   test('INFO of another dashcam than the paired one is refused (the transport drops that connection and tries again); link v2 has no bond flag to check', () => {
@@ -1577,338 +1277,11 @@ describe('coverage (§7.5)', () => {
 
 // ——— the HUD halo's held alert (drive-screen design §5.3-5.4) ———
 
-describe('held alert', () => {
-  test('a continuous ALERT is held; a one-shot is not; ALERT_STOP lets go', async () => {
-    const r = rig();
-    await connect(r);
-    expect(r.link.snapshot().held).toBeNull();
-    r.rx(alert({ alertId: 40, sound: 5, tier: 1, mode: 0 }));
-    await r.settle();
-    expect(r.link.snapshot().held).toBeNull();
-    const at = r.clock.t;
-    r.rx(alert({ alertId: 41, sound: 1, tier: 2 }));
-    expect(r.link.snapshot().held).toEqual({ sound: 1, tier: 2, level: 0, since: at });
-    r.advance(1000);
-    r.rx(alert({ alertId: 41, sound: 1, tier: 2, level: 1 }));
-    expect(r.link.snapshot().held).toEqual({ sound: 1, tier: 2, level: 1, since: at });
-    r.rx({ type: 'ALERT_STOP', alertId: 41, reason: 0 });
-    expect(r.link.snapshot().held).toBeNull();
-    await r.settle();
-  });
-
-  test('3 s with no frame: held goes null (and a wake is asked for it); the next frame brings it back; a drop empties it', async () => {
-    const r = rig();
-    await connect(r);
-    r.rx(alert({ alertId: 50, sound: 1, tier: 2, route: 0 }));
-    await r.settle();
-    const last = r.clock.t;
-    expect(r.link.nextWakeAt()).toBeLessThanOrEqual(last + 3001);
-    r.advance(3000);
-    expect(r.link.snapshot().held).toMatchObject({ sound: 1 });
-    r.advance(1);
-    expect(r.link.snapshot().held).toBeNull();
-    r.rx({ type: 'STATUS', uptimeMs: uptime(r), state: 3, flags: 0, fpsX10: 150, tempC: 40, bondCount: 1 });
-    expect(r.link.snapshot().held).toMatchObject({ sound: 1, since: last });
-    r.link.linkDown();
-    expect(r.link.snapshot().held).toBeNull();
-    await r.settle();
-  });
-
-  test('a reconnect within 10 s on the same boot: the re-sent alert keeps its since and flashes as a resend', async () => {
-    const r = rig();
-    await connect(r);
-    const since = r.clock.t;
-    r.rx(alert({ alertId: 60, sound: 3, tier: 3, level: 1 }));
-    await r.settle();
-    r.advance(1000);
-    r.link.linkDown();
-    r.advance(4000);
-    await connect(r);
-    r.rx(alert({ alertId: 60, sound: 3, tier: 3, level: 1, route: 0 }));
-    expect(r.link.snapshot().held).toEqual({ sound: 3, tier: 3, level: 1, since });
-    expect(r.link.snapshot().visual).toMatchObject({ alertId: 60, resend: true });
-    await r.settle();
-  });
-
-  test('not a resend: after more than 10 s, after a dashcam reboot, for another alert id, or at a higher level', async () => {
-    // after 11 s
-    let r = rig();
-    await connect(r);
-    r.rx(alert({ alertId: 61, route: 0 }));
-    await r.settle();
-    r.link.linkDown();
-    r.advance(11_000);
-    await connect(r);
-    let at = r.clock.t;
-    r.rx(alert({ alertId: 61, route: 0 }));
-    expect(r.link.snapshot().held).toMatchObject({ since: at });
-    expect(r.link.snapshot().visual).toMatchObject({ resend: false });
-    await r.settle();
-
-    // a different boot
-    r = rig();
-    await connect(r);
-    r.rx(alert({ alertId: 62, route: 0 }));
-    await r.settle();
-    r.link.linkDown();
-    r.advance(2000);
-    await connect(r, { bootId: 0x1234 });
-    at = r.clock.t;
-    r.rx(alert({ alertId: 62, route: 0 }));
-    expect(r.link.snapshot().held).toMatchObject({ since: at });
-    expect(r.link.snapshot().visual).toMatchObject({ resend: false });
-    await r.settle();
-
-    // another id, then a higher level of the dropped one
-    r = rig();
-    await connect(r);
-    r.rx(alert({ alertId: 63, route: 0 }));
-    r.rx(alert({ alertId: 64, sound: 6, route: 0 }));
-    await r.settle();
-    r.link.linkDown();
-    r.advance(2000);
-    await connect(r);
-    r.rx(alert({ alertId: 65, route: 0 }));
-    expect(r.link.snapshot().visual).toMatchObject({ alertId: 65, resend: false });
-    r.rx(alert({ alertId: 63, level: 2, route: 0 }));
-    expect(r.link.snapshot().visual).toMatchObject({ alertId: 63, resend: false });
-    r.rx(alert({ alertId: 64, sound: 6, route: 0 }));
-    expect(r.link.snapshot().visual).toMatchObject({ alertId: 64, resend: true });
-    await r.settle();
-  });
-
-  test('a repair or a pairing change forgets the dropped alerts', async () => {
-    const r = rig();
-    await connect(r);
-    r.rx(alert({ alertId: 70, route: 0 }));
-    await r.settle();
-    r.link.linkDown();
-    r.link.needsRepair('unknown_phone');
-    r.link.setPaired(PAIRED);
-    r.link.setPaired(null);
-    r.link.setPaired(PAIRED);
-    r.advance(1000);
-    await connect(r);
-    r.rx(alert({ alertId: 70, route: 0 }));
-    expect(r.link.snapshot().visual).toMatchObject({ resend: false });
-    await r.settle();
-  });
-});
-
-describe('phone-first sound routing (BLE_PROTOCOL §1, §5)', () => {
-  let nextId = 900;
-  /** One routed ALERT, answered; then stopped, so it never stays playing into the next case. */
-  async function answer(r: Rig, o: Partial<Extract<TxFrame, { type: 'ALERT' }>> = {}): Promise<number | undefined> {
-    nextId += 1;
-    const id = nextId;
-    r.rx(alert({ alertId: id, uptimeMs: uptime(r), ...o }));
-    await r.settle();
-    const got = r.sent('ALERT_ACK').filter((a) => a.alertId === id);
-    r.rx({ type: 'ALERT_STOP', alertId: id, reason: 0 });
-    await r.settle();
-    return got.length === 1 ? got[0]!.outcome : undefined;
-  }
+describe('STATE cadence', () => {
   const statesIn = (r: Rig, from: number) => r.writes.filter((w) => w.frame.type === 'STATE' && w.at >= from);
 
-  test('(1) RoadWise in the background during a drive: STATE says can_play, and a routed ALERT is answered ACK(1) and played', async () => {
-    const r = rig();
-    await connect(r);
-    r.ctx.foreground = false;
-    // A change of can_play goes out with the drive's next STATE.
-    r.ctx.styleAllowsSound = false;
-    r.advance(1000);
-    expect(r.sent('STATE').at(-1)!.flags & STATE_FLAG.CAN_PLAY).toBe(0);
-    r.ctx.styleAllowsSound = true;
-    r.advance(1000);
-    expect(r.sent('STATE').at(-1)!.flags & STATE_FLAG.CAN_PLAY).toBe(STATE_FLAG.CAN_PLAY);
-    r.clear();
-    r.rx(alert({ alertId: 7, uptimeMs: uptime(r) }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 7, outcome: 1 }]);
-    const played = r.player.played();
-    expect(played[0]).toMatchObject({ tone: 'dp_glance', acksBefore: 1 });
-    expect(played[0]!.silent).toBeUndefined();
-  });
-
-  test('(2)-(4) the fresh probe decides: a call, a media volume under a quarter, headphones and vibration-only answer ACK(0); an unknown volume or output plays', async () => {
-    const r = rig();
-    await connect(r);
-    r.ctx.foreground = false;
-    expect(AUDIBLE_VOLUME_MIN).toBe(0.25);
-    expect(await answer(r)).toBe(1);
-    r.audio.callActive = true;
-    expect(await answer(r)).toBe(0);
-    r.audio.callActive = false;
-    for (const [volume, outcome] of [
-      [0, 0],
-      [0.24, 0],
-      [0.25, 1],
-      [1, 1],
-      [null, 1],
-    ] as const) {
-      r.audio.volume = volume;
-      expect({ volume, ack: await answer(r) }).toEqual({ volume, ack: outcome });
-    }
-    for (const [headphones, outcome] of [
-      [true, 0],
-      [false, 1],
-      [null, 1],
-    ] as const) {
-      r.audio.headphones = headphones;
-      expect({ headphones, ack: await answer(r) }).toEqual({ headphones, ack: outcome });
-    }
-    r.ctx.styleAllowsSound = false;
-    expect(await answer(r)).toBe(0);
-    r.ctx.styleAllowsSound = true;
-    r.ctx.callActive = true; // the host's own (iOS) call signal still counts
-    expect(await answer(r)).toBe(0);
-  });
-
-  test('audible(): volume null or ≥ 0.25 and no headphones', () => {
-    expect(audible({ callActive: false, volume: null, headphones: null })).toBe(true);
-    expect(audible({ callActive: false, volume: 0.25, headphones: false })).toBe(true);
-    expect(audible({ callActive: false, volume: 0.2499, headphones: null })).toBe(false);
-    expect(audible({ callActive: false, volume: 1, headphones: true })).toBe(false);
-  });
-
-  test('(5) after a playback failure the phone answers ACK(0) for 30 s, then plays again', async () => {
-    const r = rig();
-    await connect(r);
-    r.link.playerUnavailable();
-    const failedAt = r.clock.t;
-    expect(await answer(r)).toBe(0);
-    r.clock.t = failedAt + PLAYER_RETRY_MS - 1;
-    expect(await answer(r)).toBe(0);
-    expect(r.sent('STATE').at(-1)!.flags & STATE_FLAG.CAN_PLAY).toBe(0);
-    r.clock.t = failedAt + PLAYER_RETRY_MS + 1;
-    expect(await answer(r)).toBe(1);
-    r.advance(1000);
-    expect(r.sent('STATE').at(-1)!.flags & STATE_FLAG.CAN_PLAY).toBe(STATE_FLAG.CAN_PLAY);
-  });
-
-  test('(6) a routed ALERT before the connection has any clock offset (no HELLO yet): ACK(0), shown only, counted late', async () => {
-    const r = rig();
-    expect(r.link.infoRead(info())).toBe(true);
-    r.link.linkUp(info());
-    r.advance(30);
-    r.clear();
-    r.rx(alert({ alertId: 3, uptimeMs: uptime(r) }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 3, outcome: 0 }]);
-    expect(r.player.played()).toEqual([expect.objectContaining({ silent: true })]);
-    expect(r.link.snapshot().counters.lateAlerts).toBe(1);
-    // A route-0 ALERT is never late: no ACK at all.
-    r.rx(alert({ alertId: 4, route: 0, uptimeMs: uptime(r) }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toHaveLength(1);
-  });
-
-  test('(7) the late rule on the live offset: a warning late after 750 ms, a critical after 400 ms', async () => {
-    const r = rig();
-    await connect(r);
-    const at = async (ms: number, tier: number) => {
-      const sentAt = uptime(r);
-      r.clock.t += ms;
-      return answer(r, { tier, sound: tier >= 3 ? 3 : 1, uptimeMs: sentAt });
-    };
-    expect(LATE_CRITICAL_ALERT_MS).toBe(400);
-    // The connection's offset is good to a few ms (5 ms echoes): 10 ms either side of each bound.
-    expect(await at(LATE_ALERT_MS - 10, 2)).toBe(1);
-    expect(await at(LATE_ALERT_MS + 10, 2)).toBe(0);
-    expect(await at(LATE_CRITICAL_ALERT_MS - 10, 3)).toBe(1);
-    expect(await at(LATE_CRITICAL_ALERT_MS + 10, 3)).toBe(0);
-    // A warning 600 ms late is still played; a critical that late is not.
-    expect(await at(600, 2)).toBe(1);
-    expect(await at(600, 3)).toBe(0);
-    expect(r.link.snapshot().counters.lateAlerts).toBe(3);
-  });
-
-  test('(7b) after 8 h asleep with the dashcam clock 1152 ms behind (40 ppm), an on-time ALERT is not called late; TIME_PINGs go out on that frame', async () => {
-    const r = rig();
-    await connect(r);
-    r.clock.t += 8 * 3_600_000; // suspended: no tick at all
-    r.clear();
-    expect(await answer(r, { uptimeMs: uptime(r) - 1152 })).toBe(1);
-    expect(r.sent('TIME_PING').length).toBeGreaterThanOrEqual(1);
-    expect(r.writes.findIndex((w) => w.frame.type === 'TIME_PING')).toBeGreaterThan(r.writes.findIndex((w) => w.frame.type === 'ALERT_ACK'));
-    expect(r.link.snapshot().counters.lateAlerts).toBe(0);
-  });
-
-  test('(7c) a live sample 11 min old (the resync pings went unanswered) is not used: the late rule is skipped and pings go out at once', async () => {
-    const r = rig();
-    await connect(r);
-    const t0 = r.clock.t;
-    // Ticks through the 10-min resync: its pings go out, the dashcam never answers them.
-    while (r.clock.t < t0 + 11 * 60_000) r.advance(1000);
-    r.clear();
-    const sentAt = uptime(r);
-    r.clock.t += 2000; // 2 s late by any offset
-    expect(await answer(r, { uptimeMs: sentAt })).toBe(1);
-    expect(r.sent('TIME_PING').length).toBeGreaterThanOrEqual(1);
-  });
-
-  test('(7d)-(7e) the live offset: a newer sample with a slightly longer round trip replaces it, a much slower one does not; a clock gone back or an old one is unusable', () => {
-    const w0 = nextLiveOffset([], 100, 40, 1000);
-    const l0 = { offsetMs: 100, rttMs: 40, at: 1000 };
-    expect(w0).toEqual([l0]);
-    // 5 min later: 60 ms (half 30) ≤ 20 + 300 s × 0.1 ms/s = 50 → replaced; 400 ms (half 200) → kept.
-    expect(nextLiveOffset(w0, 105, 60, 1000 + 300_000)).toEqual([{ offsetMs: 105, rttMs: 60, at: 301_000 }]);
-    const slow = nextLiveOffset(w0, 300, 400, 1000 + 300_000);
-    expect(usableLiveOffset(slow, 1000 + 300_000)).toEqual(l0);
-    // The phone's clock went back: the new sample wins, and no older one is usable meanwhile.
-    expect(nextLiveOffset(w0, 90, 400, 500)).toEqual([{ offsetMs: 90, rttMs: 400, at: 500 }]);
-    expect(usableLiveOffset(w0, 1000 + LIVE_OFFSET_MAX_AGE_MS)).toEqual(l0);
-    expect(usableLiveOffset(w0, 1000 + LIVE_OFFSET_MAX_AGE_MS + 1)).toBeNull();
-    expect(usableLiveOffset(w0, 999)).toBeNull();
-    expect(usableLiveOffset([], 1000)).toBeNull();
-    // The window stays bounded.
-    let w = w0;
-    for (let i = 1; i <= 100; i++) w = nextLiveOffset(w, 100, 40 + i * 10, 1000 + i);
-    expect(w.length).toBeLessThanOrEqual(LIVE_OFFSET_WINDOW_MAX);
-    expect(usableLiveOffset(w, 1100)).toEqual(l0);
-  });
-
-  test('(7g) a fast sample ages out: the best slower sample of the last 10 min takes over, and a slower one after an expired sample is used at once', () => {
-    const min = 60_000;
-    // Front at 20 ms, then the background's wake-laden 200-300 ms echoes 9 and 10 min later.
-    let w = nextLiveOffset([], 100, 20, 0);
-    w = nextLiveOffset(w, 101, 300, 9 * min);
-    w = nextLiveOffset(w, 102, 200, 10 * min);
-    expect(usableLiveOffset(w, 10 * min)).toMatchObject({ rttMs: 20 });
-    // At 11 min the 20 ms sample is gone: the 200 ms one (it beats the 300 ms one) is the live offset.
-    expect(usableLiveOffset(w, 11 * min)).toMatchObject({ rttMs: 200, offsetMs: 102 });
-    expect(usableLiveOffset(w, 20 * min)).toMatchObject({ rttMs: 200 });
-    expect(usableLiveOffset(w, 20 * min + 1)).toBeNull();
-    // An 11-min-old 40 ms sample, then a 200 ms echo (an iPhone woken from the background): usable.
-    const old = nextLiveOffset([], 100, 40, 0);
-    expect(usableLiveOffset(nextLiveOffset(old, 103, 200, 11 * min), 11 * min)).toEqual({ offsetMs: 103, rttMs: 200, at: 11 * min });
-  });
-
-  test('(7f) the late rule follows the live offset while the stored row keeps the best round trip for event dating', async () => {
-    const r = rig();
-    await connect(r);
-    const best = await r.store.latestBoot(CAM, 0xdeadbeef);
-    expect(best?.rttMs).not.toBeNull();
-    const t0 = r.clock.t;
-    while (r.clock.t < t0 + 10 * 60_000 + 50) r.advance(100);
-    // The resync: the dashcam's clock has drifted 800 ms behind; slower echoes (40 ms) carry it.
-    const pings = r.sent('TIME_PING').filter((p) => p.epochMs >= t0 + 10 * 60_000 - 200);
-    expect(pings.length).toBeGreaterThanOrEqual(1);
-    for (const ping of pings) {
-      const backAt = ping.epochMs + 40;
-      r.clock.t = Math.max(r.clock.t, backAt);
-      r.rx({ type: 'TIME_ECHO', reqId: ping.reqId, uptimeMs: ping.epochMs + 20 - T0 + UP - 800 });
-    }
-    await r.settle();
-    // On time by the dashcam's own clock: the live offset sees it so; the old best offset would call it 800 ms late.
-    expect(await answer(r, { uptimeMs: uptime(r) - 800 })).toBe(1);
-    const stored = await r.store.latestBoot(CAM, 0xdeadbeef);
-    expect(stored).toMatchObject({ rttMs: best!.rttMs, offsetMs: best!.offsetMs });
-    expect(Math.abs(best!.offsetMs! - (T0 - UP))).toBeLessThanOrEqual(5);
-  });
-
-  test('(8) STATE cadence: every ≥ 900 ms in front; quiet in the background with no drive (only a flags change); every ≥ 900 ms during a drive, ≥ 450 ms during a critical', async () => {
-    expect([STATE_EVERY_MS, STATE_EVERY_CRITICAL_MS]).toEqual([900, 450]);
+  test('(8) STATE cadence: every ≥ 900 ms in front; quiet in the background with no drive (only a flags change); every ≥ 900 ms during a drive in the background', async () => {
+    expect(STATE_EVERY_MS).toBe(900);
     const r = rig({ drive: false });
     await connect(r);
     let from = r.clock.t + 1;
@@ -1919,60 +1292,31 @@ describe('phone-first sound routing (BLE_PROTOCOL §1, §5)', () => {
     expect(gaps.length).toBeGreaterThanOrEqual(4);
     for (const g of gaps) expect(g).toBeGreaterThanOrEqual(900);
 
-    // Background, no drive, nothing sounding: no STATE for a minute of ticks.
+    // Background, no drive: no STATE for a minute of ticks.
     r.ctx.foreground = false;
     from = r.clock.t + 1;
     for (let i = 0; i < 600; i++) r.advance(100);
     expect(statesIn(r, from)).toEqual([]);
-    // buzzer_too flips: exactly one STATE.
-    r.ctx.buzzerToo = true;
-    from = r.clock.t + 1;
-    for (let i = 0; i < 100; i++) r.advance(100);
-    expect(statesIn(r, from).map((w) => (w.frame as Extract<RxFrame, { type: 'STATE' }>).flags & STATE_FLAG.BUZZER_TOO)).toEqual([STATE_FLAG.BUZZER_TOO]);
 
-    // A drive in the background with a warning sounding: active.
+    // A drive in the background: active (its start sends one at once).
     r.ctx.recording = true;
     r.ctx.driveOpen = true;
-    r.advance(100);
-    r.rx(alert({ alertId: 50, uptimeMs: uptime(r) }));
-    await r.settle();
     from = r.clock.t + 1;
     for (let i = 0; i < 50; i++) {
       r.advance(100);
-      // The dashcam's STATUS every 500 ms to the routed phone keeps the alert from going stale.
       if (i % 5 === 0) r.rx({ type: 'STATUS', uptimeMs: uptime(r), state: 3, flags: STATUS_FLAG.LIVE, fpsX10: 150, tempC: 40, bondCount: 1 });
     }
-    const warn = statesIn(r, from);
-    gaps = warn.slice(1).map((w, i) => w.at - warn[i]!.at);
+    const drive = statesIn(r, from);
+    gaps = drive.slice(1).map((w, i) => w.at - drive[i]!.at);
     expect(gaps.length).toBeGreaterThanOrEqual(4);
-    for (const g of gaps) expect(g).toBeGreaterThanOrEqual(900);
-    r.rx({ type: 'ALERT_STOP', alertId: 50, reason: 0 });
-    await r.settle();
-
-    // A critical: every 450-500 ms (the ticks are 100 ms apart here).
-    r.rx(alert({ alertId: 51, sound: 3, tier: 3, uptimeMs: uptime(r) }));
-    await r.settle();
-    from = r.clock.t + 1;
-    for (let i = 0; i < 30; i++) {
-      r.advance(100);
-      r.rx({ type: 'STATUS', uptimeMs: uptime(r), state: 3, flags: STATUS_FLAG.LIVE, fpsX10: 150, tempC: 40, bondCount: 1 });
-    }
-    const crit = statesIn(r, from);
-    gaps = crit.slice(1).map((w, i) => w.at - crit[i]!.at);
-    expect(gaps.length).toBeGreaterThanOrEqual(4);
-    for (const g of gaps) {
-      expect(g).toBeGreaterThanOrEqual(450);
-      expect(g).toBeLessThanOrEqual(500);
-    }
-    r.rx({ type: 'ALERT_STOP', alertId: 51, reason: 0 });
-    await r.settle();
-    // The drive ends, nothing sounding: one STATE (drive_active 0), then quiet again.
+    for (const g of gaps.slice(1)) expect(g).toBeGreaterThanOrEqual(900);
+    // The drive ends: one STATE (drive_active 0), then quiet again.
     r.ctx.recording = false;
     r.ctx.driveOpen = false;
     from = r.clock.t + 1;
     for (let i = 0; i < 100; i++) r.advance(100);
     expect(statesIn(r, from).map((w) => (w.frame as Extract<RxFrame, { type: 'STATE' }>).flags & STATE_FLAG.DRIVE_ACTIVE)).toEqual([0]);
-    // Quiet asks for no wake for a STATE (only the 10-min resync and what the alerts need).
+    // Quiet asks for no wake for a STATE (only the 10-min resync).
     expect(r.link.nextWakeAt()! - r.clock.t).toBeGreaterThan(60_000);
   });
 
@@ -1985,81 +1329,7 @@ describe('phone-first sound routing (BLE_PROTOCOL §1, §5)', () => {
     expect(r.sent('STATE')).toHaveLength(1);
   });
 
-  test('(9) a fresh probe for each new routed ALERT; ticks read the memo', async () => {
-    const r = rig();
-    await connect(r);
-    r.advance(1000);
-    r.probes.length = 0;
-    r.rx(alert({ alertId: 60, uptimeMs: uptime(r) }));
-    expect(r.probes[0]).toBe(true);
-    r.probes.length = 0;
-    r.advance(1000);
-    expect(r.probes.length).toBeGreaterThan(0);
-    expect(r.probes.every((f) => f === false)).toBe(true);
-    // A route-0 ALERT asks nothing fresh.
-    r.probes.length = 0;
-    r.rx(alert({ alertId: 61, route: 0, uptimeMs: uptime(r) }));
-    expect(r.probes.includes(true)).toBe(false);
-    await r.settle();
-  });
-
-  test('(9) a throwing probe is reported and reads as unknown (it plays)', async () => {
-    const r = rig();
-    await connect(r);
-    // The rig's probe reads r.audio: make that read throw.
-    Object.defineProperty(r, 'audio', {
-      get() {
-        throw new Error('probe failed');
-      },
-    });
-    expect(await answer(r)).toBe(1);
-    expect(r.errors.some((e) => e.startsWith('audioOutput:'))).toBe(true);
-  });
-
-  test('(11) holdAwake: before the ACK on every routed ALERT; at most once a second on frames while an alert sounds; never for a route-0 ALERT with nothing sounding; a throw is reported and the ALERT still answered', async () => {
-    expect([HOLD_AWAKE_MS, HOLD_AWAKE_EVERY_MS]).toEqual([5000, 1000]);
-    const r = rig();
-    await connect(r);
-    r.rx(alert({ alertId: 70, route: 0, uptimeMs: uptime(r) }));
-    await r.settle();
-    expect(r.holds).toEqual([]);
-    r.rx({ type: 'ALERT_STOP', alertId: 70, reason: 0 });
-    r.clear();
-    r.rx(alert({ alertId: 71, uptimeMs: uptime(r) }));
-    expect(r.holds).toHaveLength(1);
-    expect(r.holds[0]!.ms).toBe(HOLD_AWAKE_MS);
-    const ackAt = r.writes.findIndex((w) => w.frame.type === 'ALERT_ACK');
-    expect(ackAt).toBeGreaterThanOrEqual(r.holds[0]!.writesBefore);
-    expect(r.holds[0]!.writesBefore).toBe(0);
-    await r.settle();
-    // STATUS every 200 ms for 3 s while it sounds: renewed about once a second.
-    const first = r.holds[0]!.at;
-    for (let i = 0; i < 15; i++) {
-      r.clock.t += 200;
-      r.rx({ type: 'STATUS', uptimeMs: uptime(r), state: 3, flags: STATUS_FLAG.LIVE, fpsX10: 150, tempC: 40, bondCount: 1 });
-    }
-    const renewals = r.holds.slice(1).map((h) => h.at - first);
-    expect(renewals).toEqual([1000, 2000, 3000]);
-    // Stopped: frames hold nothing.
-    r.rx({ type: 'ALERT_STOP', alertId: 71, reason: 0 });
-    await r.settle();
-    const n = r.holds.length;
-    for (let i = 0; i < 10; i++) {
-      r.clock.t += 500;
-      r.rx({ type: 'STATUS', uptimeMs: uptime(r), state: 3, flags: STATUS_FLAG.LIVE, fpsX10: 150, tempC: 40, bondCount: 1 });
-    }
-    expect(r.holds).toHaveLength(n);
-    // A wake lock that throws: reported, the ALERT answered all the same.
-    r.holdThrows = true;
-    r.clear();
-    r.rx(alert({ alertId: 72, uptimeMs: uptime(r) }));
-    await r.settle();
-    expect(r.sent('ALERT_ACK')).toEqual([{ type: 'ALERT_ACK', alertId: 72, outcome: 1 }]);
-    expect(r.errors.some((e) => e.startsWith('holdAwake:'))).toBe(true);
-  });
 });
-
-// ——— the aiming picture's frames on the paired link (a re-aim) ———
 
 describe('the aiming frames on the paired link', () => {
   test('AIM and VIEW_STATE reach the view listeners, only while subscribed; a listener that throws is reported', async () => {
@@ -2198,8 +1468,11 @@ describe('a connection that is up but dead is handed back to the transport (neve
     await connect(r);
     r.rx(statusFrame(r));
     r.ctx.foreground = false;
-    r.ctx.buzzerToo = !r.ctx.buzzerToo;
     const states = r.sent('STATE').length;
+    // A drive that opens and closes at once: drive_active on, then off (two STATEs).
+    r.ctx.recording = true;
+    r.advance(1);
+    r.ctx.recording = false;
     r.advance(10);
     await r.settle();
     r.advance(1500);
@@ -2221,7 +1494,9 @@ describe('a connection that is up but dead is handed back to the transport (neve
     await r.settle();
     r.rx(statusFrame(r));
     const before = r.sent('STATE').length;
-    r.ctx.buzzerToo = !r.ctx.buzzerToo;
+    r.ctx.recording = true;
+    r.advance(1);
+    r.ctx.recording = false;
     for (let i = 0; i < 100 && r.dead.length === 0; i++) {
       r.advance(100);
       await r.settle();

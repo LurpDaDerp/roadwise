@@ -14,7 +14,7 @@ import { PairWizardSheet } from '@/dashcam/ui/wizard/PairWizardSheet';
 import type { SetupFlowDeps } from '@/dashcam/ui/wizard/useSetupFlow';
 import type { SetupStart } from '@/dashcam/setup';
 import { defaultPermissionsAdapter } from '@/features/permissions/usePermissionHealth';
-import { Banner, Button, Card, Divider, Screen, Sheet, Text, ToggleRow, useTheme } from '@/ui';
+import { Banner, Button, Card, Divider, Screen, Sheet, Text, useTheme } from '@/ui';
 
 import { TopBar } from './parts';
 
@@ -32,7 +32,6 @@ function selectScreen(s: DashcamState | null) {
     connected,
     phones: connected ? (s?.link.status?.bondCount ?? null) : null,
     newPhone: s?.newPhone ?? false,
-    buzzerToo: s?.buzzerToo ?? false,
     reaim: s?.reaim ?? false,
   };
 }
@@ -42,7 +41,7 @@ function selectScreen(s: DashcamState | null) {
  * DashPal" (the setup sheet, looking for a DashPal in pairing mode). Paired: the link's status and its fix (Set up again for a DashPal that no longer knows
  * this phone or a device that cannot prove it is the DashPal), how many phones are paired with the
  * dashcam (its STATUS count, while connected; from 2, how to remove one), the one-time notice of a
- * phone this phone did not add, "Also beep on DashPal", a test sound, Recalibrate (the camera view
+ * phone this phone did not add, a test sound, Recalibrate (the camera view
  * to re-aim DashPal by, `ReaimSheet`, marked "Camera needs adjusting" while DashPal says so; DashPal
  * recalibrates when it closes), "Add another phone" (only while connected: opens the dashcam's pairing
  * mode for one phone for 2 minutes, with the time left) and "Forget DashPal". Both show "Controls":
@@ -58,7 +57,7 @@ export function DashcamScreen({
 }) {
   const th = useTheme();
   const runtime = useDashcamRuntime();
-  const { status, paired, connected, phones, newPhone, buzzerToo, reaim } = useDashcamSelector(selectScreen);
+  const { status, paired, connected, phones, newPhone, reaim } = useDashcamSelector(selectScreen);
   const now = deps.now ?? Date.now;
   const [notice, setNotice] = useState<{ tone: 'info' | 'warning'; message: string } | null>(null);
   const [confirmForget, setConfirmForget] = useState(false);
@@ -166,16 +165,6 @@ export function DashcamScreen({
             {repairable ? (
               <Button label={copy.fix.setUpAgain} variant="secondary" size="sm" onPress={() => setSetup({ again: true })} testID="dashcam-repair" />
             ) : null}
-          </Card>
-
-          <Card padded={false}>
-            <ToggleRow
-              title={copy.buzzerToo.title}
-              subtitle={copy.buzzerToo.subtitle}
-              value={buzzerToo}
-              onValueChange={(on) => void runtime?.setBuzzerToo(on).catch(() => setNotice({ tone: 'warning', message: copy.commandFailed }))}
-              testID="dashcam-buzzer-too"
-            />
           </Card>
 
           <Card>

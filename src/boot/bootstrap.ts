@@ -103,14 +103,11 @@ export type BootSupabase = SyncSupabase & { rpc(fn: string, args?: Record<string
 /** What the DashPal runtime is built from. */
 export interface DashcamArgs {
   db: Db;
-  player: AlertPlayer;
   host: () => DriveHost | undefined;
   appState: ForegroundAppState;
   now: () => number;
   newId: () => string;
   onError: (error: unknown, context: string) => void;
-  /** the alert ports loaded (the player can sound at all; a failed sound is the link's 30 s rule) */
-  alertsLoaded: boolean;
   native: DashpalNative;
 }
 
@@ -155,7 +152,7 @@ export interface BootstrapDeps {
    * transport, which is only created once a dashcam is paired or setup runs. `null`: none.
    */
   createDashcam?: ((args: DashcamArgs) => DashcamRuntime) | null;
-  /** drive-sense's DashPal side (audio probe, wake lock, Android link service). Default: the native module. */
+  /** drive-sense's DashPal side (the Android link service). Default: the native module. */
   dashpal?: DashpalNative;
   /** The diagnostics battery recorder, dev builds only. Default: `defaultDiagnostics`. `null`: none. */
   mountDiagnostics?: ((host: DriveHost, db: Db, onError: (error: unknown) => void) => () => void) | null;
@@ -499,12 +496,6 @@ async function runLaunch(deps: BootstrapDeps, enter: (name: BootstrapStage) => v
     let player: AlertPlayer;
     let alertsAvailable = true;
     const inputs = playerInputs(() => host);
-    // A sound failing during a DashPal item also tells the dashcam (ALERT_ACK(0): its buzzer).
-    const onUnavailable = inputs.onUnavailable;
-    inputs.onUnavailable = () => {
-      onUnavailable();
-      dashcam?.playerUnavailable();
-    };
     try {
       player = await (deps.createPlayer ?? defaultPlayer(onError, db, appState))(inputs);
     } catch (error) {
@@ -518,13 +509,11 @@ async function runLaunch(deps: BootstrapDeps, enter: (name: BootstrapStage) => v
       try {
         dashcam = makeDashcam({
           db,
-          player,
           host: () => host,
           appState,
           now,
           newId,
           onError: (error, context) => onError(error, `dashcam ${context}`),
-          alertsLoaded: alertsAvailable,
           native: deps.dashpal ?? nativeDashpal,
         });
       } catch (error) {
@@ -566,9 +555,6 @@ async function runLaunch(deps: BootstrapDeps, enter: (name: BootstrapStage) => v
             row: (row, drive) => dc.row(row, drive),
             adopt: (id) => dc.adopt(id),
             beforeFinalize: (id, o) => dc.beforeFinalize(id, o),
-            continuousAlertActive: () => dc.continuousAlertActive(),
-            lastDrowsyAt: () => dc.lastDrowsyAlertAt(),
-            lastAlertShownAt: () => dc.lastAlertShownAt(),
           }
         : undefined,
       onError: (error, context) => onError(error, `drive ${context}`),
@@ -581,7 +567,7 @@ async function runLaunch(deps: BootstrapDeps, enter: (name: BootstrapStage) => v
     }
     setActiveDashcam(dc);
     // The DashPal follows the drive's status the moment it changes: STATE's drive_active (it monitors
-    // only during a drive), its alerts and its status line.
+    // only during a drive) and its status line.
     let driveStatus = drive.snapshot().status;
     const stopDriveWatch = dc
       ? drive.subscribe((s) => {
@@ -890,19 +876,15 @@ function defaultSummaryNotifier(host: DriveHost, db: Db): LaunchSummaryNotifier 
 
 /**
  * The DashPal runtime over the process transport (created only when a dashcam is paired or setup
- * runs, so nothing touches Bluetooth for a driver without one). The phone plays DashPal alerts only
- * while a drive records (the link's rule), and its player counts as available whenever the alert ports loaded: a
- * sound that failed holds the link's 30 s "cannot play" and no longer. (The host's
- * `alertsAvailable` stays set for the rest of a drive until a sound plays, and a DashPal alert
- * refused for it could never clear it.) On Android the runtime also drives the DashPal link service
- * and the alert wake lock; iOS has neither (an ALERT wakes the app through bluetooth-central).
+ * runs, so nothing touches Bluetooth for a driver without one). The phone plays no DashPal alert:
+ * the dashcam's buzzer plays them all. On Android the runtime also drives the DashPal link service,
+ * which keeps the link and its event sync running with RoadWise in the background.
  */
 export function defaultDashcam(args: DashcamArgs): DashcamRuntime {
   const native = args.native;
   const android = Platform.OS === 'android';
   return createDashcamRuntime({
     db: args.db,
-    player: args.player,
     transport: () => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- deferred: the BLE native module
       const { getDashcamTransport } = require('@/dashcam/transport') as typeof import('@/dashcam/transport');
@@ -915,16 +897,10 @@ export function defaultDashcam(args: DashcamArgs): DashcamRuntime {
       return {
         recording: s?.status === 'recording',
         driveOpen,
-        playerAvailable: args.alertsLoaded,
-        callActive: s?.callActive ?? false,
       };
     },
-    audioOutput: () => native.audioOutputState(),
     ...(android
       ? {
-          holdAwake: (ms: number) => {
-            native.holdAwake(ms);
-          },
           linkService: {
             set: (state) => native.setDashpalLink(state),
             running: () => native.dashpalLinkRunning(),
@@ -932,7 +908,6 @@ export function defaultDashcam(args: DashcamArgs): DashcamRuntime {
           },
         }
       : {}),
-    styleAllowsSound: () => alertStylePref() !== 'vibration',
     platform: Platform.OS === 'ios' ? 'ios' : 'android',
     appState: args.appState,
     now: args.now,

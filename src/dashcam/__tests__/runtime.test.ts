@@ -1,5 +1,4 @@
 /** @jest-environment node */
-import type { AlertPlayer } from '@/core/alerts/player';
 import type { FeatureRow } from '@/core/engine/types';
 import { createSqlJsDb } from '@/data/db/__fixtures__/sqljsDriver';
 import { createSettingsRepo, createTripsRepo, migrate, type Db } from '@/data/db';
@@ -8,9 +7,9 @@ import { createPumpedTimers, processTimers } from '@/lib/timers';
 
 import { createFakeDashcam, type FakeDashcam } from '../__fixtures__/fakeDashcam';
 import { createFakeBle, type FakeBle } from '../fakeTransport';
-import { BT_OPT_IN_KEY, BUZZER_TOO_KEY, ENABLED_SECURE_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_KEY, SNOOZES_KEY, type PairedDashcam } from '../keys';
+import { BT_OPT_IN_KEY, ENABLED_SECURE_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_KEY, SNOOZES_KEY, type PairedDashcam } from '../keys';
 import { decodeRx, encodeTx, fromHex, RX_CHAR, STATUS_FLAG } from '../protocol';
-import { AUDIO_PROBE_MEMO_MS, createDashcamRuntime, linkServiceStateFor, MIN_MOVING_S, type DashcamRuntime, type LinkServicePort, type LinkServiceResult, type LinkServiceState } from '../runtime';
+import { createDashcamRuntime, linkServiceStateFor, MIN_MOVING_S, type DashcamRuntime, type LinkServicePort, type LinkServiceResult, type LinkServiceState } from '../runtime';
 import { AUTH_SECURE_KEY, createDashpalSecrets, FORGET_PENDING_SECURE_KEY, PERIPHERAL_SECURE_KEY, type DashpalSecrets } from '../secure';
 import { createDashcamStore } from '../store';
 import { createBleTransport, SOFT_REPAIR_FIRST_MS, type DashcamTransport } from '../transport';
@@ -66,7 +65,7 @@ interface Rig {
   cam: FakeDashcam;
   transportCalls: number;
   repeats: { live: number; created: number };
-  host: { recording: boolean; driveOpen: boolean; playerAvailable: boolean; callActive: boolean };
+  host: { recording: boolean; driveOpen: boolean };
   appState: { currentState: string; emit(s: string): void; addEventListener(t: 'change', fn: (s: string) => void): { remove(): void } };
   errors: string[];
   clock: { t: number };
@@ -90,20 +89,17 @@ function rig(platform: 'ios' | 'android' = 'android', foreground = true, o: { kn
       return { remove: () => void listeners.delete(fn) };
     },
   };
-  const host = { recording: false, driveOpen: false, playerAvailable: true, callActive: false };
-  const player: AlertPlayer = { deliver: async () => {}, stopCurrent: async () => {}, announce: async () => {} };
+  const host = { recording: false, driveOpen: false };
   const clock = { t: 1_791_600_000_000 };
   const r: Rig = { rt: null as unknown as DashcamRuntime, ble, cam, transportCalls: 0, repeats, host, appState, errors, clock };
   r.rt = createDashcamRuntime({
     db,
-    player,
     transport: () => {
       r.transportCalls += 1;
       transport ??= createBleTransport(ble, { platform, setTimer: () => 0, clearTimer: () => {} });
       return transport;
     },
     host: () => host,
-    styleAllowsSound: () => true,
     platform,
     appState,
     now: () => clock.t,
@@ -129,7 +125,7 @@ test('no DashPal and no opt-in: the transport is never created, and the next lau
   const r = rig();
   await r.rt.ready;
   expect(r.transportCalls).toBe(0);
-  expect(r.rt.state()).toMatchObject({ loaded: true, buzzerToo: false, btOptIn: false, newPhone: false, link: { lifecycle: 'unpaired' } });
+  expect(r.rt.state()).toMatchObject({ loaded: true, btOptIn: false, newPhone: false, link: { lifecycle: 'unpaired' } });
   expect(mem.has(ENABLED_SECURE_KEY)).toBe(false);
   expect(mem.has(PERIPHERAL_SECURE_KEY)).toBe(false);
   expect(r.repeats.created).toBe(0);
@@ -239,11 +235,10 @@ test('a key read that failed at launch is not retried under a setup’s pairing 
 
 test('a paired dashcam: settings loaded, the key read, the transport connected through a session, the 1 s tick only while in the foreground and connected', async () => {
   await createSettingsRepo(db).set(PAIRED_KEY, PAIRED);
-  await createSettingsRepo(db).set(BUZZER_TOO_KEY, true);
   const r = rig();
   await r.rt.ready;
   await flush();
-  expect(r.rt.state()).toMatchObject({ buzzerToo: true, link: { lifecycle: 'connected', paired: PAIRED } });
+  expect(r.rt.state()).toMatchObject({ link: { lifecycle: 'connected', paired: PAIRED } });
   expect(r.ble.calls).toContain(`connect:${PID}`);
   expect(r.cam.conn()?.state).toBe('up');
   expect(r.repeats.live).toBe(1);
@@ -550,12 +545,12 @@ test('Android in the background (JS timers paused): the drive-end wait does not 
   expect([...bg.errors, ...fg.errors]).toEqual([]);
 });
 
-test('setBuzzerToo is saved and reaches the next STATE; optIn writes the launch flag', async () => {
+test('an old "Also beep on DashPal" value is never read: no setting, no state; optIn writes the launch flag', async () => {
+  await createSettingsRepo(db).set('dashcam.buzzerToo', true);
   const r = rig();
   await r.rt.ready;
-  await r.rt.setBuzzerToo(true);
-  expect(await createSettingsRepo(db).get(BUZZER_TOO_KEY)).toBe(true);
-  expect(r.rt.state().buzzerToo).toBe(true);
+  expect(r.rt.state()).not.toHaveProperty('buzzerToo');
+  expect(r.rt).not.toHaveProperty('setBuzzerToo');
   await r.rt.optIn();
   expect(mem.get(ENABLED_SECURE_KEY)).toBe('1');
   expect(r.rt.state().btOptIn).toBe(true);
@@ -566,13 +561,11 @@ test('a transport that cannot be created is reported once and the runtime keeps 
   let calls = 0;
   const rt = createDashcamRuntime({
     db,
-    player: { deliver: async () => {}, stopCurrent: async () => {}, announce: async () => {} },
     transport: () => {
       calls += 1;
       throw new Error('BleManagerModule not found');
     },
-    host: () => ({ recording: false, driveOpen: false, playerAvailable: true, callActive: false }),
-    styleAllowsSound: () => true,
+    host: () => ({ recording: false, driveOpen: false }),
     platform: 'android',
     newId: () => 'x',
     setRepeat: () => 1,
@@ -600,10 +593,8 @@ test('a screen that created the transport before the settings were read: the alr
   expect(t.linked()).toBe(true);
   const rt = createDashcamRuntime({
     db,
-    player: { deliver: async () => {}, stopCurrent: async () => {}, announce: async () => {} },
     transport: () => t,
-    host: () => ({ recording: false, driveOpen: false, playerAvailable: true, callActive: false }),
-    styleAllowsSound: () => true,
+    host: () => ({ recording: false, driveOpen: false }),
     platform: 'android',
     newId: () => 'x',
     setRepeat: () => 1,
@@ -623,7 +614,7 @@ test('a screen that created the transport before the settings were read: the alr
   rt.dispose();
 });
 
-describe('phone-first sound: the audio probe and the Android DashPal link service', () => {
+describe('the Android DashPal link service', () => {
   function fakeService(o: { running?: boolean } = {}) {
     const calls: LinkServiceState[] = [];
     const ticks = new Set<() => void>();
@@ -658,7 +649,7 @@ describe('phone-first sound: the audio probe and the Android DashPal link servic
     return { port, calls, ticks, st, release: () => st.held.splice(0).forEach((f) => f()) };
   }
 
-  function svcRig(o: { platform?: 'ios' | 'android'; foreground?: boolean; service?: ReturnType<typeof fakeService>; audio?: () => { callActive: boolean; volume: number | null; headphones: boolean | null }; clock?: { t: number }; host?: { recording: boolean; driveOpen: boolean; playerAvailable: boolean; callActive: boolean } } = {}) {
+  function svcRig(o: { platform?: 'ios' | 'android'; foreground?: boolean; service?: ReturnType<typeof fakeService>; clock?: { t: number }; host?: { recording: boolean; driveOpen: boolean } } = {}) {
     const platform = o.platform ?? 'android';
     const ble = createFakeBle();
     dashcam(ble);
@@ -677,13 +668,10 @@ describe('phone-first sound: the audio probe and the Android DashPal link servic
       },
     };
     const clock = o.clock ?? { t: 1_791_600_000_000 };
-    const player: AlertPlayer = { deliver: async () => {}, stopCurrent: async () => {}, announce: async () => {} };
     const rt = createDashcamRuntime({
       db,
-      player,
       transport: () => (transport ??= createBleTransport(ble, { platform, setTimer: () => 0, clearTimer: () => {} })),
-      host: () => o.host ?? { recording: false, driveOpen: false, playerAvailable: true, callActive: false },
-      styleAllowsSound: () => true,
+      host: () => o.host ?? { recording: false, driveOpen: false },
       platform,
       appState,
       now: () => clock.t,
@@ -693,64 +681,12 @@ describe('phone-first sound: the audio probe and the Android DashPal link servic
       setRepeat: () => 0,
       clearRepeat: () => {},
       onError: (e, ctx) => errors.push(`${ctx}: ${e instanceof Error ? e.message : String(e)}`),
-      ...(o.audio ? { audioOutput: o.audio } : {}),
       ...(o.service ? { linkService: o.service.port } : {}),
       secrets,
       ensureInstallMarker: async () => {},
     });
     return { rt, ble, appState, errors, clock };
   }
-
-  test("iOS: no drive recording, nothing plays; during a drive the host's call flag and the probe both withhold alerts", async () => {
-    await createSettingsRepo(db).set(PAIRED_KEY, PAIRED);
-    const host = { recording: false, driveOpen: false, playerAvailable: true, callActive: false };
-    let call = false;
-    const r = svcRig({ platform: 'ios', host, audio: () => ({ callActive: call, volume: 1, headphones: false }) });
-    await r.rt.ready;
-    expect(r.rt.link.canPlay(true)).toBe(false);
-    host.recording = true;
-    host.driveOpen = true;
-    expect(r.rt.link.canPlay(true)).toBe(true);
-    // A call up now: the probe says so.
-    call = true;
-    expect(r.rt.link.canPlay(true)).toBe(false);
-    call = false;
-    // The capture's flag counts too.
-    host.callActive = true;
-    expect(r.rt.link.canPlay(true)).toBe(false);
-    host.callActive = false;
-    expect(r.rt.link.canPlay(true)).toBe(true);
-    r.rt.dispose();
-  });
-
-  test('the probe memo: two reads within 500 ms are one native read; a fresh read always reads; a throwing probe is reported and reads as unknown', async () => {
-    let reads = 0;
-    let fail = false;
-    const clock = { t: 1_791_600_000_000 };
-    const r = svcRig({
-      clock,
-      host: { recording: true, driveOpen: true, playerAvailable: true, callActive: false },
-      audio: () => {
-        reads += 1;
-        if (fail) throw new Error('no audio manager');
-        return { callActive: false, volume: 0.1, headphones: false };
-      },
-    });
-    await r.rt.ready;
-    expect(r.rt.link.canPlay()).toBe(false); // volume 0.1
-    clock.t += AUDIO_PROBE_MEMO_MS;
-    expect(r.rt.link.canPlay()).toBe(false);
-    expect(reads).toBe(1);
-    expect(r.rt.link.canPlay(true)).toBe(false);
-    expect(reads).toBe(2);
-    clock.t += AUDIO_PROBE_MEMO_MS + 1;
-    r.rt.link.canPlay();
-    expect(reads).toBe(3);
-    fail = true;
-    expect(r.rt.link.canPlay(true)).toBe(true); // unknown never blocks a sound
-    expect(r.errors.some((e) => e.startsWith('audio output: no audio manager'))).toBe(true);
-    r.rt.dispose();
-  });
 
   test('the mapping (integration R3): off with no DashPal or Bluetooth not allowed; connected while linked; waiting for everything else, every repair and verification state included', () => {
     expect(linkServiceStateFor(false, 'connected')).toBe('off');
@@ -782,10 +718,8 @@ describe('phone-first sound: the audio probe and the Android DashPal link servic
     };
     const rt = createDashcamRuntime({
       db,
-      player: { deliver: async () => {}, stopCurrent: async () => {}, announce: async () => {} },
       transport: () => createBleTransport(ble, { platform: 'android', now: base.now, setTimer: (fn, ms) => pumped.setTimeout(fn, ms), clearTimer: (h) => pumped.clearTimeout(h), pump: () => pumped.pump() }),
-      host: () => ({ recording: true, driveOpen: true, playerAvailable: true, callActive: false }),
-      styleAllowsSound: () => true,
+      host: () => ({ recording: true, driveOpen: true }),
       platform: 'android',
       appState,
       now: () => 1_791_600_000_000 + base.now(),
@@ -972,32 +906,5 @@ describe('phone-first sound: the audio probe and the Android DashPal link servic
     expect(pump).toHaveBeenCalledTimes(1);
     pump.mockRestore();
     r.rt.dispose();
-  });
-
-  test('Android: no drive recording, nothing plays, in front or not, link service or not; a drive recording plays in the background (its capture keeps the process and its audio); iOS likewise', async () => {
-    await createSettingsRepo(db).set(PAIRED_KEY, PAIRED);
-    const svc = fakeService();
-    svc.st.allowStart = false;
-    const host = { recording: false, driveOpen: false, playerAvailable: true, callActive: false };
-    const r = svcRig({ service: svc, host });
-    await r.rt.ready;
-    await flush();
-    expect(r.rt.link.canPlay(true)).toBe(false);
-    svc.st.running = true;
-    r.appState.emit('background');
-    expect(r.rt.link.canPlay(true)).toBe(false);
-    svc.st.running = false;
-    host.recording = true;
-    host.driveOpen = true;
-    expect(r.rt.link.canPlay(true)).toBe(true);
-    // The drive finalizing (open, no longer recording): nothing plays.
-    host.recording = false;
-    expect(r.rt.link.canPlay(true)).toBe(false);
-    r.rt.dispose();
-    const ios = fakeService();
-    const r2 = svcRig({ platform: 'ios', service: ios, foreground: false, host: { recording: true, driveOpen: true, playerAvailable: true, callActive: false } });
-    await r2.rt.ready;
-    expect(r2.rt.link.canPlay(true)).toBe(true);
-    r2.rt.dispose();
   });
 });

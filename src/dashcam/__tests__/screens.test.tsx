@@ -242,18 +242,18 @@ describe('Settings › DashPal', () => {
     expect(s.starts).toEqual([{ again: true }, { again: true }]);
   });
 
-  it('connected: also beep, test sound, recalibrate, forget (no OS step to finish, on either phone)', async () => {
+  it('connected: test sound, recalibrate, forget (no OS step to finish, on either phone); no "Also beep on DashPal" setting', async () => {
     const rt = createFakeDashcamRuntime({ link: { lifecycle: 'connected', paired: PAIRED, status: { state: 3, flags: 0, fpsX10: 200, tempC: 40, bondCount: 1, at: 1 } } });
     setActiveDashcam(rt);
     const w = await appWorld();
     await w.render(<DashcamScreen deps={{ adapter: fakeAdapter() }} />);
-    await act(async () => {
-      fireEvent(await screen.findByTestId('dashcam-buzzer-too'), 'valueChange', true);
-    });
+    await screen.findByTestId('dashcam-test');
+    expect(screen.queryByTestId('dashcam-buzzer-too')).toBeNull();
+    expect(screen.queryByText('Also beep on DashPal')).toBeNull();
     await tap('dashcam-test');
     await tap('dashcam-forget');
     await tap('dashcam-forget-confirm');
-    expect(rt.log).toEqual(['buzzerToo:true', 'command:6:1', 'forget']);
+    expect(rt.log).toEqual(['command:6:1', 'forget']);
     expect(screen.queryByTestId('dashcam-notice')).toBeNull();
   });
 
@@ -781,32 +781,5 @@ describe('the onboarding step', () => {
     await s.to({ kind: 'done', paired: PAIRED, phones: 1, notAllYours: false, aimedElsewhere: false });
     await tap('wizard-done');
     expect(onNext).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('the prompt host', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports -- after the mocks above
-  const { DashpalPromptHost } = require('../ui/PromptHost') as typeof import('../ui/PromptHost');
-
-  const fastDeps = () => ({ appState: { addEventListener: () => ({ remove: () => {} }) } });
-
-  it('shows a DashPal alert off the HUD for 1.5 s per start or level change', async () => {
-    jest.useFakeTimers();
-    try {
-      const rt = createFakeDashcamRuntime();
-      setActiveDashcam(rt);
-      const w = await appWorld();
-      let t = 0;
-      await w.render(<DashpalPromptHost deps={{ ...fastDeps(), now: () => t }} />);
-      await act(async () => rt.set({ link: { visual: { key: '7:0', alertId: 7, sound: 3, tier: 3, level: 0, onPhone: true, at: 0, resend: false } } }));
-      expect(screen.getByTestId('dashpal-alert-banner')).toHaveTextContent('DashPal: Wake up', { exact: false });
-      t = 1500;
-      await act(async () => {
-        jest.advanceTimersByTime(1500);
-      });
-      expect(screen.queryByTestId('dashpal-alert-banner')).toBeNull();
-    } finally {
-      jest.useRealTimers();
-    }
   });
 });

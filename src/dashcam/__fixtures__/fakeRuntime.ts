@@ -14,10 +14,8 @@ export function linkSnapshot(over: Partial<LinkSnapshot> = {}): LinkSnapshot {
     repairCause: null,
     status: null,
     synced: false,
-    visual: null,
-    held: null,
     firmware: null,
-    counters: { badFrames: 0, lateAlerts: 0, stored: 0, ignored: 0, duplicates: 0, orphanEvents: 0, storeErrors: 0 },
+    counters: { badFrames: 0, stored: 0, ignored: 0, duplicates: 0, orphanEvents: 0, storeErrors: 0 },
     ...over,
   };
 }
@@ -37,7 +35,7 @@ export interface FakeDashcamRuntime extends DashcamRuntime {
 
 export function createFakeDashcamRuntime(initial: Partial<Omit<DashcamState, 'link'>> & { link?: Partial<LinkSnapshot> } = {}): FakeDashcamRuntime {
   const listeners = new Set<(s: DashcamState) => void>();
-  let state: DashcamState = { buzzerToo: false, btOptIn: false, loaded: true, newPhone: false, reaim: false, recording: false, ...initial, link: linkSnapshot(initial.link) };
+  let state: DashcamState = { btOptIn: false, loaded: true, newPhone: false, reaim: false, recording: false, ...initial, link: linkSnapshot(initial.link) };
   const log: string[] = [];
   const viewListeners = new Set<(f: AimFrame | ViewStateFrame) => void>();
   const rt: FakeDashcamRuntime = {
@@ -92,17 +90,9 @@ export function createFakeDashcamRuntime(initial: Partial<Omit<DashcamState, 'li
     estimateOn: () => false,
     beforeFinalize: async () => {},
     facts: async () => ({ dashcamId: null, movingS: 0, coveredS: 0, synced: false, events: [] }),
-    continuousAlertActive: () => false,
-    lastDrowsyAlertAt: () => null,
-    lastAlertShownAt: () => null,
-    playerUnavailable: () => {},
     async optIn() {
       log.push('optIn');
       rt.set({ btOptIn: true });
-    },
-    async setBuzzerToo(on) {
-      log.push(`buzzerToo:${on}`);
-      rt.set({ buzzerToo: on });
     },
     async pair(record) {
       log.push(`pair:${record.dashcamId}`);

@@ -1087,7 +1087,6 @@ describe('the weather at the car', () => {
         late(reading(71));
         await new Promise((r) => setTimeout(r, 0));
       },
-      continuousAlertActive: () => false,
     };
     const h = build({ weatherReading: () => (answers.shift() ?? (async () => null))(), dashcam });
     await h.host.boot();
@@ -1198,10 +1197,8 @@ describe('the break reminder', () => {
     await h.host.stop({ endOpenTrip: false });
   });
 
-  test('behind it is never given; back in front at the stop it is; within 10 min after a DashPal drowsy alert it waits', async () => {
-    let drowsyAt: number | null = null;
-    const dashcam: DriveHostDashcam = { row: () => {}, adopt: async () => {}, beforeFinalize: async () => {}, continuousAlertActive: () => false, lastDrowsyAt: () => drowsyAt };
-    const h = build({ dashcam });
+  test('behind it is never given; back in front at the stop it is', async () => {
+    const h = build();
     await h.host.boot();
     await drive(h, rows(20, { speedMps: 15 }));
     await feed(h, rows(3, { t0: DROVE + 2 * HOUR, speedMps: 15 }));
@@ -1209,13 +1206,9 @@ describe('the break reminder', () => {
     await feed(h, rows(5, { t0: DROVE + 2 * HOUR + 3000, speedMps: 0 }));
     expect(breaks(h)).toEqual([]);
     expect(h.host.snapshot().breakReminder).toBeNull();
-    // In front again, still stopped, but DashPal said "Take a break" 9 min ago.
+    // In front again, still stopped.
     h.appState.set('active');
-    drowsyAt = DROVE + 2 * HOUR + 8000 - 9 * 60_000;
-    await feed(h, rows(3, { t0: DROVE + 2 * HOUR + 8000, speedMps: 0 }));
-    expect(breaks(h)).toEqual([]);
-    drowsyAt = null;
-    await feed(h, rows(1, { t0: DROVE + 2 * HOUR + 11_000, speedMps: 0 }));
+    await feed(h, rows(1, { t0: DROVE + 2 * HOUR + 8000, speedMps: 0 }));
     expect(breaks(h)).toEqual([expect.objectContaining({ kind: 'break' })]);
     expect(breaks(h)[0]!.suppressed).toBeUndefined();
     await h.host.stop({ endOpenTrip: true });
@@ -1238,26 +1231,6 @@ describe('the break reminder', () => {
     expect(h.host.snapshot().breakReminder).toBeNull();
     await feed(h, rows(1, { t0: brakeAt + 3000, speedMps: 0 }));
     expect(breaks(h)).toEqual([expect.objectContaining({ kind: 'break', ts: brakeAt + 3000 })]);
-    await h.host.stop({ endOpenTrip: true });
-  });
-
-  test('a DashPal one-shot sounding or just flashed holds it; it comes once the DashPal banner and 1 s have passed', async () => {
-    let shownAt: number | null = null;
-    const dashcam: DriveHostDashcam = { row: () => {}, adopt: async () => {}, beforeFinalize: async () => {}, continuousAlertActive: () => false, lastAlertShownAt: () => shownAt };
-    const h = build({ dashcam });
-    await h.host.boot();
-    await drive(h, rows(20, { speedMps: 15 }));
-    await feed(h, rows(3, { t0: DROVE + 2 * HOUR, speedMps: 15 }));
-    const stopAt = DROVE + 2 * HOUR + 3000;
-    clock = stopAt;
-    shownAt = stopAt;
-    await feed(h, rows(2, { t0: stopAt, speedMps: 0 }));
-    clock = stopAt + 2000;
-    await feed(h, rows(1, { t0: stopAt + 2000, speedMps: 0 }));
-    expect(breaks(h)).toEqual([]);
-    clock = stopAt + 2500;
-    await feed(h, rows(1, { t0: stopAt + 2500, speedMps: 0 }));
-    expect(breaks(h)).toEqual([expect.objectContaining({ kind: 'break' })]);
     await h.host.stop({ endOpenTrip: true });
   });
 
@@ -2687,7 +2660,6 @@ describe('the speed and limit pipeline beside the rows (plan decision 6)', () =>
       row: (r, drive) => void seen.push({ ts: r.ts, replay: drive.replay }),
       adopt: async () => {},
       beforeFinalize: async () => {},
-      continuousAlertActive: () => false,
     };
     const h = buildIos({ dashcam });
     await h.host.boot();
@@ -2840,7 +2812,7 @@ describe('the road state: weather warnings', () => {
   /** Every row the drive took in, as the detectors judged it (the DashPal hook sees each). */
   function rowsSeen(): { dashcam: DriveHostDashcam; seen: FeatureRow[] } {
     const seen: FeatureRow[] = [];
-    return { seen, dashcam: { row: (r) => void seen.push(r), adopt: async () => {}, beforeFinalize: async () => {}, continuousAlertActive: () => false } };
+    return { seen, dashcam: { row: (r) => void seen.push(r), adopt: async () => {}, beforeFinalize: async () => {} } };
   }
   const settle = async (h: H) => {
     await new Promise((r) => setTimeout(r, 0));

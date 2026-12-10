@@ -143,12 +143,12 @@ test('a burst plays once per key: the same key over 5 renders once, a new key ag
   for (let i = 0; i < 5; i += 1) await r.rerender(view(burst('event:hard_brake:1')));
   expect(mockSequence).toHaveBeenCalledTimes(1);
   expect(mockSequence.mock.calls[0]).toHaveLength(6); // three pulses, up and down
-  await r.rerender(view(burst('dashpal:2:1:0')));
+  await r.rerender(view(burst('event:hard_corner:2')));
   expect(mockSequence).toHaveBeenCalledTimes(2);
 });
 
 test('a burst of one pulse is one up and one down', async () => {
-  const v = burst('dashpal:3:1:0');
+  const v = burst('event:hard_brake:3');
   await render(view({ ...v, burst: { ...v.burst!, pulses: 1 } }));
   expect(mockSequence.mock.calls[0]).toHaveLength(2);
 });
@@ -350,11 +350,6 @@ describe('the compass', () => {
     await act(() => jest.advanceTimersByTime(20)); // the next frame
     expect(rotation()).toBe('-120deg');
   });
-});
-
-test('a distraction warning (driver not visible among them) runs the clock: it pulses', async () => {
-  await render(view({ ...speeding(0.5), mode: 'distraction' }));
-  expect(mockSetActive.mock.calls).toEqual([[true]]);
 });
 
 test('Reduce Motion: colours fade (250 ms), the clock never runs, a burst never pulses', async () => {

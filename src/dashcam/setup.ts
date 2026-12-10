@@ -47,7 +47,7 @@ import type { DashpalSecrets, StoredAuth } from './secure';
 import { createSetupSpeed, type SetupSpeed } from './setupSpeed';
 import { isIosBondLoss, type DashcamTransport, type ScanHit } from './transport';
 import { createCompactStart, createViewAssembler, type ViewOrient } from './view';
-import { createAimAutoRetry } from './aimRetry';
+import { aimStop, createAimAutoRetry } from './aimRetry';
 
 /** Search mode: the scan for DashPals in pairing mode, and its stop after the first one heard. */
 export const SEARCH_MS = 15_000;
@@ -102,7 +102,7 @@ export const AIM_STALL_MS = 3000;
 /** Stalled this long: the stream restarted (`aimRetry.ts`), or refused as `camera` once the restarts are used. */
 export const AIM_GIVE_UP_MS = 10_000;
 /** The refusals Try again can help with (the others show only Next). */
-export const AIM_RETRY: readonly ViewReason[] = ['moving', 'busy', 'camera', 'no_state', 'memory'];
+export const AIM_RETRY: readonly ViewReason[] = ['busy', 'camera', 'no_state', 'memory'];
 /** iOS: an R_MTU waits this long before the request is sent again. */
 export const IOS_MTU_WAIT_MS = 300;
 /**
@@ -442,7 +442,7 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
       if (aimWanted) {
         compactStart.answered();
         streamOn = f.on === 1;
-        if (f.on === 0 && f.reason !== 0) viewRefusal = viewReason(f.reason);
+        if (f.on === 0 && f.reason !== 0) viewRefusal = aimStop(viewReason(f.reason));
       }
     } else if (f.type === 'AIM') {
       if (aimWanted) emitAim(f);
@@ -496,12 +496,15 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     }
   }
 
-  /** The setup's STATE: never `can_play`; `drive_active` from the drive host; a speed only from a fresh sample. */
+  /**
+   * The setup's STATE: never `can_play`, always `buzzer_too` (the buzzer plays every alert, as on the
+   * paired link); `drive_active` from the drive host; a speed only from a fresh sample.
+   */
   function sendState(): void {
     if (!t || !cand || !sessionUp) return;
     const now = deps.now();
     const cms = speed?.speedCms() ?? null;
-    const flags = (deps.isBusy() ? STATE_FLAG.DRIVE_ACTIVE : 0) | (cms !== null ? STATE_FLAG.SPEED_VALID : 0);
+    const flags = STATE_FLAG.BUZZER_TOO | (deps.isBusy() ? STATE_FLAG.DRIVE_ACTIVE : 0) | (cms !== null ? STATE_FLAG.SPEED_VALID : 0);
     lastStateAt = now;
     // While the picture runs the link is busy with it: STATE goes ahead of queued writes, without response.
     const o = aimWanted ? { withResponse: false, urgent: true } : {};

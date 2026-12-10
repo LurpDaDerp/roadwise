@@ -2,14 +2,10 @@
 // one `HaloVisual` out, plus the ring's geometry, its colour ramps and the numerals' size. Nothing
 // here animates; `Halo.tsx` feeds the visual into shared values.
 //
-// Severity is one number `s` in [0, 1], never rounded:
-// - Speeding: a tint from the speed shown over the limit the sign shows (`speedingTint`: 0 at the
-//   limit, 0.5 at that limit's speeding line, rising ever faster to 1), from the first moment the
-//   speed passes the sign; it pulses only while the row is over the speeding line (`speedingLine`).
-// - DashPal: a critical 0.80 + 0.07 per level + 0.02 per second (≤ 1); a warning, driver-not-visible
-//   among them, 0.50 + 0.03 per second (≤ 0.80); a continuous advisory 0.30 + 0.01 per second (≤ 0.45,
-//   below a warning's start).
-// The strongest wins. Colour: calm blue-white → yellow (0.30) → orange (0.55) → red (1), in OKLab.
+// Severity is one number `s` in [0, 1], never rounded: the speeding tint, from the speed shown over
+// the limit the sign shows (`speedingTint`: 0 at the limit, 0.5 at that limit's speeding line,
+// rising ever faster to 1), from the first moment the speed passes the sign; it pulses only while
+// the row is over the speeding line (`speedingLine`). Colour: calm blue-white → yellow (0.30) → orange (0.55) → red (1), in OKLab.
 // A tint under the speeding line still flows (light moving round the ring) and never pulses; any
 // pulse means a warning, faster the higher `s`. Sudden events burst: a few quick pulses (2.5 a
 // second), then back. Each event shakes the ring sideways once, more for a more serious one.
@@ -116,29 +112,6 @@ export function speedingExcess(ratio: number | null, limitMph: number | null): n
   return ((ratio - 1) * limitMph) / speedTolerance(limitMph);
 }
 
-// ——— distraction ———
-
-/** A DashPal alert the halo shows for as long as it lasts (`since`: JS clock). */
-export interface HeldDashpal {
-  sound: number;
-  tier: number;
-  level: number;
-  since: number;
-}
-
-/**
- * The held DashPal alert's severity, by its tier: the longer it lasts the redder (and the faster it
- * pulses). Driver-not-visible (sound 6) is a warning (tier 2) like any other.
- */
-export function dashpalSeverity(held: HeldDashpal | null, now: number): number {
-  if (held === null) return 0;
-  const d = Math.max(0, now - held.since) / 1000;
-  const level = Math.max(0, held.level);
-  if (held.tier >= 3) return Math.min(1, Math.max(0.8, 0.8 + 0.07 * level + 0.02 * d));
-  if (held.tier === 2) return Math.min(0.8, 0.5 + 0.03 * d);
-  return Math.min(0.45, 0.3 + 0.01 * d);
-}
-
 // ——— bursts ———
 
 export interface HaloBurst {
@@ -149,23 +122,21 @@ export interface HaloBurst {
   until: number;
 }
 
-/** A flash that may burst the halo: the phone's own event chip, or a DashPal alert. */
-export type BurstSource =
-  | { kind: 'event'; type: EventType; at: number; until: number }
-  | { kind: 'dashpal'; key: string; sound: number; tier: number; resend: boolean; until: number };
+/** A flash that may burst the halo: the phone's own event chip. */
+export interface BurstSource {
+  kind: 'event';
+  type: EventType;
+  at: number;
+  until: number;
+}
 
 /**
  * What a flash bursts, or null: every event chip except speeding (a hard brake, start or turn, and
- * DashPal's own events), and every DashPal alert start or level change (a distraction or drowsiness
- * warning of any tier, driver-not-visible included), is red × 3; never a reconnect's re-send.
+ * DashPal's own events) is red × 3.
  */
 export function burstFor(src: BurstSource): { key: string; severity: number; pulses: 1 | 2 | 3; until: number } | null {
-  if (src.kind === 'event') {
-    if (src.type === 'speeding') return null;
-    return { key: `event:${src.type}:${src.at}`, severity: 1, pulses: 3, until: src.until };
-  }
-  if (src.resend) return null;
-  return { key: `dashpal:${src.key}`, severity: 1, pulses: 3, until: src.until };
+  if (src.type === 'speeding') return null;
+  return { key: `event:${src.type}:${src.at}`, severity: 1, pulses: 3, until: src.until };
 }
 
 // ——— the visual ———
@@ -187,13 +158,12 @@ export interface HaloInput {
   shake: HaloShake | null;
   /** the engine's newest row (row clock) */
   rowTs: number | null;
-  held: HeldDashpal | null;
   /** JS clock at render */
   now: number;
   burst: HaloBurst | null;
 }
 
-export type HaloMode = 'calm' | 'speeding' | 'distraction' | 'burst';
+export type HaloMode = 'calm' | 'speeding' | 'burst';
 
 export interface HaloVisual {
   mode: HaloMode;
@@ -210,7 +180,7 @@ export interface HaloVisual {
   /** null under Reduce Motion (the burst is then its colour only) */
   burst: HaloBurst | null;
   /**
-   * A warning shows (over the speeding line, a DashPal alert, a burst): the dimmed screen's halo
+   * A warning shows (over the speeding line, a burst): the dimmed screen's halo
    * comes back to full strength. A tint under the line alone is not one.
    */
   warning: boolean;
@@ -236,26 +206,18 @@ export const pulsePeriodMs = (s: number): number => 2200 - 1400 * s;
 
 /**
  * The drive's signals → the halo. Calm unless the drive is recording. The speeding tint colours the
- * ring from the limit up; it pulses only while the row is over the speeding line, and DashPal
- * alerts pulse while they last.
+ * ring from the limit up; it pulses only while the row is over the speeding line.
  */
 export function haloVisual(i: HaloInput): HaloVisual {
   if (i.status !== 'recording') return i.reduceMotion ? { ...HALO_CALM, flow: false } : HALO_CALM;
   const sSpeed = Number.isFinite(i.speeding) ? Math.min(1, Math.max(0, i.speeding)) : 0;
   const over = i.speedingOver;
-  const distraction = dashpalSeverity(i.held, i.now);
-  const s = Math.max(sSpeed, distraction);
+  const s = sSpeed;
   const bursting = i.burst !== null && i.now < i.burst.until;
-  const mode: HaloMode = bursting
-    ? 'burst'
-    : distraction > 0 && distraction >= sSpeed
-      ? 'distraction'
-      : sSpeed > 0 || over
-        ? 'speeding'
-        : 'calm';
+  const mode: HaloMode = bursting ? 'burst' : sSpeed > 0 || over ? 'speeding' : 'calm';
   const colorSeverity = bursting ? Math.max(s, i.burst!.severity) : s;
-  const warning = bursting || distraction > 0 || over;
-  const pulsing = (over || distraction > 0) && !i.reduceMotion;
+  const warning = bursting || over;
+  const pulsing = over && !i.reduceMotion;
   return {
     mode,
     severity: s,

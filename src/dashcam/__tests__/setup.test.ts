@@ -295,7 +295,7 @@ describe('one tap, the hold, the commit', () => {
     await r.flow.cancel();
   });
 
-  test('the setup STATE every 0.9 s: never can_play or buzzer_too; drive_active from the drive host; speed_valid only from a fresh sample', async () => {
+  test('the setup STATE every 0.9 s: never can_play, always buzzer_too; drive_active from the drive host; speed_valid only from a fresh sample', async () => {
     const r = rig();
     await setUp(r, {}, { next: false });
     const before = r.states().length;
@@ -305,11 +305,11 @@ describe('one tap, the hold, the commit', () => {
     const states = r.states();
     expect(states.length).toBeGreaterThanOrEqual(before + 3);
     for (const s of states) {
-      expect(s.flags & (STATE_FLAG.CAN_PLAY | STATE_FLAG.BUZZER_TOO | STATE_FLAG.DRIVE_ACTIVE)).toBe(0);
+      expect(s.flags & (STATE_FLAG.CAN_PLAY | STATE_FLAG.BUZZER_TOO | STATE_FLAG.DRIVE_ACTIVE)).toBe(STATE_FLAG.BUZZER_TOO);
       expect([s.ttlDs, s.bootId, s.ackSeq, s.localMin]).toEqual([30, 0, 0, 600]);
     }
     expect(states.slice(0, before).every((s) => (s.flags & STATE_FLAG.SPEED_VALID) === 0 && s.speedCms === 0)).toBe(true);
-    expect(states.at(-1)).toMatchObject({ flags: STATE_FLAG.SPEED_VALID, speedCms: 120 });
+    expect(states.at(-1)).toMatchObject({ flags: STATE_FLAG.BUZZER_TOO | STATE_FLAG.SPEED_VALID, speedCms: 120 });
     await r.flow.cancel();
   });
 
@@ -326,6 +326,14 @@ describe('one tap, the hold, the commit', () => {
     r.flow.next();
     expect(await untilEnd(r)).toMatchObject({ kind: 'done', paired: { dashcamId: camOf(0x01) } });
     expect(r.cam(0x02).authWrites).toEqual([]);
+  });
+
+  test('a DashPal first heard under −80 dBm and then stronger within the search is offered', async () => {
+    const r = rig({ cams: [{ last: 0xd5, rssi: -88 }] });
+    r.at(2000, () => r.ble.advertise({ id: idOf('android', 0xd5), rssi: -72, advertising: { serviceUUIDs: [PAIRING_NEW], localName: 'DashPal-C4D5' } }));
+    void r.flow.start();
+    expect(await r.until('confirm')).toMatchObject({ kind: 'confirm', name: 'DashPal-C4D5', mode: 'new' });
+    await r.flow.cancel();
   });
 
   test('none in pairing mode: none_nearby; a DashPal with phones paired is offered as open', async () => {
@@ -1160,7 +1168,7 @@ describe('screen 3: the live picture', () => {
   });
 
   test.each([
-    [2, 'moving', true],
+    [2, 'busy', true], // an older firmware's moving stop: restarted quietly, then shown as busy
     [3, 'drive', false],
     [4, 'budget', false],
     [5, 'busy', true],
@@ -1219,19 +1227,20 @@ describe('screen 3: the live picture', () => {
     await untilEnd(r);
   });
 
-  test('a running picture stopped for a gate (the car moving): refused moving; images after it are not shown', async () => {
+  test('a running picture stopped with an older firmware\'s moving code: stalled and restarted by itself (as busy), never a stop-the-car refusal', async () => {
     const r = make();
     const seen = await toAim(r);
     r.cam().sendImage(1, jpeg(300, 1));
     await waitUntil(r, () => seen.frames.length === 1, 'the image');
+    const starts = r.cam().view.starts;
     r.cam().stopView(2);
-    await waitUntil(r, () => aimPhase(r).status === 'refused', 'refused');
-    expect(r.flow.phase()).toMatchObject({ kind: 'aim', status: 'refused', reason: 'moving' });
-    r.cam().view.on = true;
+    await waitUntil(r, () => aimPhase(r).status === 'stalled', 'stalled');
+    await waitUntil(r, () => r.cam().view.starts === starts + 1, 'the restart');
+    expect(aimPhase(r).status).not.toBe('refused');
     r.cam().sendImage(2, jpeg(300, 2));
-    await idle(r, 200);
-    expect(seen.frames).toHaveLength(1);
-    expect(seen.aims.at(-1)).toBeNull();
+    await waitUntil(r, () => aimPhase(r).status === 'live', 'live again');
+    r.flow.next();
+    await untilEnd(r);
   });
 
   test('Start on a DashPal the other phone aimed (Add another phone) does nothing: Next finishes', async () => {

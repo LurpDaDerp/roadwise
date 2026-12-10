@@ -2,7 +2,6 @@
 import { createSqlJsDb } from '@/data/db/__fixtures__/sqljsDriver';
 import { createSettingsRepo, migrate, type Db } from '@/data/db';
 import {
-  BREAK_AFTER_DROWSY_MS,
   BREAK_KEY,
   BREAK_REMINDER_MS,
   breakDecision,
@@ -30,7 +29,6 @@ const at = (ts: number, over: Partial<BreakInput> = {}): BreakInput => ({
   waiting: false,
   busy: false,
   ending: false,
-  drowsyAgoMs: null,
   ...over,
 });
 
@@ -44,9 +42,8 @@ function stop(w: BreakWatch, t0: number, n = 2, over: Partial<BreakInput> = {}) 
   return out;
 }
 
-test('the numbers: 2 h first, then every hour; 2 stopped rows; 10 min after a DashPal drowsy alert; 4 s on screen', () => {
+test('the numbers: 2 h first, then every hour; 2 stopped rows; 4 s on screen', () => {
   expect(HOUR_MS).toBe(3_600_000);
-  expect(BREAK_AFTER_DROWSY_MS).toBe(600_000);
   expect(BREAK_REMINDER_MS).toBe(4000);
   expect(BREAK_KEY).toBe('drive.breakReminder');
 });
@@ -157,16 +154,6 @@ test('a reminder handed back (dropped unplayed) comes again at the next stop; an
   expect(late).toMatchObject({ hours: 4 });
   v.release(late!);
   expect(v.remindedH()).toBe(2);
-});
-
-test('within 10 min after a DashPal drowsy alert it waits; from 10 min on it is given', () => {
-  const w = createBreakWatch();
-  const t = DROVE + 2 * H + 1000;
-  expect(stop(w, t, 3, { drowsyAgoMs: BREAK_AFTER_DROWSY_MS - 1 })).toEqual([]);
-  expect(w.push(at(t + 3000, { stopped: true, drowsyAgoMs: BREAK_AFTER_DROWSY_MS }))).toMatchObject({ hours: 2 });
-  // A clock that reads the alert in the future (a negative age) never holds it back.
-  const v = createBreakWatch();
-  expect(stop(v, t, 2, { drowsyAgoMs: -5000 })).toHaveLength(1);
 });
 
 test('replayed rows neither fire nor count as a stop', () => {

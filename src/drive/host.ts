@@ -281,15 +281,6 @@ export interface DriveHostDashcam {
   adopt(clientTripId: string): Promise<void>;
   /** Drive end: wait ≤ 3 s for the phone to catch up to the dashcam, then stamp the sync time. */
   beforeFinalize(clientTripId: string, opts: { dryRun: boolean }): Promise<void>;
-  /** A DashPal continuous alert is active: phone alerts are then haptic + visual only. */
-  continuousAlertActive(): boolean;
-  /** When a DashPal drowsy alert last started, stepped up or ended (host clock), or null: no break reminder for 10 min after. */
-  lastDrowsyAt?(): number | null;
-  /**
-   * When a DashPal alert last showed (host clock): now while one sounds on the phone, else its last
-   * flash; or null. The break reminder waits while it shows, one-shots included.
-   */
-  lastAlertShownAt?(): number | null;
 }
 
 /**
@@ -1100,8 +1091,6 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
       } else {
         decision.stillWanted = appActive;
       }
-      // A DashPal continuous alert owns the sound: a phone alert meanwhile is haptic + visual only.
-      if (dashcamAlertActive()) decision.silent = true;
       // RoadWise behind: nothing sounds or vibrates; the driving screen never replays what was missed.
       // Nor does a replayed row (a journal drained): it is old news, or played already; the engine
       // never shows it either.
@@ -1128,8 +1117,6 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
    */
   function phoneAlert(alert: AlertEvent): void {
     const decision = decisionFor(alert, { voiceEnabled: deps.voiceEnabled?.() ?? false });
-    // A DashPal continuous alert owns the sound: a phone alert meanwhile is haptic + visual only.
-    if (dashcamAlertActive()) decision.silent = true;
     if (!hudVisible() || replayingRow) decision.suppressed = true;
     // Still queued once the driving screen is gone (RoadWise behind, or another screen): dropped unplayed.
     decision.stillWanted = hudVisible;
@@ -1232,15 +1219,6 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
     } catch (e) {
       report(e, 'units');
       displayUnit = 'mph';
-    }
-  }
-
-  function dashcamAlertActive(): boolean {
-    try {
-      return deps.dashcam?.continuousAlertActive() ?? false;
-    } catch (e) {
-      report(e, 'dashcam');
-      return false;
     }
   }
 
@@ -1565,28 +1543,6 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
         if (gen === breakLoad && open.status === 'recording' && open.clientTripId === id) breakWatch = createBreakWatch(mark);
       })
       .catch((e: unknown) => report(e, 'breakReminder'));
-  }
-
-  /** How long ago DashPal's drowsy alert last showed (host clock), or null. */
-  function drowsyAgoMs(): number | null {
-    try {
-      const at = deps.dashcam?.lastDrowsyAt?.() ?? null;
-      return at === null ? null : now() - at;
-    } catch (e) {
-      report(e, 'dashcam');
-      return null;
-    }
-  }
-
-  /** A DashPal alert sounds on the phone or showed within the phone alert's busy window (banner + 1 s). */
-  function dashpalShowing(): boolean {
-    try {
-      const at = deps.dashcam?.lastAlertShownAt?.() ?? null;
-      return at !== null && now() - at < ALERT_GLOW_MS + NUDGE_AFTER_ALERT_MS;
-    } catch (e) {
-      report(e, 'dashcam');
-      return false;
-    }
   }
 
   /**
@@ -2056,7 +2012,7 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
           courseDeg: row.course >= 0 ? row.course : snap.courseDeg,
           recording: true,
           foreground: appActive(),
-          busy: (snap.lastAlert !== null && row.ts - snap.lastAlert.at < ALERT_GLOW_MS + NUDGE_AFTER_ALERT_MS) || dashcamAlertActive(),
+          busy: snap.lastAlert !== null && row.ts - snap.lastAlert.at < ALERT_GLOW_MS + NUDGE_AFTER_ALERT_MS,
           speedingOver: snap.speedingOver,
         });
         if (nudge !== null) {
@@ -2073,9 +2029,8 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
           replay: opts.replay === true,
           foreground: appActive(),
           waiting: waiting !== null,
-          busy: (snap.lastAlert !== null && row.ts - snap.lastAlert.at < ALERT_GLOW_MS + NUDGE_AFTER_ALERT_MS) || dashcamAlertActive() || dashpalShowing(),
+          busy: snap.lastAlert !== null && row.ts - snap.lastAlert.at < ALERT_GLOW_MS + NUDGE_AFTER_ALERT_MS,
           ending: snap.arriveAt !== null,
-          drowsyAgoMs: drowsyAgoMs(),
         });
         if (due !== null) remindBreak(due, snap.clientTripId);
       }

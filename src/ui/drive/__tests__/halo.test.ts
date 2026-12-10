@@ -16,7 +16,6 @@ import {
   COMPASS_TICK_STROKE,
   compassGeometry,
   type CompassGeometry,
-  dashpalSeverity,
   deltaEOk,
   glowStops,
   glowWeight,
@@ -106,43 +105,12 @@ describe('the speeding tint, from the posted limit to its speeding line and past
   });
 });
 
-describe('DashPal severities (§4.3)', () => {
-  const T = 1_790_000_000_000;
-
-  const held = (sound: number, tier: number, level = 0, since = T) => ({ sound, tier, level, since });
-  test('driver not visible is a warning: 0.50 rising 0.03 a second to 0.80, the longer it lasts', () => {
-    expect([0, 5000, 10_000, 600_000].map((d) => dashpalSeverity(held(6, 2), T + d))).toEqual([0.5, expect.closeTo(0.65, 6), expect.closeTo(0.8, 6), 0.8]);
-  });
-  test('critical: 0.80 + 0.07 per level + 0.02 per second, up to 1', () => {
-    expect([0, 1, 2, 3].map((l) => dashpalSeverity(held(3, 3, l), T))).toEqual([0.8, expect.closeTo(0.87, 6), expect.closeTo(0.94, 6), 1]);
-    expect(dashpalSeverity(held(2, 3), T + 10_000)).toBeCloseTo(1, 6);
-    expect(dashpalSeverity(held(2, 3), T + 5000)).toBeCloseTo(0.9, 6);
-  });
-  test('warning: 0.50 + 0.03 per second, up to 0.80; advisory continuous 0.30 + 0.01 per second, up to 0.45 (below a warning); none 0; a future since counts 0 s', () => {
-    expect([0, 5000, 10_000, 60_000].map((d) => dashpalSeverity(held(1, 2), T + d))).toEqual([0.5, expect.closeTo(0.65, 6), expect.closeTo(0.8, 6), 0.8]);
-    expect([0, 9000, 15_000, 600_000].map((d) => dashpalSeverity(held(5, 1), T + d))).toEqual([0.3, expect.closeTo(0.39, 6), expect.closeTo(0.45, 6), 0.45]);
-    expect(dashpalSeverity(null, T)).toBe(0);
-    expect(dashpalSeverity(held(1, 2, 0, T + 60_000), T)).toBe(0.5);
-  });
-});
-
 describe('bursts (§4.6)', () => {
   test.each(['hard_brake', 'hard_accel', 'hard_corner', 'eyes_off', 'drowsy'] as const)('event %s: red × 3, keyed by type and time', (type) => {
     expect(burstFor({ kind: 'event', type, at: 5, until: 99 })).toEqual({ key: `event:${type}:5`, severity: 1, pulses: 3, until: 99 });
   });
   test('a speeding alert never bursts', () => {
     expect(burstFor({ kind: 'event', type: 'speeding', at: 5, until: 99 })).toBeNull();
-  });
-  test('DashPal: every start or step red × 3, whatever its tier (driver-not-visible and a phone-in-hand advisory too); never for a resend', () => {
-    const d = (tier: number, sound: number, resend = false) => burstFor({ kind: 'dashpal', key: 'k', sound, tier, resend, until: 99 });
-    const red = { key: 'dashpal:k', severity: 1, pulses: 3, until: 99 };
-    expect(d(3, 3)).toEqual(red);
-    expect(d(2, 1)).toEqual(red);
-    expect(d(1, 4)).toEqual(red);
-    expect(d(1, 5)).toEqual(red);
-    expect(d(2, 6)).toEqual(red);
-    expect(d(3, 3, true)).toBeNull();
-    expect(d(1, 4, true)).toBeNull();
   });
 });
 
@@ -155,7 +123,6 @@ describe('the visual (§4.4, §4.5)', () => {
     speedingOver: false,
     shake: null,
     rowTs: T,
-    held: null,
     now: T,
     burst: null,
     ...over,
@@ -196,35 +163,12 @@ describe('the visual (§4.4, §4.5)', () => {
     expect(haloVisual(input({ speeding: Number.NaN }))).toEqual(HALO_CALM);
   });
 
-  test('the strongest signal wins; distraction on a tie; distraction pulses whatever the tint', () => {
-    const warn = { sound: 1, tier: 2, level: 0, since: T };
-    const v = haloVisual(input({ speeding: 0.3, held: warn }));
-    expect(v).toMatchObject({ mode: 'distraction', severity: 0.5, warning: true, flow: false });
-    expect(v.pulsePeriodMs).toBeCloseTo(2200 - 1400 * 0.5, 6);
-    expect(haloVisual(input({ speeding: 0.9, held: warn }))).toMatchObject({ mode: 'speeding', severity: 0.9 });
-    expect(haloVisual(input({ speeding: 0.5, held: warn })).mode).toBe('distraction');
-    expect(haloVisual(input({ held: { sound: 3, tier: 3, level: 0, since: T } }))).toMatchObject({ mode: 'distraction', severity: 0.8 });
-  });
-
-  test('driver not visible pulses like a warning, redder and faster the longer it lasts', () => {
-    const nf = { sound: 6, tier: 2, level: 0, since: T };
-    const first = haloVisual(input({ held: nf }));
-    expect(first).toMatchObject({ mode: 'distraction', severity: 0.5, flow: false });
-    expect(first.pulsePeriodMs).toBeCloseTo(2200 - 1400 * 0.5, 6);
-    expect(first.pulseDepth).toBeGreaterThan(0);
-    expect(first.pulseScale).toBeGreaterThan(0);
-    const later = haloVisual(input({ held: nf, now: T + 10_000 }));
-    expect(later.severity).toBeCloseTo(0.8, 6);
-    expect(later.pulsePeriodMs).toBeLessThan(first.pulsePeriodMs);
-  });
-
   test('a burst: its mode and colour while it lasts (a warning), then the sustained state again', () => {
     expect(haloVisual(input({ burst }))).toMatchObject({ mode: 'burst', severity: 0, colorSeverity: 1, burst, flow: false, pulsePeriodMs: 0, warning: true });
     expect(haloVisual(input({ burst, now: T + 1500 }))).toEqual(HALO_CALM);
-    const warn = { sound: 1, tier: 2, level: 0, since: T + 2000 };
-    const sustained = haloVisual(input({ burst, held: warn }));
+    const sustained = haloVisual(input({ burst, speeding: 0.5, speedingOver: true }));
     expect(sustained).toMatchObject({ mode: 'burst', severity: 0.5, colorSeverity: 1 });
-    expect(haloVisual(input({ burst, held: warn, now: T + 2000 }))).toMatchObject({ mode: 'distraction', colorSeverity: 0.5, burst: null });
+    expect(haloVisual(input({ burst, speeding: 0.5, speedingOver: true, now: T + 2000 }))).toMatchObject({ mode: 'speeding', colorSeverity: 0.5, burst: null });
     // a weaker burst never lowers the colour
     expect(haloVisual(input({ speeding: 0.9, burst: { ...burst, severity: 0.45 } })).colorSeverity).toBe(0.9);
   });
@@ -242,7 +186,7 @@ describe('the visual (§4.4, §4.5)', () => {
   test('not recording: calm whatever the inputs', () => {
     for (const status of ['idle', 'finalizing'] as const) {
       expect(
-        haloVisual(input({ status, speeding: 1, speedingOver: true, shake: { key: 'k', tier: 'severe' }, held: { sound: 3, tier: 3, level: 3, since: T }, burst }))
+        haloVisual(input({ status, speeding: 1, speedingOver: true, shake: { key: 'k', tier: 'severe' }, burst }))
       ).toEqual(HALO_CALM);
     }
   });

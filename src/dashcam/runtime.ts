@@ -4,8 +4,7 @@
 // singleton, stays). The transport is created lazily: nothing touches Bluetooth for a driver with
 // no DashPal paired and no opt-in.
 //
-// Phone-first sound: the link reads the audio output (call, media volume, headphones) through
-// `audioOutput`, read fresh for each routed ALERT and otherwise at most every 500 ms. On Android the
+// The phone plays and shows no DashPal alert: the dashcam's buzzer plays them all. On Android the
 // runtime drives the DashPal link service (`linkService`, drive-sense `setDashpalLink`): `off` with
 // no DashPal paired or Bluetooth not allowed, `connected` while the link is up, `waiting` otherwise
 // (Bluetooth off, connecting, a repair: all things that can clear with RoadWise in the background).
@@ -13,9 +12,8 @@
 // (Android refuses a background start), retried at the next return to the front after a refusal.
 // The service's tick pumps the process timers, so a reconnect back-off fires with JS timers paused.
 // A runtime torn down (a handover) leaves the service as it is: the next one reads `running()`.
-// In the background with no drive recording the phone answers "cannot play" (the buzzer) unless the
-// service runs, since without it Android may freeze the process or refuse it audio focus.
-import type { AlertPlayer } from '@/core/alerts/player';
+// The service keeps the process, and with it the link and its event sync, running with RoadWise in
+// the background.
 import type { FeatureRow } from '@/core/engine/types';
 import type { Db } from '@/data/db/driver';
 import { createSettingsRepo } from '@/data/db/settings';
@@ -27,8 +25,8 @@ import { ensureInstallMarker } from './early';
 import { completePendingForget, FORGET_CONFIRM_MS, FORGET_RETRY_MS } from './forgetPending';
 import { asPhonesRecord, nextPhones, type PhonesEvent, type PhonesRecord } from './newPhone';
 import { loadDashcamTripFacts, type DashcamTripFacts } from './facts';
-import { asPaired, asReaim, BT_OPT_IN_KEY, BUZZER_TOO_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_KEY, SNOOZES_KEY, type PairedDashcam } from './keys';
-import { AUDIO_UNKNOWN, createDashcamLink, type AudioOutputProbe, type DashcamLink, type LinkContext, type Lifecycle, type LinkSnapshot } from './link';
+import { asPaired, asReaim, BT_OPT_IN_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_KEY, SNOOZES_KEY, type PairedDashcam } from './keys';
+import { createDashcamLink, type DashcamLink, type LinkContext, type Lifecycle, type LinkSnapshot } from './link';
 import { COMMAND, STATUS_FLAG } from './protocol';
 import { dashpalSecrets, type DashpalSecrets, type StoredAuth } from './secure';
 import { createDashcamStore, UNATTACHED_KEEP_MS } from './store';
@@ -39,13 +37,10 @@ export interface DashcamHostView {
   recording: boolean;
   /** a drive is open, from the Start Drive tap until its finalize has finished (see `LinkContext`) */
   driveOpen: boolean;
-  playerAvailable: boolean;
-  callActive: boolean;
 }
 
 export interface DashcamState {
   link: LinkSnapshot;
-  buzzerToo: boolean;
   btOptIn: boolean;
   /** the settings were read (before that, `link.paired` is null) */
   loaded: boolean;
@@ -79,15 +74,8 @@ export interface DashcamRuntime {
   estimateOn(clientTripId: string | null): boolean;
   beforeFinalize(clientTripId: string, opts?: { dryRun?: boolean }): Promise<void>;
   facts(trip: { clientTripId: string; startedAt: number; endedAt: number }): Promise<DashcamTripFacts>;
-  continuousAlertActive(): boolean;
-  /** When a DashPal drowsy alert last started, stepped up or ended (JS clock), or null. */
-  lastDrowsyAlertAt(): number | null;
-  /** When a DashPal alert last showed (JS clock): now while one sounds on the phone, else its last flash; or null. */
-  lastAlertShownAt(): number | null;
-  playerUnavailable(): void;
   // ——— settings and pairing ———
   optIn(): Promise<void>;
-  setBuzzerToo(on: boolean): Promise<void>;
   /** Save a pairing whose key is final in `dashpal.auth` and hand it to the auto-connect. */
   pair(record: PairedDashcam): Promise<void>;
   /** The paired DashPal's auto-connect steps aside while a setup's pairing step uses the radio. */
@@ -125,8 +113,6 @@ export interface LinkServicePort {
   onTick(fn: () => void): { remove(): void };
 }
 
-/** A probe read this recently is reused for a tick (a routed ALERT always reads it fresh). */
-export const AUDIO_PROBE_MEMO_MS = 500;
 /** A pairing key read that failed at load is tried again this long after (and at each later chance). */
 export const KEY_RETRY_MS = 5000;
 
@@ -143,12 +129,9 @@ export function linkServiceStateFor(paired: boolean, lifecycle: Lifecycle): Link
 
 export interface DashcamRuntimeDeps {
   db: Db;
-  player: AlertPlayer;
   /** The process transport (lazy); throws or returns null where BLE is unavailable. */
   transport: () => DashcamTransport | null;
   host: () => DashcamHostView;
-  /** the alert style is not vibration-only, read live */
-  styleAllowsSound: () => boolean;
   platform: 'ios' | 'android';
   appState?: AppStateLike;
   now?: () => number;
@@ -158,10 +141,6 @@ export interface DashcamRuntimeDeps {
   setRepeat?: (fn: () => void, ms: number) => unknown;
   clearRepeat?: (h: unknown) => void;
   onError?: (e: unknown, ctx: string) => void;
-  /** The audio output now (drive-sense `audioOutputState`, sync). Absent: unknown. */
-  audioOutput?: () => AudioOutputProbe;
-  /** Android: hold the CPU awake for `ms` (drive-sense `holdAwake`, sync). */
-  holdAwake?: (ms: number) => void;
   /** Android: the DashPal link service. */
   linkService?: LinkServicePort;
   /** Write the install marker if missing (`early.ts`); default AsyncStorage. */
@@ -236,7 +215,6 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
     setReaim((st.flags & STATUS_FLAG.REAIM) !== 0 ? paired.dashcamId : null);
   }
   const listeners = new Set<(s: DashcamState) => void>();
-  let buzzerToo = false;
   let btOptIn = false;
   let loaded = false;
   let disposed = false;
@@ -247,8 +225,6 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
   let repeat: unknown = null;
   let foreground = deps.appState?.currentState === 'active';
   const totals = new Map<string, { movingS: number; coveredS: number }>();
-  /** The last audio-output read, reused for `AUDIO_PROBE_MEMO_MS`. */
-  let probeMemo: { at: number; value: AudioOutputProbe } | null = null;
   /** The link service: what it was last set to, a call in flight, and a refusal waiting for the front. */
   const service = { sent: null as LinkServiceState | null, busy: false, refused: false, pairedId: null as string | null, unsupported: false };
   /**
@@ -260,23 +236,6 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
   let keyRetrying = false;
   /** a setup's pairing step holds the radio (`stepAside`): no key retry reconnects under it */
   let aside = false;
-
-  function audioOutput(fresh: boolean): AudioOutputProbe {
-    const read = deps.audioOutput;
-    if (!read) return AUDIO_UNKNOWN;
-    const t = now();
-    const m = probeMemo;
-    if (!fresh && m !== null && t >= m.at && t - m.at <= AUDIO_PROBE_MEMO_MS) return m.value;
-    let value: AudioOutputProbe;
-    try {
-      value = read();
-    } catch (e) {
-      report(e, 'audio output');
-      value = AUDIO_UNKNOWN;
-    }
-    probeMemo = { at: t, value };
-    return value;
-  }
 
   function report(e: unknown, ctx: string): void {
     try {
@@ -292,15 +251,6 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
       recording: h.recording,
       driveOpen: h.driveOpen,
       foreground,
-      // DashPal alerts play only while a drive records, when its capture keeps the process and its audio.
-      playerAvailable: h.playerAvailable,
-      styleAllowsSound: deps.styleAllowsSound(),
-      // Android has no call signal the app can rely on (plan §7.3): only iOS reports one, and only
-      // while a drive records (its capture watches calls). Outside a drive the host's flag is the
-      // last one a capture saw and may be stale (a call that outlasted the drive); the audio probe,
-      // read fresh, says whether a call is up then.
-      callActive: deps.platform === 'ios' && h.recording && h.callActive,
-      buzzerToo,
     };
   };
 
@@ -325,7 +275,6 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
       const t = getTransport();
       return t ? t.write(bytes, o) : Promise.reject(new Error('no Bluetooth transport'));
     },
-    player: deps.player,
     context,
     localMinute: (at) => {
       const d = new Date(at);
@@ -343,8 +292,6 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
     delay: (ms) => new Promise<void>((resolve) => setTimer(resolve, ms)),
     // Android pauses JS timers while the app is in the background (unless a headless task runs).
     timersPaused: () => deps.platform === 'android' && !foreground,
-    audioOutput: (fresh) => audioOutput(fresh),
-    ...(deps.holdAwake ? { holdAwake: deps.holdAwake } : {}),
     onChange: () => notify(),
     onPaired: (count) => {
       const paired = link.snapshot().paired;
@@ -359,7 +306,6 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
     const pairedId = link.snapshot().paired?.dashcamId;
     return {
       link: link.snapshot(),
-      buzzerToo,
       btOptIn,
       loaded,
       newPhone: phones?.notice === true && phones.dashcamId === pairedId,
@@ -613,7 +559,7 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
   const ready = (async () => {
     try {
       void (deps.ensureInstallMarker ?? ensureInstallMarker)().catch((e: unknown) => report(e, 'install marker'));
-      const got = await settings.getMany([PAIRED_KEY, BUZZER_TOO_KEY, BT_OPT_IN_KEY, LAST_PHONES_KEY, REAIM_KEY]);
+      const got = await settings.getMany([PAIRED_KEY, BT_OPT_IN_KEY, LAST_PHONES_KEY, REAIM_KEY]);
       phones = asPhonesRecord(got[LAST_PHONES_KEY]);
       reaimFor = asReaim(got[REAIM_KEY]);
       let paired = asPaired(got[PAIRED_KEY]);
@@ -629,7 +575,6 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
         await settings.remove(PAIRED_KEY).catch((e: unknown) => report(e, 'drop keyless pairing'));
         paired = null;
       }
-      buzzerToo = got[BUZZER_TOO_KEY] === true;
       btOptIn = got[BT_OPT_IN_KEY] === true;
       loaded = true;
       if (disposed) return;
@@ -722,23 +667,12 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
     },
 
     facts: (trip) => loadDashcamTripFacts(deps.db, trip),
-    continuousAlertActive: () => link.continuousAlertActive(),
-    lastDrowsyAlertAt: () => link.lastDrowsyAlertAt(),
-    lastAlertShownAt: () => link.lastAlertShownAt(),
-    playerUnavailable: () => link.playerUnavailable(),
 
     async optIn() {
       await settings.set(BT_OPT_IN_KEY, true);
       btOptIn = true;
       await secrets.writeEnabled(true).catch((e: unknown) => report(e, 'secure flag'));
       notify();
-    },
-
-    async setBuzzerToo(on) {
-      await settings.set(BUZZER_TOO_KEY, on);
-      buzzerToo = on;
-      notify();
-      link.tick();
     },
 
     async pair(record) {

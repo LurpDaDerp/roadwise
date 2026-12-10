@@ -97,7 +97,7 @@ export interface WatchInput {
   recording: boolean;
   /** RoadWise is in front (AppState `active`). */
   foreground: boolean;
-  /** Another alert is showing or just showed, or a DashPal alert is on. */
+  /** Another alert is showing or just showed. */
   busy: boolean;
   /** The current row is over the speeding line. */
   speedingOver: boolean;

@@ -1,7 +1,5 @@
 // DashPal's words (plan §7.9, §7.10). Plain, short, second person; only what the app and the
 // dashcam actually do. The product name is DashPal; its Bluetooth name is `DashPal-XXXX`.
-import { t } from '@/i18n';
-
 import type { ViewReason } from './protocol';
 
 export const dashpalCopy = {
@@ -12,7 +10,7 @@ export const dashpalCopy = {
   screen: {
     title: 'DashPal',
     intro:
-      'DashPal is a dashcam that watches for drowsiness and eyes off the road. Its alerts play on your phone, and its events count toward Attention.',
+      'DashPal is a dashcam that watches for drowsiness and eyes off the road. It plays its alerts itself, and its events count toward Attention.',
     setUp: 'Set up DashPal',
     status: {
       connected: 'Connected',
@@ -32,7 +30,7 @@ export const dashpalCopy = {
     },
     fix: {
       notInRange: 'Your phone connects when DashPal is on and nearby.',
-      bluetoothOff: 'Turn on Bluetooth to hear DashPal alerts on your phone.',
+      bluetoothOff: 'Turn on Bluetooth to connect to your DashPal.',
       notAllowed: 'Allow Bluetooth for RoadWise in Settings to connect to your DashPal.',
       needsRepair: 'Your DashPal doesn’t know this phone anymore. Set it up again.',
       downgrade: 'This DashPal needs a firmware update.',
@@ -41,7 +39,6 @@ export const dashpalCopy = {
       openSettings: 'Open Settings',
       setUpAgain: 'Set up again',
     },
-    buzzerToo: { title: 'Also beep on DashPal', subtitle: 'DashPal beeps too when an alert plays on your phone.' },
     test: 'Play test sound',
     recalibrate: 'Recalibrate',
     addPhone: 'Add another phone',
@@ -62,7 +59,7 @@ export const dashpalCopy = {
     forget: 'Forget DashPal',
     forgetConfirm: {
       title: 'Forget DashPal?',
-      body: 'This phone won’t get DashPal’s alerts or events anymore.',
+      body: 'This phone won’t get DashPal’s events anymore.',
       confirm: 'Forget',
       cancel: 'Cancel',
     },
@@ -91,8 +88,7 @@ export const dashpalCopy = {
       offline: 'Connect to DashPal first. Turn on the car and keep RoadWise open.',
       unsupported: 'This DashPal needs a firmware update to show its camera here. Select Done to recalibrate it.',
       refused: {
-        moving: 'Stop the car to adjust the camera.',
-        drive: 'Stop the car to adjust the camera.',
+        drive: 'Finish your drive first.',
         budget: 'You’ve used up the camera view time. Press DashPal’s button twice for 10 more minutes.',
         busy: 'Another device is using the camera view.',
         camera: 'DashPal’s camera isn’t ready. Try again in a moment.',
@@ -192,7 +188,6 @@ export const dashpalCopy = {
       } as Readonly<Record<number, string>>,
       hintUnknown: 'Keep your whole face in the picture and adjust DashPal until it shows Good position.',
       refused: {
-        moving: 'Stop the car to aim DashPal.',
         drive: 'Finish your drive first.',
         budget: 'You’ve used up the aiming time for now. Press DashPal’s button twice to aim it again.',
         busy: 'DashPal’s camera is busy. Try again in a moment.',
@@ -258,16 +253,6 @@ export const dashpalCopy = {
     find: 'Find your DashPal',
     notNow: 'Not now',
   },
-
-  /** The in-app banner for a DashPal alert (HUD and other screens): the spoken words. */
-  alert: {
-    1: t('dashpal.eyesOnRoad'),
-    2: t('dashpal.takeABreak'),
-    3: t('dashpal.wakeUp'),
-    4: t('dashpal.phoneDown'),
-    5: 'DashPal',
-    6: t('dashpal.driverNotVisible'),
-  } as Readonly<Record<number, string>>,
 
   chip: 'DashPal',
 } as const;

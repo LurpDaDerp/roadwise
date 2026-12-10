@@ -4,33 +4,22 @@
 //
 // `tick(now)` runs on every live drive row, every inbound frame, its own wake (`wake`, at the next
 // thing due) and a 1 s timer while the app is in the foreground with the link up (Android pauses JS
-// timers in the background unless a headless task runs; rows keep arriving during a drive). Each tick: STATE when due, ACKs batched ≤ 200 ms, TIME_PINGs due, RESUME
-// when due, the 3 s staleness stop, alert repeats, the HELLO retry.
+// timers in the background unless a headless task runs; rows keep arriving during a drive). Each
+// tick: STATE when due, ACKs batched ≤ 200 ms, TIME_PINGs due, RESUME when due, the HELLO retry.
 //
-// Phone-first sound (BLE_PROTOCOL §1, §5): the dashcam routes every alert to its connected primary
-// phone, which answers ALERT_ACK(1) and plays it, or ALERT_ACK(0). The phone can play when its player
-// works, its alert style allows sound, no call is ringing or live (the host's signal and the audio
-// probe), the media volume is at least a quarter, no headphones are the output, and no playback
-// failed in the last 30 s, whether a drive is open or not and whether RoadWise is in front or not.
+// The dashcam's own buzzer plays every DashPal alert; the phone plays and shows none. Every STATE
+// says so to a dashcam on any firmware: `can_play` 0 and `buzzer_too` 1 (BLE_PROTOCOL §3.2). An
+// ALERT, ALERT_STOP or ALERT_FALLBACK (only an older firmware sends them) is decoded and dropped:
+// no sound, no banner, no reply. It still counts as a frame from the dashcam for the liveness rules.
 //
-// STATE cadence. Active (RoadWise in front, a drive open or recording, or a DashPal alert sounding):
-// STATE when ≥ 900 ms since the last one (≥ 450 ms while a DashPal critical sounds, inside the
-// dashcam's 1.5 s quiet guard). With JS timers paused (`timersPaused`), every drive row sends STATE
+// STATE cadence. Active (RoadWise in front, a drive open or recording, or a re-aim's picture):
+// STATE when ≥ 900 ms since the last one (≥ 450 ms while the picture streams). With JS timers
+// paused (`timersPaused`), every drive row sends STATE
 // unless one went out in the last 300 ms (the row's timer pump or a dashcam frame just sent it): an
 // Android row closes up to 1.5 s after its second, so rows come up to about 2.5 s apart, and the
 // 900 ms gate could stretch the gap past the 3 s TTL. Quiet (otherwise): STATE only when its flags
 // change, plus the first one after RESUME, so a phone in range in the background is not woken every
 // 2 s by the dashcam's STATUS answering its STATE.
-//
-// Late ALERTs: a new routed ALERT handled more than 750 ms (tier 3: 400 ms) after its `uptime_ms`
-// is answered ALERT_ACK(0) and shown only (the dashcam's buzzer has it), judged only on a clock
-// offset measured on this connection in the last 10 minutes (the live offset: the best of that
-// window's samples, ranked with a 100-ppm drift allowance). Without one the rule is skipped and TIME_PINGs go out at once; with no offset at
-// all (no HELLO yet on this connection) the ALERT is answered ALERT_ACK(0). The boot's best offset
-// (the lowest round trip ever, also from the stored row) still dates events.
-//
-// Android stays awake for an alert: `holdAwake(5 s)` runs first on every routed ALERT and on any
-// frame (at most once a second) while a DashPal alert sounds.
 //
 // Connection sequence after the transport subscribed to TX (§3.3): COMMAND 7 hello → HELLO →
 // TIME_PING ×3 (100 ms apart) → RESUME after the 3 echoes or 500 ms → STATE as above, TIME_PING ×3
@@ -43,17 +32,11 @@
 // (an automatic drive at its confirmation) claims it (`facts.ts`). A HELLO whose
 // boot id the phone knows but whose next_seq is below what it stored is a different boot (a new
 // local generation). Inbound HELLO and EVENT frames are processed on one serial chain, so an event is
-// never stored before its boot is known; alert frames are handled at once.
-//
-// The HUD's halo (drive-screen design §5.3-5.4): `held` is the worst continuous alert the table
-// holds, null once no frame has come for 3 s (a silently dead link) and back with the next frame. A
-// link that drops keeps its continuous alerts aside for `RESEND_WINDOW_MS`: the reconnect's re-send
-// of the same alert (same boot, id, sound and tier) keeps its `since` and flashes as a resend.
-import type { AlertPlayer } from '@/core/alerts/player';
+// never stored before its boot is known. The boot's best clock offset (the lowest round trip ever,
+// also from the stored row) dates events.
 import { knownSpeed } from '@/core/detectors/common';
 import type { FeatureRow } from '@/core/engine/types';
 
-import { createDashcamAlerts, STALE_MS, type ContinuingAlert, type DashcamVisual, type HeldAlert } from './alerts';
 import { SYNCED_WITHIN_MS } from './episodes';
 import type { PairedDashcam } from './keys';
 import {
@@ -79,8 +62,6 @@ import { BOOT_GENERATION, type DashcamStore } from './store';
 // ——— timing (plan §3.3, §3.5, §3.7, §7.3) ———
 
 export const STATE_EVERY_MS = 900;
-/** While a DashPal critical sounds: STATE at least this often (the dashcam's quiet guard is 1.5 s). */
-export const STATE_EVERY_CRITICAL_MS = 450;
 /**
  * With JS timers paused, a row sends STATE unless one went out this recently: the row's own timer
  * pump (the wake) or a dashcam frame may have sent it a moment before, and a row sends one STATE at
@@ -98,30 +79,6 @@ export const PING_GAP_MS = 100;
 export const PINGS_PER_SYNC = 3;
 export const RESUME_AFTER_MS = 500;
 export const RESYNC_EVERY_MS = 10 * 60_000;
-/**
- * A routed ALERT the phone handles this long after the dashcam sent it (by the live clock offset)
- * is at or past the dashcam's ACK deadline (`device.ble_ack_ms`, 750 by default, counted from a
- * later moment): the buzzer has it, so the phone shows it and answers ACK(0) instead of playing it
- * a second time. Erring early only leaves the sound to the buzzer. These mirror the dashcam's
- * default deadlines (INFO carries no `ble_ack_ms`): with it set lower, a phone may start a warning
- * the buzzer took and the ALERT_FALLBACK behind it stops it within a round trip; set higher, the
- * phone gives up some alerts it could have played (the buzzer has them).
- */
-export const LATE_ALERT_MS = 750;
-/** The same for a critical (tier 3) alert: the dashcam waits `min(ble_ack_ms, 400)` for it. */
-export const LATE_CRITICAL_ALERT_MS = 400;
-/** The late rule uses an offset measured on this connection at most this long ago. */
-export const LIVE_OFFSET_MAX_AGE_MS = 10 * 60_000;
-/** The live offset's drift allowance (100 ppm): a newer sample may have a slightly longer round trip. */
-export const OFFSET_DRIFT_MS_PER_S = 0.1;
-/** After a playback failure the phone answers "cannot play" for this long (the buzzer plays). */
-export const PLAYER_RETRY_MS = 30_000;
-/** The media volume (0-1) below which a DashPal alert would not be heard: the buzzer plays it. */
-export const AUDIBLE_VOLUME_MIN = 0.25;
-/** Android: the wake lock a routed ALERT (or a frame while an alert sounds) holds, ms. */
-export const HOLD_AWAKE_MS = 5000;
-/** …renewed at most this often by frames while an alert sounds. */
-export const HOLD_AWAKE_EVERY_MS = 1000;
 /** A HELLO arriving later than this after its request gives no offset sample. */
 export const HELLO_OFFSET_MAX_MS = 1000;
 /** No HELLO this long after COMMAND 7: ask again. */
@@ -152,8 +109,6 @@ export const SPEED_ACC_MAX_MPS = 2;
 export const MOVING_MPS = 5 * 0.44704;
 /** At drive end, wait this long at most for the phone to catch up to the dashcam. */
 export const CATCH_UP_MS = 3000;
-/** A reconnect this soon after a drop carries the dropped link's continuous alerts over (their `since`). */
-export const RESEND_WINDOW_MS = 10_000;
 
 export type BluetoothState = 'unknown' | 'resetting' | 'unsupported' | 'unauthorized' | 'off' | 'on' | 'turning_on' | 'turning_off';
 
@@ -173,11 +128,7 @@ export type RepairCause = 'unknown_phone' | 'downgrade' | 'update_app';
 
 /** What the phone is doing, read live each tick. */
 export interface LinkContext {
-  /**
-   * a drive is recording (host status `recording`): STATE's `drive_active`, and DashPal alerts sound
-   * and show only then (outside it `can_play` is 0, a routed ALERT is answered ALERT_ACK(0) and none
-   * is shown)
-   */
+  /** a drive is recording (host status `recording`): STATE's `drive_active` (the dashcam monitors only then) */
   recording: boolean;
   /**
    * a drive is open: from the Start Drive tap until its finalize has finished (host status
@@ -187,14 +138,6 @@ export interface LinkContext {
   driveOpen: boolean;
   /** the app is in the foreground (the STATE cadence) */
   foreground: boolean;
-  /** the alert player can sound (the alert ports loaded; a failed sound is the link's own 30 s rule) */
-  playerAvailable: boolean;
-  /** the alert style is not vibration-only */
-  styleAllowsSound: boolean;
-  /** the drive host's call signal (iOS rows); the audio probe reads a call on both platforms */
-  callActive: boolean;
-  /** "Also beep on DashPal" */
-  buzzerToo: boolean;
 }
 
 export interface LinkStatus {
@@ -215,70 +158,9 @@ export interface LinkSnapshot {
   status: LinkStatus | null;
   /** the phone holds every event the dashcam announced (connected and resumed) */
   synced: boolean;
-  /** the last ALERT start or level change, for the HUD and the banner */
-  visual: DashcamVisual | null;
-  /** the worst continuous alert held, for the HUD's halo; null with no link or 3 s after its last frame */
-  held: HeldAlert | null;
   firmware: string | null;
   /** `ignored`: events stored as ignored (they arrived with no drive open); also in `stored` */
-  counters: { badFrames: number; lateAlerts: number; stored: number; ignored: number; duplicates: number; orphanEvents: number; storeErrors: number };
-}
-
-/** What a DashPal alert would play into now (drive-sense `audioOutputState`). Null: unknown. */
-export interface AudioOutputProbe {
-  callActive: boolean;
-  volume: number | null;
-  headphones: boolean | null;
-}
-
-/** Nothing known about the output: no call, and nothing that blocks a sound. */
-export const AUDIO_UNKNOWN: AudioOutputProbe = { callActive: false, volume: null, headphones: null };
-
-/** The output would be heard: the media volume at least a quarter (or unknown) and no headphones. */
-export function audible(p: AudioOutputProbe): boolean {
-  return (p.volume === null || p.volume >= AUDIBLE_VOLUME_MIN) && p.headphones !== true;
-}
-
-/** A clock offset sample (epoch − uptime) taken on this connection, with its round trip and when. */
-export interface LiveOffset {
-  offsetMs: number;
-  rttMs: number;
-  at: number;
-}
-
-/** The most samples the live window holds (a bound only: pings come in bursts of 3, every 10 min). */
-export const LIVE_OFFSET_WINDOW_MAX = 32;
-
-/**
- * Sample `a` is at least as good as an older `b` now and stays so: its half round trip is at most
- * `b`'s plus the drift since `b` was taken (`OFFSET_DRIFT_MS_PER_S`, 100 ppm), and it ages out later.
- */
-function beats(a: LiveOffset, b: LiveOffset): boolean {
-  return a.rttMs / 2 <= b.rttMs / 2 + ((a.at - b.at) / 1000) * OFFSET_DRIFT_MS_PER_S;
-}
-
-/**
- * The live window after a new sample: the connection's samples of the last 10 min that may still be
- * the best one, oldest (and best) first. Samples older than 10 min leave; so does every sample the new
- * one beats (a newer sample with a slightly longer round trip replaces an old one, a much slower one
- * waits behind it and takes over when the old one ages out). The phone's clock gone back empties it.
- */
-export function nextLiveOffset(w: readonly LiveOffset[], offsetMs: number, rttMs: number, now: number): LiveOffset[] {
-  const sample: LiveOffset = { offsetMs, rttMs, at: now };
-  const kept = w.some((l) => now < l.at) ? [] : w.filter((l) => now - l.at <= LIVE_OFFSET_MAX_AGE_MS);
-  while (kept.length > 0 && beats(sample, kept[kept.length - 1]!)) kept.pop();
-  if (kept.length >= LIVE_OFFSET_WINDOW_MAX) return kept;
-  kept.push(sample);
-  return kept;
-}
-
-/**
- * The live offset the late rule may use: the best window sample at most 10 min old, none when the
- * phone's clock went back since one was taken.
- */
-export function usableLiveOffset(w: readonly LiveOffset[], now: number): LiveOffset | null {
-  if (w.some((l) => now < l.at)) return null;
-  return w.find((l) => now - l.at <= LIVE_OFFSET_MAX_AGE_MS) ?? null;
+  counters: { badFrames: number; stored: number; ignored: number; duplicates: number; orphanEvents: number; storeErrors: number };
 }
 
 export interface LinkDeps {
@@ -286,10 +168,8 @@ export interface LinkDeps {
   store: Pick<DashcamStore, 'latestBoot' | 'ensureBoot' | 'offerOffset' | 'insertEvent' | 'cursor' | 'addCoverage'>;
   /** a fresh lowercase v4 uuid */
   newId(): string;
-  /** Write one RX frame; `urgent` (ALERT_ACK) goes before anything queued. Rejects when not written. */
+  /** Write one RX frame; `urgent` goes before anything queued. Rejects when not written. */
   write(bytes: number[], opts: { withResponse: boolean; urgent?: boolean }): Promise<void>;
-  /** The app's alert player (shared with the phone engine's alerts). */
-  player: AlertPlayer;
   context(): LinkContext;
   /** minutes since local midnight (0–1439) */
   localMinute(now: number): number;
@@ -297,13 +177,6 @@ export interface LinkDeps {
   wake?(at: number | null): void;
   /** Sleep `ms` (the drive-end catch-up wait). */
   delay(ms: number): Promise<void>;
-  /**
-   * The audio output now (call, media volume, headphones). `fresh`: read it now (a new routed
-   * ALERT); otherwise a read at most 500 ms old will do. Absent: unknown (never blocks a sound).
-   */
-  audioOutput?(fresh: boolean): AudioOutputProbe;
-  /** Android: keep the CPU awake for `ms` (sync; a wake lock renewed by each call). */
-  holdAwake?(ms: number): void;
   /**
    * JS timers do not fire now (Android in the background: the host pauses them unless a headless
    * task runs). The drive-end wait then does not wait at all, since a sleep might never end.
@@ -341,8 +214,6 @@ interface Session {
   /** best clock offset (epoch − uptime) of this boot, in memory (event dating; may come from the stored row) */
   offsetMs: number | null;
   rttMs: number | null;
-  /** this connection's recent offset samples, for the late rule (never the stored row) */
-  live: LiveOffset[];
   pings: Map<number, number>;
   pingAt: number[];
   echoes: number;
@@ -370,7 +241,7 @@ export interface DashcamLink {
   /**
    * The dashcam tables were emptied under a live connection (a sign-out or account wipe): forget
    * the boot, cursor and offset and handshake again on the same connection, so the boot row comes
-   * back and RESUME replays from the floor. The alert table and the last STATUS stay.
+   * back and RESUME replays from the floor. The last STATUS stays.
    */
   restart(): void;
   needsRepair(cause: RepairCause): void;
@@ -404,15 +275,6 @@ export interface DashcamLink {
   onViewFrames(fn: (f: AimFrame | ViewStateFrame) => void): () => void;
   /** The aiming stream on this link runs (a re-aim) or not: STATE every `STATE_EVERY_AIM_MS`, ahead of queued writes, while it runs. */
   setAimStream(on: boolean): void;
-  /** The phone can play a DashPal alert now; `fresh`: with the audio output read now. */
-  canPlay(fresh?: boolean): boolean;
-  sendAlertAck(alertId: number, outcome: 0 | 1): void;
-  playerUnavailable(): void;
-  continuousAlertActive(): boolean;
-  /** When a DashPal drowsy alert last started, stepped up or ended (JS clock), or null: the break reminder waits after it. */
-  lastDrowsyAlertAt(): number | null;
-  /** When a DashPal alert last showed (JS clock): now while one sounds on the phone, else its last flash; or null. */
-  lastAlertShownAt(): number | null;
   snapshot(): LinkSnapshot;
   subscribe(fn: (s: LinkSnapshot) => void): () => void;
   nextWakeAt(): number | null;
@@ -431,17 +293,10 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
   let repairCause: RepairCause | null = null;
   let unverifiedNow = false;
   let session: Session | null = null;
-  let visual: DashcamVisual | null = null;
-  /** no frame for `STALE_MS` while an alert is held: `held` reads null until the next frame */
-  let heldStale = false;
-  /** a drive was recording at the last tick (its end drops the alerts held) */
-  let wasRecording = false;
-  /** the continuous alerts of the link that last dropped, for a reconnect's re-send */
-  let dropped: { boot: number; at: number; entries: ContinuingAlert[] } | null = null;
   let firmware: string | null = null;
   let disposed = false;
   let pingSeq = 0;
-  const counters = { badFrames: 0, lateAlerts: 0, stored: 0, ignored: 0, duplicates: 0, orphanEvents: 0, storeErrors: 0 };
+  const counters = { badFrames: 0, stored: 0, ignored: 0, duplicates: 0, orphanEvents: 0, storeErrors: 0 };
   const listeners = new Set<(s: LinkSnapshot) => void>();
   /** the aiming stream's frames on this link (a re-aim: `onViewFrames`) */
   const viewListeners = new Set<(f: AimFrame | ViewStateFrame) => void>();
@@ -464,10 +319,6 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
   let lastSnapshot: LinkSnapshot | null = null;
   /** the drive-end wait's sleeps, woken early by any tick or change */
   let napping: (() => void)[] = [];
-  /** after a playback failure the phone answers "cannot play" until then */
-  let failedUntil = 0;
-  /** the last `holdAwake` call (frames while an alert sounds renew it at most once a second) */
-  let lastHoldAt: number | null = null;
 
   function wakeNappers(): void {
     if (napping.length === 0) return;
@@ -478,19 +329,6 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
 
   /** Sleep ≤ `ms`, ending early on any tick (a frame, a row, a foreground change) or link change. */
   const nap = (ms: number): Promise<void> => Promise.race([deps.delay(ms), new Promise<void>((resolve) => napping.push(resolve))]);
-
-  // The phone side of DashPal alerts: ACKs go out through this link, at once.
-  const alerts = createDashcamAlerts({
-    player: deps.player,
-    now: () => deps.now(),
-    sendAck: (alertId, outcome) => self.sendAlertAck(alertId, outcome),
-    canPlay: (fresh) => canPlay(fresh === true),
-    onVisual: (v) => {
-      visual = v;
-    },
-    onChange: () => changed(),
-    onError: (e) => report(e, 'alerts'),
-  });
 
   function report(e: unknown, ctx: string): void {
     try {
@@ -523,25 +361,9 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
       repairCause,
       status: session?.status ?? null,
       synced: synced(),
-      visual,
-      held: session === null || heldStale ? null : alerts.held(),
       firmware,
       counters: { ...counters },
     };
-  }
-
-  /** What the reconnect's re-send of `f` inherits from the dropped link, if anything (taken once). */
-  function inheritFor(s: Session, f: { alertId: number; sound: number; tier: number }, now: number): { since: number; level: number } | undefined {
-    if (dropped === null) return undefined;
-    if (now - dropped.at > RESEND_WINDOW_MS || now < dropped.at) {
-      dropped = null;
-      return undefined;
-    }
-    if (s.wireBoot !== dropped.boot || alerts.has(f.alertId)) return undefined;
-    const i = dropped.entries.findIndex((e) => e.alertId === f.alertId && e.sound === f.sound && e.tier === f.tier);
-    if (i < 0) return undefined;
-    const [e] = dropped.entries.splice(i, 1);
-    return { since: e!.since, level: e!.level };
   }
 
   function changed(): void {
@@ -564,16 +386,6 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
     }
   }
 
-  function holdAwake(now: number): void {
-    lastHoldAt = now;
-    if (!deps.holdAwake) return;
-    try {
-      deps.holdAwake(HOLD_AWAKE_MS);
-    } catch (e) {
-      report(e, 'holdAwake');
-    }
-  }
-
   function send(frame: RxFrame, opts: { withResponse: boolean; urgent?: boolean }): Promise<boolean> {
     return deps.write(encodeRx(frame), opts).then(
       () => true,
@@ -584,61 +396,22 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
     );
   }
 
-  // ——— can play, STATE (§3.2, §5) ———
+  // ——— STATE (§3.2) ———
 
-  function probe(fresh: boolean): AudioOutputProbe {
-    if (!deps.audioOutput) return AUDIO_UNKNOWN;
-    try {
-      return deps.audioOutput(fresh) ?? AUDIO_UNKNOWN;
-    } catch (e) {
-      report(e, 'audioOutput');
-      return AUDIO_UNKNOWN;
-    }
-  }
-
-  /** The phone can play a DashPal alert now: only while a drive records (RoadWise in front or not). */
-  function canPlayIn(c: LinkContext, fresh: boolean): boolean {
-    if (!c.recording || !c.playerAvailable || !c.styleAllowsSound || c.callActive) return false;
-    if (deps.now() < failedUntil) return false;
-    const p = probe(fresh);
-    return !p.callActive && audible(p);
-  }
-
-  /** A drive records now (false when the context cannot be read). */
-  function recordingNow(): boolean {
-    try {
-      return deps.context().recording;
-    } catch (e) {
-      report(e, 'context');
-      return false;
-    }
-  }
-
-  function canPlay(fresh = false): boolean {
-    let c: LinkContext;
-    try {
-      c = deps.context();
-    } catch (e) {
-      report(e, 'context');
-      return false;
-    }
-    return canPlayIn(c, fresh);
-  }
-
-  /** STATE every 900 ms (450 ms during a critical) rather than on a change only (see the header). */
+  /** STATE every 900 ms rather than on a change only (see the header). */
   function isActive(): boolean {
     try {
       const c = deps.context();
-      return aimStream || c.foreground || c.driveOpen || c.recording || alerts.playingAny();
+      return aimStream || c.foreground || c.driveOpen || c.recording;
     } catch (e) {
       report(e, 'context');
       return true;
     }
   }
 
-  /** The active STATE cadence: shorter while a critical sounds or the aiming stream runs. */
+  /** The active STATE cadence: shorter while the aiming stream runs. */
   function stateEvery(): number {
-    return aimStream ? STATE_EVERY_AIM_MS : alerts.playingCritical() ? STATE_EVERY_CRITICAL_MS : STATE_EVERY_MS;
+    return aimStream ? STATE_EVERY_AIM_MS : STATE_EVERY_MS;
   }
 
   function stateFrame(now: number, s: Session): Extract<RxFrame, { type: 'STATE' }> {
@@ -648,9 +421,8 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
     } catch (e) {
       report(e, 'context');
     }
-    let flags = 0;
-    if (c && canPlayIn(c, false)) flags |= STATE_FLAG.CAN_PLAY;
-    if (c?.buzzerToo) flags |= STATE_FLAG.BUZZER_TOO;
+    // The buzzer plays every alert: `can_play` never set, `buzzer_too` always (BLE_PROTOCOL §3.2).
+    let flags = STATE_FLAG.BUZZER_TOO;
     if (c?.recording) flags |= STATE_FLAG.DRIVE_ACTIVE;
     let speedCms = 0;
     const r = lastRow;
@@ -699,14 +471,9 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
   function tickAt(now: number, fromRow: boolean): void {
     wakeNappers();
     if (disposed) return;
-    // The drive ended: no DashPal alert sounds or shows outside it.
-    const recording = recordingNow();
-    if (wasRecording && !recording) alerts.endAll();
-    wasRecording = recording;
     const s = session;
     if (s && quiet(s, now)) {
       // The transport dropped the dead connection (the session is gone): nothing more for it.
-      alerts.tick(now);
       armWake(now);
       return;
     }
@@ -732,8 +499,8 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
         s.resyncAt = null;
         sendResume(s, now);
       }
-      // STATE once resumed (it carries the ACK too): active, every 900 ms (450 ms during a critical)
-      // and once per row while timers are paused; quiet, when its flags change. A drive starting or
+      // STATE once resumed (it carries the ACK too): active, every 900 ms (450 ms while a re-aim's
+      // picture streams) and once per row while timers are paused; quiet, when its flags change. A drive starting or
       // ending (`drive_active`) sends it at once in both. The first one always.
       if (s.phase === 'resumed') {
         let frame: Extract<RxFrame, { type: 'STATE' }> | null = null;
@@ -777,16 +544,7 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
           void send({ type: 'ACK', bootId: s.wireBoot, ackSeq: s.cursor }, { withResponse: false });
         }
       }
-      // 3 s with no frame: the phone stops a continuous alert (and owes ALERT_ACK(0)).
-      if (alerts.playingAny() && now - s.lastFrameAt > STALE_MS) alerts.stale();
-      // ...and the halo lets go of the held alert until the next frame.
-      const stale = alerts.held() !== null && now - s.lastFrameAt > STALE_MS;
-      if (stale !== heldStale) {
-        heldStale = stale;
-        changed();
-      }
     }
-    alerts.tick(now);
     armWake(now);
   }
 
@@ -834,10 +592,7 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
         times.push(s.nextSyncAt);
       }
       if (s.ackDueAt !== null && s.bootReady && s.wireBoot !== null) times.push(s.ackDueAt);
-      if (alerts.playingAny() || (!heldStale && alerts.held() !== null)) times.push(s.lastFrameAt + STALE_MS + 1);
     }
-    const a = alerts.nextDueAt();
-    if (a !== null) times.push(a);
     return times.length === 0 ? null : Math.min(...times);
   }
 
@@ -894,14 +649,6 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
     });
   }
 
-  function offerLive(s: Session, offsetMs: number, rttMs: number, now: number): void {
-    s.live = nextLiveOffset(s.live, offsetMs, rttMs, now);
-  }
-
-  function liveOffset(s: Session, now: number): LiveOffset | null {
-    return usableLiveOffset(s.live, now);
-  }
-
   /** An offset sample (epoch − uptime) with its round trip: kept when it beats the best so far. */
   function offerOffset(s: Session, offsetMs: number, rttMs: number): void {
     if (s.rttMs === null || rttMs < s.rttMs) {
@@ -929,18 +676,13 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
     const s = session;
     if (!s) return;
     const sameBoot = s.wireBoot === h.bootId;
-    // A dashcam that rebooted since the drop: its alerts are new.
-    if (dropped !== null && dropped.boot !== h.bootId) dropped = null;
     if (s.wireBoot !== null && !sameBoot) {
-      // A new boot while connected: the phone's alert table goes, the handshake starts over.
-      dropped = null;
-      alerts.clear();
+      // A new boot while connected: the handshake starts over.
       s.phase = 'hello';
       s.bootKey = null;
       s.bootReady = false;
       s.offsetMs = null;
       s.rttMs = null;
-      s.live = [];
       s.announcedNext = 0;
     }
     // An offset sample when the HELLO answers a request within 1 s. Its error can be the whole
@@ -953,7 +695,6 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
     }
     s.helloRequestAt = null;
     s.helloRetryAt = null;
-    if (sample) offerLive(s, sample.offset, sample.rtt, now);
 
     if (sameBoot && s.phase !== 'hello') {
       // The answer to our RESUME (or a second hello): no new handshake.
@@ -1025,7 +766,6 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
       announcedNext: 0,
       offsetMs: null,
       rttMs: null,
-      live: [],
       pings: new Map(),
       pingAt: [],
       echoes: 0,
@@ -1151,8 +891,6 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
 
     linkUp(info) {
       if (disposed || !paired) return;
-      // A connect clears the alert table (§3.5).
-      alerts.clear();
       const now = deps.now();
       connectingNow = false;
       repairCause = null;
@@ -1167,13 +905,8 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
 
     linkDown() {
       watchingSince = null;
-      const s = session;
-      const entries = alerts.continuing();
-      dropped = s !== null && s.wireBoot !== null && entries.length > 0 ? { boot: s.wireBoot, at: deps.now(), entries } : null;
       session = null;
       connectingNow = false;
-      heldStale = false;
-      alerts.clear();
       changed();
     },
 
@@ -1203,9 +936,6 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
       session = null;
       watchingSince = null;
       connectingNow = false;
-      dropped = null;
-      heldStale = false;
-      alerts.clear();
       changed();
     },
 
@@ -1219,7 +949,6 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
         if (s) {
           s.lastFrameAt = now;
           s.unansweredSince = null;
-          heldStale = false;
         }
         changed();
         return;
@@ -1227,13 +956,7 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
       if (!s) return;
       s.lastFrameAt = now;
       s.unansweredSince = null;
-      heldStale = false;
       const f = decoded.frame;
-      // Android: the CPU stays up from a routed ALERT until 5 s after the last frame of a sounding
-      // alert, before anything else is done with the frame (the ACK and the first play included).
-      if ((f.type === 'ALERT' && f.route === 1) || (alerts.playingAny() && (lastHoldAt === null || now - lastHoldAt >= HOLD_AWAKE_EVERY_MS || now < lastHoldAt))) {
-        holdAwake(now);
-      }
       switch (f.type) {
         case 'HELLO':
           s.helloSince = null;
@@ -1245,44 +968,11 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
         case 'EVENT':
           onEvent(f, now);
           break;
-        case 'ALERT': {
-          // Outside a recording drive no DashPal alert sounds or shows: a routed one is answered
-          // ALERT_ACK(0) (the phone does not play it), a visual copy is let go.
-          if (!recordingNow()) {
-            if (f.route === 1) self.sendAlertAck(f.alertId, 0);
-            break;
-          }
-          const inherit = inheritFor(s, f, now);
-          if (f.route === 1 && !alerts.has(f.alertId)) {
-            // No clock offset at all on this connection (no HELLO yet, a relaunched app): it can
-            // never be judged in time, so the buzzer takes it at once.
-            let late = s.offsetMs === null;
-            if (!late) {
-              const lo = liveOffset(s, now);
-              if (lo === null) {
-                // No live offset: the dashcam's deadline decides; measure again on this wake.
-                s.nextSyncAt = now;
-              } else {
-                late = now - (lo.offsetMs + f.uptimeMs) > (f.tier >= 3 ? LATE_CRITICAL_ALERT_MS : LATE_ALERT_MS);
-              }
-            }
-            if (late) {
-              counters.lateAlerts += 1;
-              alerts.onAlert({ ...f, route: 0 }, inherit);
-              self.sendAlertAck(f.alertId, 0);
-              break;
-            }
-          }
-          const ack = alerts.onAlert(f, inherit);
-          // ALERT_ACK before playback starts (the first play runs after this returns).
-          if (ack !== null) self.sendAlertAck(f.alertId, ack);
-          break;
-        }
+        case 'ALERT':
         case 'ALERT_STOP':
-          alerts.onStop(f.alertId);
-          break;
         case 'ALERT_FALLBACK':
-          alerts.onFallback(f.alertId, f.cause);
+          // Only an older firmware sends these: its buzzer plays the alert (STATE says `can_play` 0,
+          // `buzzer_too` 1). The phone neither plays, shows nor answers it.
           break;
         case 'TIME_ECHO': {
           const sentAt = s.pings.get(f.reqId);
@@ -1290,7 +980,6 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
           s.pings.delete(f.reqId);
           s.echoes += 1;
           offerOffset(s, Math.round((sentAt + now) / 2) - f.uptimeMs, now - sentAt);
-          offerLive(s, Math.round((sentAt + now) / 2) - f.uptimeMs, now - sentAt, now);
           break;
         }
         case 'PAIRED':
@@ -1329,9 +1018,6 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
         unverifiedNow = false;
         session = null;
         watchingSince = null;
-        dropped = null;
-        heldStale = false;
-        alerts.clear();
       }
       changed();
     },
@@ -1421,25 +1107,6 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
       tick();
     },
 
-    canPlay,
-
-    sendAlertAck(alertId, outcome) {
-      if (!session) return;
-      void send({ type: 'ALERT_ACK', alertId, outcome }, { withResponse: true, urgent: true });
-    },
-
-    playerUnavailable() {
-      // A sound failed: "cannot play" for 30 s (ALERT_ACK(0) at once, the buzzer plays), then retry.
-      failedUntil = deps.now() + PLAYER_RETRY_MS;
-      alerts.playerUnavailable();
-    },
-
-    continuousAlertActive: () => alerts.continuousActive(),
-
-    lastDrowsyAlertAt: () => alerts.lastDrowsyAt(),
-
-    lastAlertShownAt: () => alerts.lastShownAt(),
-
     snapshot,
 
     subscribe(fn) {
@@ -1458,17 +1125,14 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
         await seen;
         await coverageChain;
       } while (seen !== chain);
-      await alerts.settled();
     },
 
     dispose() {
       disposed = true;
       session = null;
       watchingSince = null;
-      dropped = null;
       wakeNappers();
       listeners.clear();
-      alerts.clear();
       deps.wake?.(null);
     },
   };

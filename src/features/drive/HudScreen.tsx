@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { BackHandler, Dimensions, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { DashpalChip, DashpalHudBanner, useDashpalChip, useDashpalFlash, useDashpalHeld } from '@/dashcam/ui/HudDashpal';
+import { DashpalChip, useDashpalChip } from '@/dashcam/ui/HudDashpal';
 import { useOptionalDb } from '@/data/queries/context';
 import { rowSpeedMphOf, useBearing, useDrive, useDriveControls, useDriveHost, useDriveLive } from '@/drive/useDrive';
 import { driveSummaryHref, HOME_HREF } from '@/features/drives/routes';
@@ -148,10 +148,7 @@ export type HudScreenProps = {
  *   margin over the limit (`speedingTint`), from the first moment the speed passes the sign (on a
  *   wet, snowy or icy road or in fog, the lower limit the road state judges by, and its line); it
  *   pulses only while the car is over the speeding line, faster the further over, and stops on the
- *   first row back under it. A DashPal alert
- *   (driver-not-visible included): warmer and faster the more serious and the longer. A hard brake,
- *   hard start or sharp turn, and each DashPal alert start or step (not a reconnect's re-send),
- *   pulse it quickly a few times. Each event (a speeding episode as it alerts too) shakes the
+ *   first row back under it. A hard brake, hard start or sharp turn pulses it quickly a few times. Each event (a speeding episode as it alerts too) shakes the
  *   ring sideways once, more for a more serious one. Around it a compass turns with the car's track
  *   bearing (the engine's, from where the car went; heading up, never growing or moving with the
  *   ring); before the drive's first one, in portrait, with the phone's own heading, smoothed
@@ -175,8 +172,7 @@ export type HudScreenProps = {
  * - Arrival: a drive that ends at a saved place (the host's `arrival`, for this drive) darkens the
  *   screen with "Welcome home" (or the place's line) faded in over everything but the emergency
  *   button (`ArrivalOverlay`), and the screen leaves no sooner than 2.5 s after it showed.
- * - Band, under the top row: for 1.5 s after an event (or a DashPal alert start or level change)
- *   its icon and one or two words, across the whole band (the DashPal chip steps aside); while the
+ * - Band, under the top row: for 1.5 s after an event its icon and one or two words, across the whole band (the DashPal chip steps aside); while the
  *   car is over the speeding line, "Slow down" in the episode's colour stays up from its alert until
  *   the first row back under the line (another event's chip takes the band for its 1.5 s). A weather
  *   warning (rain, snow, ice or fog lowered the line it warns at; never points) shows the same chip in
@@ -193,7 +189,7 @@ export type HudScreenProps = {
  *   warning lines), its ✕ at its right end (live
  *   at any speed; hidden for the rest of the drive once dismissed). Alerts and nudges never cover it. A window too small for the slot
  *   (landscape, compact, a small phone) shows it in the band's line instead, last.
- *   Where the link lives in the band's line (compact windows), an event or DashPal banner yields to
+ *   Where the link lives in the band's line (compact windows), an event banner yields to
  *   it while it is offered (the halo's burst and the sound still carry the alert), so no run of
  *   alerts can hide it for its whole budget.
  * - "Not driving?": a small underlined link in its own row above End (landscape: above the
@@ -226,7 +222,7 @@ export type HudScreenProps = {
  * - Every position comes from `hudLayout` (absolute rects): End is always on screen.
  *
  * It re-renders when `useDriveLive` publishes (once a row, and on a fix only over the limit, where
- * the tint follows each reading), a flash or the dim state flips, or DashPal's held alert changes;
+ * the tint follows each reading), or a flash or the dim state flips;
  * with RoadWise in the background the store holds still and it draws nothing. The halo moves on the
  * UI thread; under Reduce Motion it only changes colour.
  */
@@ -333,9 +329,7 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
   const chip = alert ?? speedingHeld;
   const nudge = useSpotNudgeFlash(live.spotNudge, live.rowTs);
   const breakShown = useBreakFlash(live.breakReminder, live.rowTs);
-  const dashpal = useDashpalFlash();
   const dashpalChip = useDashpalChip();
-  const held = useDashpalHeld();
   // The navigation button greys out at 35 mph and over, back under 30 (the row's GPS speed; an
   // unknown speed holds it): advanced once per render from the last (state-from-the-previous-render).
   const [navLocked, setNavLocked] = useState(false);
@@ -397,7 +391,7 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
     []
   );
   // The dimmer stays off while an alert, a nudge, the break reminder, the list of apps, a waiting panel or the emergency panel shows.
-  const { dimmed, wake } = useDimmer(chip !== null || dashpal !== null || nudge !== null || breakShown !== null || nav.picker !== null || panelUp || sosOpen);
+  const { dimmed, wake } = useDimmer(chip !== null || nudge !== null || breakShown !== null || nav.picker !== null || panelUp || sosOpen);
   // Android back closes the list first (before the drive screen's own swallow).
   const pickerOpen = nav.picker !== null;
   const closePicker = nav.close;
@@ -618,11 +612,7 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
   const nextTrack = nextHeldTrack(heldTrack, track, live.clientTripId);
   if (nextTrack !== heldTrack) setHeldTrack(nextTrack);
   const eventSource = useMemo<BurstSource | null>(() => (alert === null ? null : { kind: 'event', type: alert.type, at: alert.at, until: alert.until }), [alert]);
-  const dashpalSource = useMemo<BurstSource | null>(
-    () => (dashpal === null ? null : { kind: 'dashpal', key: dashpal.key, sound: dashpal.sound, tier: dashpal.tier, resend: dashpal.resend, until: dashpal.until }),
-    [dashpal]
-  );
-  const burst = useHaloBurst({ event: eventSource, dashpal: dashpalSource, now });
+  const burst = useHaloBurst({ event: eventSource, now });
   const visual = haloVisual({
     reduceMotion,
     status: live.status,
@@ -630,7 +620,6 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
     speedingOver: live.speedingOver,
     shake,
     rowTs: live.rowTs,
-    held,
     now,
     burst,
   });
@@ -643,7 +632,7 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
   // The link in the band's line (a failed end keeps the line first): an alert banner yields to it, so
   // a run of alerts can never hide it for its whole budget. The halo still bursts and the sound plays.
   const linkInLine = showLink && layout.notDriving === 'line' && !endFailed;
-  const bannerUp = (dashpal !== null || chip !== null) && !linkInLine;
+  const bannerUp = chip !== null && !linkInLine;
   // The weather card: the alert at the car (the host leaves out a kind dismissed this drive), and the
   // road state while it moves the warning lines; its ✕ hides it for the rest of the drive (a more severe
   // kind, or a stricter road, shows again). In its own slot under the halo where the window has one,
@@ -673,11 +662,7 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
       {sky !== null ? <LinearGradient testID="hud-sky" pointerEvents="none" colors={sky.stops} style={StyleSheet.absoluteFill} /> : null}
       {/* The band: an alert banner across all of it, else the line (and the chip beside it). */}
       <View style={[styles.abs, styles.centred, at(layout.band)]}>
-        {!bannerUp ? null : dashpal !== null ? (
-          <DashpalHudBanner visual={dashpal} palette={p} />
-        ) : chip !== null ? (
-          <EventBanner alert={chip} palette={p} />
-        ) : null}
+        {bannerUp && chip !== null ? <EventBanner alert={chip} palette={p} /> : null}
       </View>
       {!bannerUp ? (
         <View testID="hud-line" style={[styles.abs, styles.centred, at(layout.line)]}>
@@ -890,8 +875,7 @@ function portraitNow(width: number, height: number): boolean {
 }
 
 /**
- * The JS clock, read at each render on purpose: the DashPal ramp (seconds since an alert began) and
- * a burst's end are judged against it; while recording the screen renders at least once a row.
+ * The JS clock, read at each render on purpose: a burst's end is judged against it; while recording the screen renders at least once a row.
  */
 const wallClock = (): number => Date.now();
 
