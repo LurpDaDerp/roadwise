@@ -132,7 +132,7 @@ describe('completing a pending forget', () => {
   test('one attempt at a time: a second call joins the first; a setup under way holds them off', async () => {
     const w = world();
     await secrets.writeForgetPending(pending());
-    const unhold = holdForgetAttempts();
+    const unhold = holdForgetAttempts(secrets);
     expect(await w.run()).toBe('kept');
     expect(w.ble.calls.some((c) => c.startsWith('connect'))).toBe(false);
     unhold();

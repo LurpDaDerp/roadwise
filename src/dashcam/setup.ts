@@ -86,11 +86,11 @@ export const CANCEL_WAIT_MS = 1500;
 export const PREVIOUS_FLOW_WAIT_MS = 5000;
 
 /**
- * The last setup run (of any flow): a new flow starts once it has finished, so a sheet closed and
- * opened again never has two setups on one DashPal (the old one's COMMAND 9 and release would end
- * the new one's connection).
+ * The last setup run of any flow, per phone (its SecureStore entries): a new flow starts once it has
+ * finished, so a sheet closed and opened again never has two setups on one DashPal (the old one's
+ * COMMAND 9 and release would end the new one's connection).
  */
-let lastRun: Promise<void> = Promise.resolve();
+const lastRuns = new WeakMap<DashpalSecrets, Promise<void>>();
 /** The hold's phone away: the phone reconnects for this long (inside the DashPal's 60 s). */
 export const HOLD_RECONNECT_MS = 45_000;
 /** The setup hold's 10 minutes (the DashPal's `BLE_HOLD_MAX_MS`), and the countdown's last minute. */
@@ -1285,12 +1285,15 @@ export function createSetupFlow(deps: SetupDeps): SetupFlow {
     running = true;
     cancelled = false;
     cancelAfter = false;
-    const unhold = holdForgetAttempts();
-    const previous = lastRun;
+    const unhold = holdForgetAttempts(deps.secrets);
+    const previous = lastRuns.get(deps.secrets) ?? Promise.resolve();
     let ran!: () => void;
-    lastRun = new Promise<void>((resolve) => {
-      ran = resolve;
-    });
+    lastRuns.set(
+      deps.secrets,
+      new Promise<void>((resolve) => {
+        ran = resolve;
+      })
+    );
     let result: SetupPhase;
     const offDrive = deps.onDriveChange(() => {
       if (!driveOpened()) return;

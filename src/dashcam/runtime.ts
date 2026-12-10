@@ -24,7 +24,7 @@ import { processTimers } from '@/lib/timers';
 
 import { unsnoozed } from './detector';
 import { ensureInstallMarker } from './early';
-import { completePendingForget, FORGET_CONFIRM_MS } from './forgetPending';
+import { completePendingForget, FORGET_CONFIRM_MS, FORGET_RETRY_MS } from './forgetPending';
 import { asPhonesRecord, nextPhones, type PhonesEvent, type PhonesRecord } from './newPhone';
 import { loadDashcamTripFacts, type DashcamTripFacts } from './facts';
 import { asPaired, asReaim, BT_OPT_IN_KEY, BUZZER_TOO_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_KEY, SNOOZES_KEY, type PairedDashcam } from './keys';
@@ -556,16 +556,30 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
     }
   }
 
-  /** A forget the DashPal has not confirmed: asked again now (in front; one attempt at a time). */
+  let forgetRetry: unknown = null;
+  /**
+   * A forget the DashPal has not confirmed: asked again now (in front; one attempt at a time), and
+   * every `FORGET_RETRY_MS` while RoadWise stays in front and it is still not confirmed.
+   */
   function tryPendingForget(): void {
     if (disposed || !foreground) return;
+    if (forgetRetry !== null) clearTimer(forgetRetry);
+    forgetRetry = null;
     void completePendingForget({
       secrets,
       transport: getTransport,
       now,
       sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
       onError: report,
-    }).catch((e: unknown) => report(e, 'forget pending'));
+    })
+      .then((outcome) => {
+        if (outcome !== 'kept' || disposed || !foreground || forgetRetry !== null) return;
+        forgetRetry = setTimer(() => {
+          forgetRetry = null;
+          tryPendingForget();
+        }, FORGET_RETRY_MS);
+      })
+      .catch((e: unknown) => report(e, 'forget pending'));
   }
 
   /** A pairing found keyless after load: it goes, as at load (nothing can connect with it). */
@@ -833,6 +847,7 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
       // The link service outlives the runtime (a handover): the next runtime reads running().
       tickSub?.remove();
       if (wakeTimer !== null) clearTimer(wakeTimer);
+      if (forgetRetry !== null) clearTimer(forgetRetry);
       wakeTimer = null;
       if (repeat !== null) clearRepeat(repeat);
       repeat = null;

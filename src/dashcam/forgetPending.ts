@@ -14,6 +14,8 @@ import type { DashcamTransport } from './transport';
 export const FORGET_PENDING_MAX_MS = 30 * 24 * 60 * 60 * 1000;
 /** How long the DashPal has to end the connection after COMMAND 4. */
 export const FORGET_CONFIRM_MS = 2000;
+/** While RoadWise stays in front, an attempt that could not confirm is made again after this. */
+export const FORGET_RETRY_MS = 30_000;
 /** The connect's bound for one attempt (the DashPal may be out of range). */
 export const FORGET_CONNECT_MS = 6000;
 const POLL_MS = 50;
@@ -29,20 +31,26 @@ export interface ForgetPendingDeps {
 /** What one attempt did: confirmed (or dropped: unknown phone, too old), kept for later, or nothing pending. */
 export type ForgetOutcome = 'done' | 'kept' | 'none';
 
-let running: Promise<ForgetOutcome> | null = null;
-let holds = 0;
+/** Per phone (its SecureStore entries): the attempt under way and the setups holding attempts off. */
+const phones = new WeakMap<DashpalSecrets, { running: Promise<ForgetOutcome> | null; holds: number }>();
+const stateOf = (secrets: DashpalSecrets) => {
+  let s = phones.get(secrets);
+  if (!s) phones.set(secrets, (s = { running: null, holds: 0 }));
+  return s;
+};
 
 /**
  * A setup under way holds attempts off (its own connection must not be taken or ended): until the
  * returned function. The setup runs its own attempt before it searches.
  */
-export function holdForgetAttempts(): () => void {
-  holds++;
+export function holdForgetAttempts(secrets: DashpalSecrets): () => void {
+  const s = stateOf(secrets);
+  s.holds++;
   let done = false;
   return () => {
     if (done) return;
     done = true;
-    holds--;
+    s.holds--;
   };
 }
 
@@ -51,12 +59,14 @@ export function holdForgetAttempts(): () => void {
  * setup's own attempt, made under its hold.
  */
 export function completePendingForget(deps: ForgetPendingDeps, o: { connectMs?: number; held?: boolean } = {}): Promise<ForgetOutcome> {
-  if (running) return running;
-  if (holds > (o.held === true ? 1 : 0)) return Promise.resolve('kept');
-  running = attempt(deps, o.connectMs ?? FORGET_CONNECT_MS).finally(() => {
-    running = null;
+  const s = stateOf(deps.secrets);
+  if (s.running) return s.running;
+  if (s.holds > (o.held === true ? 1 : 0)) return Promise.resolve('kept');
+  const run = attempt(deps, o.connectMs ?? FORGET_CONNECT_MS).finally(() => {
+    if (s.running === run) s.running = null;
   });
-  return running;
+  s.running = run;
+  return run;
 }
 
 async function attempt(deps: ForgetPendingDeps, connectMs: number): Promise<ForgetOutcome> {

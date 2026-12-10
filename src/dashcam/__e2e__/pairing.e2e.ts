@@ -389,7 +389,7 @@ describeSim('DashPal pairing v3 (firmware simulator ↔ app setup flow)', () => 
 
   test('a co-resident writer: 31 frames that do not open keep the link and the routing; the 32nd ends it, and the phone reconnects with a new session', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w);
+      const a = await linkedA(w, { recording: true });
       const junk = (i: number) => toHex(sealRaw(new Uint8Array(16).fill(i), DIR_PD, 1000 + i, encodeRx({ type: 'COMMAND', op: 7, arg: 0 })));
       for (let i = 0; i < 31; i++) await w.dashcam(`RX 1 ${junk(i)}`);
       expect(w.lines('DROP 1 bad')).toHaveLength(31);
@@ -405,7 +405,7 @@ describeSim('DashPal pairing v3 (firmware simulator ↔ app setup flow)', () => 
 
   test('an iPhone relaunched with the connection kept (state restoration): the session runs again on it (AUTH rekey), COMMAND 7, and a routed ALERT reaches the new process sealed', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
-      const a = await linkedA(w, { platform: 'ios' });
+      const a = await linkedA(w, { platform: 'ios', recording: true });
       const t0 = w.mark();
       const a2 = await w.relaunch(a);
       await w.until(() => a2.rt.state().link.lifecycle === 'connected' && a2.rt.state().link.synced, 5000, 'relaunched and synced');
@@ -430,7 +430,7 @@ describeSim('DashPal pairing v3 (firmware simulator ↔ app setup flow)', () => 
       void blindedId;
     }));
 
-  test('Forget DashPal: COMMAND 4 sealed, the dashcam deletes this phone and ends the link (TERM forget); the key is gone and nothing reconnects', () =>
+  test('Forget DashPal: COMMAND 4 sealed, the dashcam deletes this phone and ends the link (TERM forget); the key is gone and nothing reconnects once the forget is settled', () =>
     scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
       const a = await linkedA(w);
       await a.rt.forget();
@@ -438,10 +438,54 @@ describeSim('DashPal pairing v3 (firmware simulator ↔ app setup flow)', () => 
       expect(w.lines('TERM 1 forget')).toHaveLength(1);
       expect(await phonesLine(w)).toBe('PHONES 0');
       expect(await a.secrets.readAuth()).toBeNull();
+      // The simulator ends the link before the write's answer, so the phone asks once more
+      // (R_UNKNOWN_PHONE settles it); then nothing.
+      for (let i = 0; i < 80 && (await a.secrets.readForgetPending()) !== null; i++) await w.advance(500);
+      expect(await a.secrets.readForgetPending()).toBeNull();
       const n = w.log.filter((l) => l.dir === 'in' && l.line.startsWith('C 1')).length;
       await w.advance(60_000);
       expect(w.log.filter((l) => l.dir === 'in' && l.line.startsWith('C 1')).length).toBe(n);
       expect(a.rt.state().link.lifecycle).toBe('unpaired');
+    }));
+
+  test('Forget DashPal out of range: the key is kept as a pending forget; back in range with RoadWise in front, COMMAND 4 over a setup connection and the DashPal ends it; then two forget and pair cycles, the DashPal never holding more than one phone', () =>
+    scenario({ bootId: BOOT, bonded: ['A'] }, async (w) => {
+      const a = await linkedA(w);
+      const forgets = () => w.lines('TERM ').filter((l) => / forget$/.test(l.line)).length;
+      const waitNoPending = async () => {
+        for (let i = 0; i < 80 && (await a.secrets.readForgetPending()) !== null; i++) await w.advance(500);
+      };
+      await w.outOfRange(a);
+      await a.rt.forget();
+      await w.settle();
+      expect(await a.secrets.readAuth()).toBeNull();
+      expect(await a.secrets.readForgetPending()).toMatchObject({ phoneId: phoneKey('A').id });
+      expect(await phonesLine(w)).toBe(`PHONES 1 ${phoneKey('A').id}`);
+      expect(forgets()).toBe(0);
+      await w.backInRange(a);
+      await w.background(a);
+      await w.foreground(a);
+      await waitNoPending();
+      expect(await a.secrets.readForgetPending()).toBeNull();
+      expect(forgets()).toBe(1);
+      expect(await phonesLine(w)).toBe('PHONES 0');
+      expect(a.rt.state().link.lifecycle).toBe('unpaired');
+      for (let cycle = 0; cycle < 2; cycle++) {
+        if (!w.windowOpen) await w.dashcam('PRESS5');
+        const r = await setUp(w, a);
+        expect(r.end).toMatchObject({ kind: 'done', phones: 1 });
+        await w.connected(a, 5000);
+        expect(await phonesLine(w)).toMatch(/^PHONES 1 [0-9a-f]{16}$/);
+        await a.rt.forget();
+        await w.settle();
+        // confirmed by the link ending, or (the simulator ends it before the write's answer) by the
+        // attempt that follows: R_UNKNOWN_PHONE drops the record
+        await waitNoPending();
+        expect(forgets()).toBe(cycle + 2);
+        expect(await phonesLine(w)).toBe('PHONES 0');
+        expect(await a.secrets.readForgetPending()).toBeNull();
+        expect(a.rt.state().link.lifecycle).toBe('unpaired');
+      }
     }));
 
   test('the dashcam failing to compute its answer (PAIRFAIL 1): the retry with a new Nc pairs; three failures end the setup with nothing kept', () =>
