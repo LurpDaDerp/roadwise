@@ -2,21 +2,36 @@ import { Ionicons } from '@expo/vector-icons';
 import { Fragment, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { View } from 'react-native';
 
+import type { LocalDrive } from '@/data/queries/rows';
 import type { ProblemSpot } from '@/data/queries/spots';
 import { useUnits } from '@/data/queries/units';
+import { eventTally } from '@/features/drives/DriveRow';
 import { formatDuration, formatWhen } from '@/features/drives/format';
 import { spotsCopy } from '@/features/spots/copy';
 import { howOften, spotTitle } from '@/features/spots/format';
 import { SpotDisc } from '@/features/spots/SpotsCard';
+import type { Units } from '@/lib/units';
 import { BottomSheet, Divider, ListRow, Text, useTheme } from '@/ui';
 
 import { analyticsCopy } from './copy';
 import { changeKind, clockOfMinute, COMMUTE_RECENT_DRIVES, commuteText, scoreSpan, spotsOnTheWay, type CommuteRow } from './commuteModel';
-import { driveLine } from './DrivesCard';
+import { distanceMetric, timeMetric } from './format';
 
 const c = analyticsCopy.commute;
 const s = c.sheet;
 const NO_SPOTS: readonly ProblemSpot[] = [];
+
+/** A recent drive's line, "12.0 mi · 24 min · 2 events", and the same in words. */
+export function driveLine(d: LocalDrive, units: Units): { text: string; spoken: string } {
+  const dist = distanceMetric(d.miles, units);
+  const time = timeMetric(d.durationS);
+  const events = eventTally(d.counts).reduce((n, x) => n + x.n, 0);
+  const tail = events > 0 ? `${events} ${events === 1 ? 'event' : 'events'}` : d.clean === true ? s.clean : s.noEvents;
+  return {
+    text: [`${dist.value} ${dist.unit}`, `${time.value} ${time.unit}`, tail].join(' · '),
+    spoken: [dist.spoken, time.spoken, tail].join(', '),
+  };
+}
 
 /** One fact: a muted icon, a headline and a muted line under it. */
 function Block({ icon, title, line, testID }: { icon: ComponentProps<typeof Ionicons>['name']; title: string; line: string; testID: string }) {

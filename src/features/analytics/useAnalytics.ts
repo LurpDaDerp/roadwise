@@ -112,10 +112,8 @@ export interface AnalyticsData {
   grid: DriveGrid;
   /** The range's Score and Events over time (the Trends card). */
   trend: Trend;
-  /** Every scored drive not yet archived, newest first (the Drives list, which pages them ten at a time). */
+  /** Every scored drive not yet archived, newest first (the commute legs are read from them). */
   drives: LocalDrive[];
-  /** Some scored drive is archived (past 183 days): an empty Drives list says "in the last 6 months". */
-  archivedDrives: boolean;
   /**
    * Every scored drive's route, all time, one line per run (no "Wasn't driving" trips): the routes
    * the drives hold (the whole route where the phone recorded it, else the trimmed one), then the
@@ -159,15 +157,14 @@ export function useAnalytics(range: Range): AnalyticsData {
     () => coachWindow(events.data ? (drives ?? []) : [], events.data ?? [], coachSince, hourEnd),
     [drives, events.data, coachSince, hourEnd]
   );
-  // All time: the drive list (already newest first, paged by its card; an archived drive is in no
-  // list), the grid and the totals (every drive, archived ones included).
+  // All time: the drives not archived (already newest first; an archived drive is in no list), the
+  // grid and the totals (every drive, archived ones included).
   const lifetime = useMemo(() => {
     const list = drives ?? [];
     return {
       allTime: allTimeTotals(list),
       grid: driveGrid(list, null),
       drives: scoredSince(list, null).filter((d) => d.archived !== true),
-      archivedDrives: list.some((d) => d.archived === true),
     };
   }, [drives]);
   // The range's time over the limit reads its speeding events (the year and 90 days' read holds every range's).

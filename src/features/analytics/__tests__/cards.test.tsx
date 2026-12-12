@@ -15,7 +15,8 @@ import { drives, NO_SCORES, SCORES } from '../__fixtures__/analytics';
 import { AllTimeCard } from '../AllTimeCard';
 import { categoryGroup, CategorySheet, categoryTitle, rateLine } from '../CategorySheet';
 import type { PickupTiming, SpeedingByRoad, WeatherSums } from '../insights';
-import { DRIVES_PAGE, DrivesCard, driveLine } from '../DrivesCard';
+import { driveLine } from '../CommuteSheet';
+import { DrivesCard } from '../DrivesCard';
 import {
   drivingGroup,
   MAIN_BLOCK,
@@ -1317,79 +1318,40 @@ describe('TripsMapCard', () => {
 });
 
 describe('DrivesCard', () => {
-  test('closed at first; opens to the drives titled by date and time', async () => {
+  test('one button with a chevron, named like the drive history it opens; nothing opens in place', async () => {
     const onOpen = jest.fn();
-    await draw(<DrivesCard drives={drives(3)} onOpen={onOpen} />);
-    const toggle = screen.getByTestId('analytics-drives-toggle');
-    expect(toggle).toHaveAccessibleName('Drives, 3');
-    expect(screen.getByText('Drives · 3')).toBeOnTheScreen();
-    expect(toggle.props.accessibilityState).toMatchObject({ expanded: false });
+    await draw(<DrivesCard onOpen={onOpen} />);
+    const card = screen.getByTestId('analytics-drives');
+    expect(card.props.accessibilityRole).toBe('button');
+    expect(card).toHaveAccessibleName('Your drives, Every drive, week by week');
+    expect(card.props.accessibilityHint).toBe('Opens all your drives');
+    expect(card.props.accessibilityState?.expanded).toBeUndefined();
+    expect(screen.getByText('Your drives')).toBeOnTheScreen();
+    expect(screen.getByText('Every drive, week by week')).toBeOnTheScreen();
+    expect(screen.queryByTestId('analytics-passenger-rides')).toBeNull();
+    await press(card);
+    expect(onOpen).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('analytics-drives-list')).toBeNull();
-    await press(toggle);
-    expect(screen.getByTestId('analytics-drives-toggle').props.accessibilityState).toMatchObject({ expanded: true });
-    expect(screen.getByText('Mon, Oct 5 · 2:00 PM')).toBeOnTheScreen();
-    expect(screen.getAllByText('12.0 mi · 24 min · 1 event')).toHaveLength(3);
-    // Rows wrap rather than cut the events off at large text.
-    for (const id of ['analytics-drive-when', 'analytics-drive-line']) {
-      for (const el of screen.getAllByTestId(id)) expect(el.props.numberOfLines).toBeUndefined();
+  });
+
+  test('the month’s passenger rides under the title, in the button’s name too; none or unknown shows nothing', async () => {
+    await draw(<DrivesCard onOpen={jest.fn()} passengerRides={1} />);
+    expect(screen.getByTestId('analytics-passenger-rides')).toHaveTextContent('1 passenger ride this month');
+    expect(screen.getByTestId('analytics-drives')).toHaveAccessibleName('Your drives, Every drive, week by week, 1 passenger ride this month');
+    for (const n of [0, null]) {
+      await draw(<DrivesCard onOpen={jest.fn()} passengerRides={n} />);
+      expect(screen.queryByTestId('analytics-passenger-rides')).toBeNull();
+      expect(screen.getByTestId('analytics-drives')).toHaveAccessibleName('Your drives, Every drive, week by week');
     }
-    await press(screen.getByTestId('analytics-drive-d1'));
-    expect(onOpen).toHaveBeenCalledWith('d1');
   });
+});
 
-  test('ten rows, then Show more adds ten at a time', async () => {
-    const list = drives(25, 5);
-    await draw(<DrivesCard drives={list} onOpen={jest.fn()} />);
-    await press(screen.getByTestId('analytics-drives-toggle'));
-    expect(screen.getAllByTestId(/^analytics-drive-d/)).toHaveLength(DRIVES_PAGE);
-    await press(screen.getByTestId('analytics-drives-more'));
-    expect(screen.getAllByTestId(/^analytics-drive-d/)).toHaveLength(20);
-    await press(screen.getByTestId('analytics-drives-more'));
-    expect(screen.getAllByTestId(/^analytics-drive-d/)).toHaveLength(25);
-    expect(screen.queryByTestId('analytics-drives-more')).toBeNull();
-  });
-
-  test('a long all-time list draws only the rows asked for: none while closed, then ten', async () => {
-    const list = drives(600, 2);
-    await draw(<DrivesCard drives={list} onOpen={jest.fn()} />);
-    expect(screen.getByTestId('analytics-drives-toggle')).toHaveAccessibleName('Drives, 600');
-    expect(screen.queryAllByTestId(/^analytics-drive-d/)).toHaveLength(0);
-    await press(screen.getByTestId('analytics-drives-toggle'));
-    expect(screen.getAllByTestId(/^analytics-drive-d/)).toHaveLength(DRIVES_PAGE);
-  });
-
-  test('a row reads as one button with the whole line in words', async () => {
-    await draw(<DrivesCard drives={drives(1)} onOpen={jest.fn()} />);
-    await press(screen.getByTestId('analytics-drives-toggle'));
-    expect(screen.getByTestId('analytics-drive-d0')).toHaveAccessibleName('Mon, Oct 5 · 2:00 PM, 12.0 miles, 24 minutes, 1 event');
-  });
-
+describe('driveLine', () => {
   test('clean, eventless and kilometre lines', () => {
     const none = { ...drive().counts, hardBrake: 0 };
     expect(driveLine(drive({ clean: true, counts: none }), 'mi').text).toBe('12.0 mi · 24 min · Clean');
     expect(driveLine(drive({ clean: false, counts: none }), 'mi').text).toBe('12.0 mi · 24 min · No events');
     expect(driveLine(drive(), 'km').text).toBe('19.3 km · 24 min · 1 event');
-  });
-
-  test('no drives yet: the header says so and does not open', async () => {
-    await draw(<DrivesCard drives={[]} onOpen={jest.fn()} />);
-    const header = screen.getByTestId('analytics-drives-toggle');
-    expect(header).toHaveAccessibleName('Drives, none yet');
-    expect(header.props.accessibilityRole).toBe('header');
-    expect(header.props.accessibilityState?.disabled).not.toBe(true);
-    expect(screen.getByText('Drives · 0')).toBeOnTheScreen();
-    expect(screen.getByTestId('analytics-drives-empty')).toHaveTextContent('No drives yet');
-    await press(screen.getByTestId('analytics-drives-toggle'));
-    expect(screen.queryByTestId('analytics-drives-list')).toBeNull();
-  });
-
-  test('none in the list but older drives archived (past 183 days): “in the last 6 months”, not “yet”', async () => {
-    await draw(<DrivesCard drives={[]} onOpen={jest.fn()} archived />);
-    expect(screen.getByTestId('analytics-drives-toggle')).toHaveAccessibleName('Drives, none in the last 6 months');
-    expect(screen.getByText('Drives · 0')).toBeOnTheScreen();
-    expect(screen.getByTestId('analytics-drives-empty')).toHaveTextContent('No drives in the last 6 months');
-    // With drives listed the flag changes nothing.
-    await draw(<DrivesCard drives={drives(2)} onOpen={jest.fn()} archived />);
-    expect(screen.getByTestId('analytics-drives-toggle')).toHaveAccessibleName('Drives, 2');
+    expect(driveLine(drive(), 'mi').spoken).toBe('12.0 miles, 24 minutes, 1 event');
   });
 });

@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 
 import { draw, EXPOSURE, press, ROUTE } from '@/features/drives/__fixtures__/drives';
-import { driveSummaryHref } from '@/features/drives/routes';
+import { DRIVE_HISTORY_HREF, driveSummaryHref } from '@/features/drives/routes';
 import { setMapsForTests, type MapsModule } from '@/features/settings/maps';
 import { SETTINGS_HREFS } from '@/features/settings/routes';
 import { ThemeProvider } from '@/ui/theme';
@@ -276,7 +276,6 @@ test('the range starts on Week and moves only the Driving and Trends cards in it
   expect(screen.getByRole('tab', { name: 'Week' })).toBeSelected();
   expect(screen.getByTestId('metric-drives-value')).toHaveTextContent('6');
   // Below the group everything is all time: all ten drives.
-  expect(screen.getByTestId('analytics-drives-toggle')).toHaveAccessibleName('Drives, 10');
   const grid = screen.getByTestId('analytics-grid');
   const gridLabel = within(grid).getByRole('image').props.accessibilityLabel as string;
   expect(gridLabel).toMatch(/^When you drive\. 10 drives\./);
@@ -286,13 +285,11 @@ test('the range starts on Week and moves only the Driving and Trends cards in it
   expect(mockUseAnalytics).toHaveBeenLastCalledWith('month');
   expect(screen.getByRole('tab', { name: 'Month' })).toBeSelected();
   expect(screen.getByTestId('metric-drives-value')).toHaveTextContent('10');
-  expect(screen.getByTestId('analytics-drives-toggle')).toHaveAccessibleName('Drives, 10');
   expect(within(screen.getByTestId('analytics-grid')).getByRole('image').props.accessibilityLabel).toBe(gridLabel);
   expect(screen.getByTestId('analytics-time-of-day-text').props.children).toBe(comment);
 
   await press(screen.getByRole('tab', { name: 'Day' }));
   expect(screen.getByTestId('metric-drives-value')).toHaveTextContent('1');
-  expect(screen.getByTestId('analytics-drives-toggle')).toHaveAccessibleName('Drives, 10');
   // The toggle says what it changes, and sits inside the group with the two cards.
   const group = screen.getByTestId('analytics-metrics');
   expect(within(group).getByLabelText('Time range, for Driving and Trends')).toBeOnTheScreen();
@@ -443,11 +440,17 @@ test("the sheet's range is the page's: switching it there re-reads the page too"
   expect(screen.getByTestId('metric-drives-value')).toHaveTextContent('10');
 });
 
-test('a drive in the list opens its summary page', async () => {
+test('the Your drives card is one button that opens the drive history, the page Home’s Recent drives “See all” opens', async () => {
   await draw(<AnalyticsScreen />);
-  await press(screen.getByTestId('analytics-drives-toggle'));
-  await press(screen.getByTestId('analytics-drive-d2'));
-  expect(mockRouter.push).toHaveBeenCalledWith(driveSummaryHref('d2'));
+  const card = screen.getByTestId('analytics-drives');
+  expect(card).toHaveAccessibleName('Your drives, Every drive, week by week');
+  expect(card.props.accessibilityHint).toBe('Opens all your drives');
+  // Nothing opens in place: no list, no rows.
+  expect(screen.queryByTestId('analytics-drives-list')).toBeNull();
+  expect(screen.queryAllByTestId(/^analytics-drive-/)).toHaveLength(0);
+  await press(card);
+  expect(mockRouter.push).toHaveBeenCalledTimes(1);
+  expect(mockRouter.push).toHaveBeenCalledWith(DRIVE_HISTORY_HREF);
 });
 
 test('the All time card: the clean drives over every drive, and the longest clean one opens its drive', async () => {
@@ -468,7 +471,9 @@ test('a new driver sees short empty states, not errors', async () => {
   expect(screen.getByText('Tips are on the way')).toBeOnTheScreen();
   expect(screen.getByTestId('analytics-grid-empty')).toHaveTextContent('No drives yet');
   expect(screen.getByTestId('trips-map-empty')).toHaveTextContent('No trips yet');
-  expect(screen.getByTestId('analytics-drives-empty')).toHaveTextContent('No drives yet');
+  // The Your drives card still opens the history, which has its own empty state.
+  await press(screen.getByTestId('analytics-drives'));
+  expect(mockRouter.push).toHaveBeenCalledWith(DRIVE_HISTORY_HREF);
   expect(screen.queryByRole('alert')).toBeNull();
 });
 

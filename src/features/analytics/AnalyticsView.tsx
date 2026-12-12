@@ -52,11 +52,13 @@ export interface AnalyticsViewProps {
   range: Range;
   onRange: (range: Range) => void;
   onOpenDrive: (clientTripId: string) => void;
+  /** Opens the drive history (the Your drives card). */
+  onOpenDrives: () => void;
   /** A DashPal is paired: without one the radar's Attention is locked. */
   dashpalPaired: boolean;
   /** Opens Settings › DashPal (Attention's sheet, without one). */
   onPairDashpal: () => void;
-  /** This month's passenger rides, shown under the drives when there are any; null for none or unknown. */
+  /** This month's passenger rides, shown on the Your drives card when there are any; null for none or unknown. */
   passengerRides?: number | null;
   /** Goes up each time the tab gains focus again: the All trips map goes back to the view framing every route. */
   focusCount?: number;
@@ -68,14 +70,14 @@ export interface AnalyticsViewProps {
  * outline holding the range toggle and the only two cards it moves: Driving and Trends), then,
  * all time, when you drive and a comment on it, a comment on driving in rain or snow (once there is
  * enough of it), the all-trips map with the problem spots on it,
- * the spots to watch, your commute and the drives list. Every card is paper. Each radar category
+ * the spots to watch, your commute and the Your drives card, which opens the drive history. Every card is paper. Each radar category
  * opens a sheet with that behaviour's own numbers over the range, each spot its own sheet, and each
  * commute leg one with its spots on the way (which open the spot's sheet once the leg's has gone)
  * and its newest drives; the page keeps only general ones.
  */
 const NO_COMMUTE: readonly CommuteRow[] = [];
 
-export function AnalyticsView({ data, rating, spots = null, commute = NO_COMMUTE, range, onRange, onOpenDrive, dashpalPaired, onPairDashpal, passengerRides = null, focusCount = 0 }: AnalyticsViewProps) {
+export function AnalyticsView({ data, rating, spots = null, commute = NO_COMMUTE, range, onRange, onOpenDrive, onOpenDrives, dashpalPaired, onPairDashpal, passengerRides = null, focusCount = 0 }: AnalyticsViewProps) {
   // The axis stays set while the sheet slides away, so its content doesn't blank on the way out.
   const [sheet, setSheet] = useState<{ axis: AxisKey; open: boolean }>({ axis: 'speed', open: false });
   const close = () => setSheet((s) => ({ ...s, open: false }));
@@ -108,7 +110,7 @@ export function AnalyticsView({ data, rating, spots = null, commute = NO_COMMUTE
           <TripsMapCard routes={data.routes} region={data.region} spots={spots?.active ?? []} onSpot={openSpot} focusCount={focusCount} />
           <SpotsCard view={spots} onOpen={openSpot} />
           <CommuteCard rows={commute} onOpen={(id) => setLegSheet({ id, open: true })} />
-          <DrivesCard drives={data.drives} onOpen={onOpenDrive} archived={data.archivedDrives} passengerRides={passengerRides} />
+          <DrivesCard onOpen={onOpenDrives} passengerRides={passengerRides} />
           <CategorySheet
             axis={sheet.axis}
             visible={sheet.open}

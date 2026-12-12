@@ -252,17 +252,10 @@ export const analyticsCopy = {
     recenterHint: 'Shows all your trips again',
   },
   drives: {
-    title: 'Drives',
-    /** The header for a screen reader, without the middle dot. */
-    spoken: (n: number) => (n === 0 ? 'Drives, none yet' : `Drives, ${n}`),
-    empty: 'No drives yet',
-    /** None listed, but older drives (past 183 days, archived) still count in the totals. */
-    spokenArchived: 'Drives, none in the last 6 months',
-    emptyArchived: 'No drives in the last 6 months',
-    showMore: 'Show more',
-    clean: 'Clean',
-    noEvents: 'No events',
-    hint: 'Opens the drive summary',
+    /** The card's title, the same as the drive history it opens. */
+    title: 'Your drives',
+    line: 'Every drive, week by week',
+    hint: 'Opens all your drives',
   },
   commute: {
     title: 'Your commute',
@@ -296,6 +289,9 @@ export const analyticsCopy = {
       spotHint: 'Opens the spot',
       recent: 'Recent drives',
       driveHint: 'Opens the drive summary',
+      /** The end of a drive's line with no events: a clean drive, or one not judged clean. */
+      clean: 'Clean',
+      noEvents: 'No events',
     },
   },
 } as const;

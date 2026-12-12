@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { useDashpalChip } from '@/dashcam/ui/HudDashpal';
 import { useSpots } from '@/data/queries/spots';
 import { passengerRidesShown, usePassengerRides } from '@/data/server/passengerRides';
-import { driveSummaryHref } from '@/features/drives/routes';
+import { DRIVE_HISTORY_HREF, driveSummaryHref } from '@/features/drives/routes';
 import { SETTINGS_HREFS } from '@/features/settings/routes';
 
 import { AnalyticsView } from './AnalyticsView';
@@ -47,6 +47,8 @@ export function AnalyticsScreen() {
       range={range}
       onRange={setRange}
       onOpenDrive={(id) => router.push(driveSummaryHref(id))}
+      // The drive history, as Home's Recent drives "See all" opens it; Back comes here.
+      onOpenDrives={() => router.push(DRIVE_HISTORY_HREF)}
       dashpalPaired={dashpalPaired}
       passengerRides={passengerRides}
       focusCount={focusCount}
