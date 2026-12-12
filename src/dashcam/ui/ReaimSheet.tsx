@@ -26,7 +26,7 @@ export function reaimText(p: ReaimPhase): string | null {
 const viewStatus = (s: ReaimPhase['status']): AimStatus => (s === 'starting' || s === 'live' || s === 'stalled' ? s : 'refused');
 
 /**
- * Settings › DashPal's camera view (the Recalibrate row, and Home's "Adjust DashPal's camera"): the
+ * DashPal's camera view (Settings › DashPal's Recalibrate row, and Home's "Adjust DashPal's angle"): the
  * paired DashPal's live picture, as in setup, to re-aim its camera by, with the refusal in words and
  * Try again where it helps, and Done. Done (or closing the sheet) stops the picture; DashPal then
  * recalibrates and clears its re-aim flag, and with no picture at all Done sends Recalibrate. While it

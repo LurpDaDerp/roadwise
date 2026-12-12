@@ -329,10 +329,11 @@ describe('the action items', () => {
   const parked = <Text testID="parked-slot">Where you parked</Text>;
   const setupGoals = <Text testID="setup-slot">Get set up</Text>;
   const wrapped = <Text testID="wrapped-slot">Your October Wrapped</Text>;
+  const reaim = <Text testID="reaim-slot">Adjust DashPal’s angle</Text>;
   const fair = { level: 'fair' as const, axis: 'speed' as const, title: 'Watch your speed', tip: 'Ease off a little over the limit.', also: [] };
 
-  test("directly under the drive card, in order: weather, where you parked, permission, DashPal, tip, last month's Wrapped, a car seen on recent drives; then Get set up, stats, drives, goals, and How it works last", async () => {
-    await draw(<HomeView {...props({ weather, parked, permissions: card, dashpal, coaching: fair, wrapped, car, setupGoals })} />);
+  test("directly under the drive card DashPal's re-aim card, then in order: weather, where you parked, permission, DashPal, tip, last month's Wrapped, a car seen on recent drives; then Get set up, stats, drives, goals, and How it works last", async () => {
+    await draw(<HomeView {...props({ reaim, weather, parked, permissions: card, dashpal, coaching: fair, wrapped, car, setupGoals })} />);
     const tree = treeJson();
     const at = (s: string) => {
       const i = tree.indexOf(s);
@@ -344,6 +345,7 @@ describe('the action items', () => {
       at('4 drives'),
       at('Safety Rating'),
       at('Start drive'),
+      at('Adjust DashPal’s angle'),
       at('Dense fog'),
       at('Where you parked'),
       at("Location is off. Drives can't record."),

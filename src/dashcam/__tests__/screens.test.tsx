@@ -283,18 +283,6 @@ describe('Settings › DashPal', () => {
     expect(await screen.findByTestId('dashcam-reaim-needed')).toHaveTextContent(dashpalCopy.screen.reaim.needs);
   });
 
-  it('reached from the Home reminder (aim=1): the camera view opens by itself; not connected, it says so and Done sends nothing', async () => {
-    const rt = createFakeDashcamRuntime({ reaim: true, link: { lifecycle: 'idle', paired: PAIRED } });
-    setActiveDashcam(rt);
-    const w = await appWorld();
-    await w.render(<DashcamScreen openAim deps={{ adapter: fakeAdapter() }} />);
-    expect(await screen.findByTestId('reaim-sheet')).toBeTruthy();
-    expect(await screen.findByTestId('reaim-status')).toHaveTextContent(dashpalCopy.screen.reaim.offline);
-    await tap('reaim-done');
-    await waitFor(() => expect(screen.queryByTestId('reaim-sheet')).toBeNull());
-    expect(rt.log).toEqual([]);
-  });
-
   it('Add another phone: a sheet with the 2:00 countdown and where to set it up on the other phone; no QR code and no code', async () => {
     const rt = createFakeDashcamRuntime({ link: { lifecycle: 'connected', paired: PAIRED, status: { state: 3, flags: 0, fpsX10: 200, tempC: 40, bondCount: 1, at: 1 } } });
     const t = 50_000;
@@ -476,16 +464,59 @@ describe('Home: the new-phone card', () => {
 });
 
 describe('Home: the camera needs adjusting', () => {
-  it('a reminder while the paired DashPal says so; a tap opens Settings › DashPal with its camera view', async () => {
+  it('a reminder while the paired DashPal says so, styled as Home\'s action cards; a tap opens the camera view over Home, which stays as the flag clears', async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- after the mocks above
     const { ReaimCard } = require('../ui/ReaimCard') as typeof import('../ui/ReaimCard');
     mockRouter.push.mockClear();
-    setActiveDashcam(createFakeDashcamRuntime({ reaim: true, link: { lifecycle: 'idle', paired: PAIRED } }));
+    const rt = createFakeDashcamRuntime({ reaim: true, link: { lifecycle: 'idle', paired: PAIRED } });
+    setActiveDashcam(rt);
     const w = await appWorld();
     await w.render(<ReaimCard />);
-    expect(await screen.findByTestId('home-dashpal-reaim')).toHaveTextContent(dashpalCopy.screen.reaim.homeTitle, { exact: false });
+    const card = await screen.findByTestId('home-dashpal-reaim');
+    expect(card).toHaveTextContent('Adjust DashPal’s angle', { exact: false });
+    expect(card).toHaveTextContent('DashPal can’t see you well. Tilt or turn it a little while you watch its camera view.', { exact: false });
+    expect(card.props.accessibilityHint).toBe('Opens DashPal’s camera view');
+    expect(screen.getByTestId('home-dashpal-reaim-icon')).toHaveStyle({ width: 48, height: 48, borderRadius: 24 });
+    expect(screen.queryByTestId('reaim-sheet')).toBeNull();
     await tap('home-dashpal-reaim');
-    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/settings/dashcam', params: { aim: '1' } });
+    // the camera view itself, never a trip through Settings
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('reaim-sheet')).toBeTruthy();
+    // not connected: the view says so (the same view as Settings › DashPal's)
+    expect(await screen.findByTestId('reaim-status')).toHaveTextContent(dashpalCopy.screen.reaim.offline);
+    // DashPal clears its flag as the picture shows: the card goes, the view stays
+    await act(async () => rt.set({ reaim: false }));
+    expect(screen.queryByTestId('home-dashpal-reaim')).toBeNull();
+    expect(screen.getByTestId('reaim-sheet')).toBeTruthy();
+    await tap('reaim-done');
+    await waitFor(() => expect(screen.queryByTestId('reaim-sheet')).toBeNull());
+  });
+
+  it('a drive open with the view up from Home: the card goes, the view stays and says "Finish your drive first."', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- after the mocks above
+    const { ReaimCard } = require('../ui/ReaimCard') as typeof import('../ui/ReaimCard');
+    const rt = createFakeDashcamRuntime({ reaim: true, link: { lifecycle: 'connected', paired: PAIRED, firmware: 'dms-core 3.6', status: { state: 3, flags: 0, fpsX10: 200, tempC: 40, bondCount: 1, at: 1 } } });
+    rt.withPairedView();
+    setActiveDashcam(rt);
+    const w = await appWorld();
+    function Host() {
+      const [hidden, setHidden] = useState(false);
+      return (
+        <>
+          <Pressable testID="start-a-drive" onPress={() => setHidden(true)} />
+          <ReaimCard hidden={hidden} />
+        </>
+      );
+    }
+    await w.render(<Host />);
+    await tap('home-dashpal-reaim');
+    expect(await screen.findByTestId('reaim-sheet')).toBeTruthy();
+    await tap('start-a-drive');
+    expect(screen.queryByTestId('home-dashpal-reaim')).toBeNull();
+    await act(async () => rt.viewFrame({ type: 'VIEW_STATE', on: 0, reason: 3, leftS: 600 }));
+    expect(await screen.findByTestId('reaim-refused')).toHaveTextContent(dashpalCopy.screen.reaim.refused.drive);
+    await tap('reaim-done');
+    await waitFor(() => expect(screen.queryByTestId('reaim-sheet')).toBeNull());
   });
 
   it('its ✕ top right (or the screen reader\'s "Not now") hides it until RoadWise next starts', async () => {

@@ -59,7 +59,13 @@ export type HomeViewProps = {
   onRefresh?: () => void;
   /** A drive is recording or a Start is waiting for the car to move: the drive card carries no Start. */
   recording?: boolean;
-  /** The dangerous-weather card: the first action item under the drive card (it renders nothing when all is well). */
+  /**
+   * DashPal's "Adjust DashPal's angle" card, directly under the drive card while the paired DashPal
+   * says its camera needs re-aiming (it renders nothing otherwise, or during a drive); a tap opens
+   * DashPal's camera view.
+   */
+  reaim?: ReactNode;
+  /** The dangerous-weather card: the first action item under the drive card and the re-aim card (it renders nothing when all is well). */
   weather?: ReactNode;
   /** "Where you parked" (a build with the car link), right after the weather card (it renders nothing without a spot, or during a drive). */
   parked?: ReactNode;
@@ -88,7 +94,7 @@ export type HomeViewProps = {
 /**
  * Home, a dashboard in the travel-card mould: the greeting with your avatar on the sky, this week's
  * drives, distance and goals in three pills (the goals pill scrolls to the goals section), then the drive card, the screen's hero, with the Safety Rating in
- * its ring and Start drive. Right under it, the action items, each only when it applies: dangerous
+ * its ring and Start drive, with DashPal's re-aim card directly under it while the camera needs adjusting. Then the action items, each only when it applies: dangerous
  * weather, where you parked, a permission to fix, DashPal, a coaching tip, last month's Wrapped, a car seen on recent drives. Then the
  * "Get set up" row of one-time goals (emergency contacts, places, your car, DashPal, a friend), then the detail (stats, recent drives,
  * this week's goals; until 3 scored drives the first-drive prompt and the recent drives come first,
@@ -169,6 +175,7 @@ export function HomeView({ scrollRef: outerRef, ...p }: HomeViewProps) {
           {p.recording ? null : <StartNotice refusal={p.refusal} onRefusalAction={p.onRefusalAction} notice={p.dropNotice ?? null} />}
         </View>
 
+        {p.reaim}
         {p.weather}
         {p.recording ? null : p.parked}
         {p.recording ? null : p.permissions}

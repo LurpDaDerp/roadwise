@@ -17,6 +17,7 @@ import { sinceDays, weekStart } from '@/features/drives/format';
 import { useDriveScores } from '@/features/drives/useDriveScores';
 import { homeCard } from '@/features/permissions/board';
 import { HomeDashpal } from '@/dashcam/ui/HomeDashpal';
+import { ReaimCard } from '@/dashcam/ui/ReaimCard';
 import { HomeCarCard } from '@/features/carLink/PairCarCard';
 import { HomeParkedCard } from '@/features/parked/ParkedCard';
 import { PermissionCard } from '@/features/permissions/PermissionCard';
@@ -226,6 +227,7 @@ export function HomeScreen() {
         onAnalytics={() => router.navigate(ANALYTICS_HREF)}
         onProfile={() => router.navigate(PROFILE_HREF)}
         recording={recording}
+        reaim={<ReaimCard hidden={recording} />}
         weather={<WeatherAlertSlot feed={weather} />}
         parked={<HomeParkedCard hidden={recording} />}
         conditions={weather.conditions}

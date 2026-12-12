@@ -45,16 +45,9 @@ function selectScreen(s: DashcamState | null) {
  * to re-aim DashPal by, `ReaimSheet`, marked "Camera needs adjusting" while DashPal says so; DashPal
  * recalibrates when it closes), "Add another phone" (only while connected: opens the dashcam's pairing
  * mode for one phone for 2 minutes, with the time left) and "Forget DashPal". Both show "Controls":
- * what each way of using DashPal's button does (`ControlsCard`). `openAim` (Home's
- * reminder, `aim=1`) opens the camera view at once.
+ * what each way of using DashPal's button does (`ControlsCard`).
  */
-export function DashcamScreen({
-  deps = {},
-  openAim = false,
-}: {
-  deps?: { adapter?: PermissionsAdapter; now?: () => number; setup?: SetupFlowDeps };
-  openAim?: boolean;
-}) {
+export function DashcamScreen({ deps = {} }: { deps?: { adapter?: PermissionsAdapter; now?: () => number; setup?: SetupFlowDeps } }) {
   const th = useTheme();
   const runtime = useDashcamRuntime();
   const { status, paired, connected, phones, newPhone, reaim } = useDashcamSelector(selectScreen);
@@ -65,14 +58,8 @@ export function DashcamScreen({
   const [sheet, setSheet] = useState<{ at: number } | null>(null);
   /** the setup sheet: search mode (Set up DashPal) or the paired DashPal (Set up again) */
   const [setup, setSetup] = useState<SetupStart | null>(null);
-  /** the camera view (Recalibrate; Home's reminder) */
-  const [aim, setAim] = useState(openAim);
-  // reached again with aim=1 while the screen is open: the camera view opens (state adjusted while rendering)
-  const [seenOpenAim, setSeenOpenAim] = useState(openAim);
-  if (seenOpenAim !== openAim) {
-    setSeenOpenAim(openAim);
-    if (openAim) setAim(true);
-  }
+  /** the camera view (Recalibrate) */
+  const [aim, setAim] = useState(false);
 
   const command = async (op: number, arg: number) => {
     if (!runtime) return;
