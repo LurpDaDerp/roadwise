@@ -2238,41 +2238,25 @@ describe('DashPal (plan §7.10)', () => {
     await act(async () => setActiveDashcam(null));
   });
 
-  test('no chip without a paired DashPal; a static chip whose dot follows the link when paired', async () => {
+  test('nothing of DashPal on the screen: no chip whether paired, connected, linking, needing repair or needing re-aiming', async () => {
     setActiveDashcam(createFakeDashcamRuntime());
     await renderHud();
     expect(screen.queryByTestId('hud-dashpal-chip')).toBeNull();
-    const rt = createFakeDashcamRuntime({ link: { paired: PAIRED, lifecycle: 'connected' } });
-    await act(async () => setActiveDashcam(rt));
-    expect(screen.getByTestId('hud-dashpal-chip')).toBeTruthy();
-    expect(screen.getByTestId('hud-dashpal-dot-ok')).toBeTruthy();
-    await act(async () => rt.set({ link: { lifecycle: 'connecting' } }));
-    expect(screen.getByTestId('hud-dashpal-dot-warn')).toBeTruthy();
-    // Not yet linked is a quiet grey dot, never the minor tier's yellow.
-    expect(screen.getByTestId('hud-dashpal-dot-warn', HIDDEN)).toHaveStyle({ backgroundColor: p.inkMuted });
-    await act(async () => rt.set({ link: { lifecycle: 'needs_repair' } }));
-    expect(screen.getByTestId('hud-dashpal-dot-bad')).toBeTruthy();
-  });
-
-  test('the camera needs adjusting: a yellow dot in place of the green or the grey one, display only; red still wins', async () => {
     const rt = createFakeDashcamRuntime({ link: { paired: PAIRED, lifecycle: 'connected' }, reaim: true });
     await act(async () => setActiveDashcam(rt));
-    await renderHud();
-    expect(screen.getByTestId('hud-dashpal-dot-reaim', HIDDEN)).toHaveStyle({ backgroundColor: p.minor });
-    expect(screen.getByTestId('hud-dashpal-chip').props.accessibilityLabel).toContain(dashpalCopy.screen.reaim.needs);
-    await act(async () => rt.set({ link: { lifecycle: 'connecting' } }));
-    expect(screen.getByTestId('hud-dashpal-dot-reaim', HIDDEN)).toHaveStyle({ backgroundColor: p.minor });
-    await act(async () => rt.set({ link: { lifecycle: 'needs_repair' } }));
-    expect(screen.getByTestId('hud-dashpal-dot-bad')).toBeTruthy();
-    await act(async () => rt.set({ link: { lifecycle: 'connected' }, reaim: false }));
-    expect(screen.getByTestId('hud-dashpal-dot-ok')).toBeTruthy();
+    expect(screen.queryByTestId('hud-dashpal-chip')).toBeNull();
+    expect(screen.queryByText(dashpalCopy.chip)).toBeNull();
+    for (const lifecycle of ['connecting', 'needs_repair', 'connected'] as const) {
+      await act(async () => rt.set({ link: { lifecycle } }));
+      expect(screen.queryByTestId('hud-dashpal-chip')).toBeNull();
+    }
   });
 
-  test('a connected DashPal shows only its chip: no alert banner, the halo calm, the screen still dims', async () => {
+  test('a connected DashPal shows nothing: no chip, no alert banner, the halo calm, the screen still dims', async () => {
     const rt = createFakeDashcamRuntime({ link: { paired: PAIRED, lifecycle: 'connected' } });
     setActiveDashcam(rt);
     await renderHud({ rowTs: T });
-    expect(screen.getByTestId('hud-dashpal-chip')).toBeTruthy();
+    expect(screen.queryByTestId('hud-dashpal-chip')).toBeNull();
     expect(screen.queryByTestId('hud-dashpal-alert')).toBeNull();
     expect(halo()).toMatchObject({ mode: 'calm', burst: null });
     await act(() => jest.advanceTimersByTime(DIM_AFTER_MS + 1000));

@@ -449,7 +449,7 @@ describe('the camera needs re-aiming (STATUS bit 7)', () => {
     r.cam.notify(status(STATUS_FLAG.REAIM | STATUS_FLAG.CALIBRATED));
     await flush();
     expect(r.rt.state().reaim).toBe(true);
-    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM });
+    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 0 });
     r.rt.dispose();
     const again = rig();
     await again.rt.ready;
@@ -467,6 +467,52 @@ describe('the camera needs re-aiming (STATUS bit 7)', () => {
     await again.rt.forget();
     expect(again.rt.state().reaim).toBe(false);
     expect(await createSettingsRepo(db).get(REAIM_KEY)).toBeNull();
+  });
+
+  test('3 drives in a row without the DashPal connected rest the reminder, across a relaunch; a drive with it connected never counts; connecting still asking brings it back', async () => {
+    const r = await connected();
+    r.clock.t += 1000;
+    r.cam.notify(status(STATUS_FLAG.REAIM));
+    await flush();
+    expect(r.rt.state().reaim).toBe(true);
+    const drive = async () => {
+      r.host.recording = true;
+      r.host.driveOpen = true;
+      r.rt.driveChanged();
+      r.host.recording = false;
+      r.host.driveOpen = false;
+      r.rt.driveChanged();
+      await flush();
+    };
+    await drive();                                                     // connected throughout: not missed
+    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 0 });
+    r.ble.connectMode.set(PID, 'hang');
+    r.ble.drop(PID);
+    await flush();
+    expect(r.rt.state().link.lifecycle).not.toBe('connected');
+    await drive();
+    await drive();
+    expect(r.rt.state().reaim).toBe(true);
+    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 2 });
+    const seen: boolean[] = [];
+    const off = r.rt.subscribe((st) => seen.push(st.reaim));
+    await drive();
+    expect(r.rt.state().reaim).toBe(false);
+    expect(seen.at(-1)).toBe(false);
+    off();
+    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 3 });
+    r.rt.dispose();
+    // relaunch: still resting until the DashPal connects and says so again
+    const again = rig();
+    await again.rt.ready;
+    expect(again.rt.state().reaim).toBe(false);
+    await flush();
+    again.clock.t += 1000;
+    again.cam.notify(status(STATUS_FLAG.REAIM));
+    await flush();
+    expect(again.rt.state().reaim).toBe(true);
+    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 0 });
+    again.rt.dispose();
   });
 
   test('a flag kept for another DashPal never shows', async () => {

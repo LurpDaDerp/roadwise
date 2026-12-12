@@ -464,7 +464,7 @@ describe('Home: the new-phone card', () => {
 });
 
 describe('Home: the camera needs adjusting', () => {
-  it('a reminder while the paired DashPal says so, styled as Home\'s action cards; a tap opens the camera view over Home, which stays as the flag clears', async () => {
+  it('a reminder while the paired DashPal says so, styled as Home\'s action cards on yellow; a tap opens the camera view over Home, which stays as the flag clears', async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- after the mocks above
     const { ReaimCard } = require('../ui/ReaimCard') as typeof import('../ui/ReaimCard');
     mockRouter.push.mockClear();
@@ -477,6 +477,8 @@ describe('Home: the camera needs adjusting', () => {
     expect(card).toHaveTextContent('DashPal can’t see you well. Tilt or turn it a little while you watch its camera view.', { exact: false });
     expect(card.props.accessibilityHint).toBe('Opens DashPal’s camera view');
     expect(screen.getByTestId('home-dashpal-reaim-icon')).toHaveStyle({ width: 48, height: 48, borderRadius: 24 });
+    // the minor tier's yellow, its dark ink on the words
+    expect(card).toHaveStyle({ backgroundColor: '#F5CF00' });
     expect(screen.queryByTestId('reaim-sheet')).toBeNull();
     await tap('home-dashpal-reaim');
     // the camera view itself, never a trip through Settings

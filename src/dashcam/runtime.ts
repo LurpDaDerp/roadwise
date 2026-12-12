@@ -25,7 +25,7 @@ import { ensureInstallMarker } from './early';
 import { completePendingForget, FORGET_CONFIRM_MS, FORGET_RETRY_MS } from './forgetPending';
 import { asPhonesRecord, nextPhones, type PhonesEvent, type PhonesRecord } from './newPhone';
 import { loadDashcamTripFacts, type DashcamTripFacts } from './facts';
-import { asPaired, asReaim, BT_OPT_IN_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_KEY, SNOOZES_KEY, type PairedDashcam } from './keys';
+import { asPaired, asReaimRecord, BT_OPT_IN_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_AWAY_DRIVES, REAIM_KEY, SNOOZES_KEY, type PairedDashcam } from './keys';
 import { createDashcamLink, type DashcamLink, type LinkContext, type Lifecycle, type LinkSnapshot } from './link';
 import { COMMAND, STATUS_FLAG } from './protocol';
 import { dashpalSecrets, type DashpalSecrets, type StoredAuth } from './secure';
@@ -46,7 +46,10 @@ export interface DashcamState {
   loaded: boolean;
   /** "A new phone was paired with your DashPal" waits to be dismissed (`newPhone.ts`) */
   newPhone: boolean;
-  /** the paired DashPal's camera needs re-aiming (its STATUS bit 7, kept here while it is off: `dashcam.reaim`) */
+  /**
+   * the paired DashPal's camera needs re-aiming (its STATUS bit 7, kept here while it is off:
+   * `dashcam.reaim`); false once 3 drives in a row ended without it connected, until it connects again
+   */
   reaim: boolean;
   /** a drive records now (the drive host's `recording`): DashPal monitors only then */
   recording: boolean;
@@ -174,19 +177,48 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
   let fedStatusAt: number | null = null;
   /** the DashPal whose camera needs re-aiming (`dashcam.reaim`), and its persistence chain */
   let reaimFor: string | null = null;
+  /** drives in a row that ended without that DashPal connected (`REAIM_AWAY_DRIVES` rests the reminder) */
+  let reaimMissed = 0;
   let reaimChain: Promise<void> = Promise.resolve();
+  /** the paired DashPal was connected at some point of the drive recording now */
+  let driveSeen = false;
 
-  /** The re-aim record follows (persisted in order); the caller notifies (`notify` feeds STATUS before it reads the state). */
-  function setReaim(next: string | null): void {
-    if (next === reaimFor) return;
-    reaimFor = next;
-    const value = next;
+  function persistReaim(): void {
+    const value = reaimFor === null ? null : { dashcamId: reaimFor, missed: reaimMissed };
     reaimChain = reaimChain
       .then(async () => {
-        if (value) await settings.set(REAIM_KEY, { dashcamId: value });
+        if (value) await settings.set(REAIM_KEY, value);
         else await settings.remove(REAIM_KEY);
       })
       .catch((err: unknown) => report(err, 're-aim'));
+  }
+
+  /**
+   * The re-aim record follows (persisted in order): the dashcam's word starts the count of drives
+   * missed again. The caller notifies (`notify` feeds STATUS before it reads the state).
+   */
+  function setReaim(next: string | null): void {
+    if (next === reaimFor && reaimMissed === 0) return;
+    reaimFor = next;
+    reaimMissed = 0;
+    persistReaim();
+  }
+
+  /**
+   * A drive starting or ending (the host's `recording` against the last one seen): a drive that ends
+   * without the paired DashPal ever connected counts one more missed while it needs re-aiming.
+   */
+  function driveEdge(recording: boolean): void {
+    if (recording && !lastRecording) driveSeen = link.snapshot().lifecycle === 'connected';
+    else if (!recording && lastRecording && reaimFor !== null && !driveSeen) {
+      reaimMissed += 1;
+      persistReaim();
+      // the reminder rests: say so (a row's edge has no notify of its own)
+      if (reaimMissed === REAIM_AWAY_DRIVES) queueMicrotask(() => {
+        if (!disposed) notify();
+      });
+    }
+    lastRecording = recording;
   }
 
   function phonesEvent(e: PhonesEvent): void {
@@ -309,7 +341,7 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
       btOptIn,
       loaded,
       newPhone: phones?.notice === true && phones.dashcamId === pairedId,
-      reaim: reaimFor !== null && reaimFor === pairedId,
+      reaim: reaimFor !== null && reaimFor === pairedId && reaimMissed < REAIM_AWAY_DRIVES,
       recording: hostRecording(),
     };
   }
@@ -325,6 +357,7 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
 
   function notify(): void {
     feedStatus(link.snapshot());   // first: what it changes (the phone count, the re-aim flag) is in this state
+    if (lastRecording && link.snapshot().lifecycle === 'connected') driveSeen = true;
     const s = state();
     driveLinkService(s.link);
     syncRepeat(s.link);
@@ -561,7 +594,9 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
       void (deps.ensureInstallMarker ?? ensureInstallMarker)().catch((e: unknown) => report(e, 'install marker'));
       const got = await settings.getMany([PAIRED_KEY, BT_OPT_IN_KEY, LAST_PHONES_KEY, REAIM_KEY]);
       phones = asPhonesRecord(got[LAST_PHONES_KEY]);
-      reaimFor = asReaim(got[REAIM_KEY]);
+      const reaim = asReaimRecord(got[REAIM_KEY]);
+      reaimFor = reaim?.dashcamId ?? null;
+      reaimMissed = reaim?.missed ?? 0;
       let paired = asPaired(got[PAIRED_KEY]);
       if (!paired && got[PAIRED_KEY] !== null && got[PAIRED_KEY] !== undefined) {
         // A link v1 pairing (Bluetooth bonding), or an unreadable record: no DashPal speaks it, so
@@ -622,7 +657,7 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
         transport?.retryNow();
         void retryKey();
       }
-      lastRecording = recording;
+      driveEdge(recording);
       link.tick();
       notify();
     },
@@ -633,7 +668,7 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
         transport?.retryNow();
         void retryKey();
       }
-      lastRecording = drive.recording;
+      driveEdge(drive.recording);
       const verdict = link.row(row, drive);
       if (!verdict || drive.clientTripId === null) return;
       const t = totals.get(drive.clientTripId) ?? { movingS: 0, coveredS: 0 };

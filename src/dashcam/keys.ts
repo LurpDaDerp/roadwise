@@ -17,16 +17,29 @@ export const SNOOZES_KEY = 'dashcam.snoozes';
 export const LAST_PHONES_KEY = 'dashcam.lastPhones';
 /**
  * The paired DashPal says its camera needs re-aiming (STATUS bit 7: its aim watch, kept by the
- * dashcam across power cycles): `{ dashcamId }`, kept here so Home can remind with the DashPal off;
- * removed when a STATUS without the bit arrives, on forget, and when another DashPal is paired.
+ * dashcam across power cycles): `{ dashcamId, missed }`, kept here so Home can remind with the
+ * DashPal off; `missed` counts the drives in a row that ended without that DashPal connected (from
+ * `REAIM_AWAY_DRIVES` the reminder rests until it connects again). Removed when a STATUS without the
+ * bit arrives, on forget, and when another DashPal is paired.
  */
 export const REAIM_KEY = 'dashcam.reaim';
 
-/** A stored re-aim record's DashPal, or null. */
-export function asReaim(value: unknown): string | null {
+/** Drives in a row without the paired DashPal connected after which the re-aim reminder rests. */
+export const REAIM_AWAY_DRIVES = 3;
+
+export interface ReaimRecord {
+  dashcamId: string;
+  /** drives in a row that ended without this DashPal connected */
+  missed: number;
+}
+
+/** A stored re-aim record, or null (a record without `missed` counts none missed). */
+export function asReaimRecord(value: unknown): ReaimRecord | null {
   if (value === null || typeof value !== 'object') return null;
-  const id = (value as Record<string, unknown>).dashcamId;
-  return isDashcamId(id) ? id : null;
+  const v = value as Record<string, unknown>;
+  if (!isDashcamId(v.dashcamId)) return null;
+  const missed = typeof v.missed === 'number' && Number.isInteger(v.missed) && v.missed >= 0 ? v.missed : 0;
+  return { dashcamId: v.dashcamId, missed };
 }
 
 /** SecureStore: start the BLE manager at launch (written at opt-in and pairing; survives wipes). */

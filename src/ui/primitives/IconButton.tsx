@@ -18,6 +18,8 @@ export type IconButtonProps = {
   /** Visual diameter; the touch target never drops below 44. Default 44. */
   size?: number;
   disabled?: boolean;
+  /** The glyph's colour in place of the variant's (a button on a coloured card). */
+  color?: string;
   accessibilityHint?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -30,13 +32,14 @@ export function IconButton({
   variant = 'plain',
   size = 44,
   disabled,
+  color,
   accessibilityHint,
   style,
   testID,
 }: IconButtonProps) {
   const t = useTheme();
   const c = t.colors;
-  const fg = variant === 'filled' ? c.onPrimary : variant === 'surface' ? c.text : c.accent;
+  const fg = color ?? (variant === 'filled' ? c.onPrimary : variant === 'surface' ? c.text : c.accent);
   const bg = { filled: c.primary, tinted: c.accentFaint, surface: c.surface, plain: 'transparent' }[variant];
   const slop = Math.max(0, (t.size.touch - size) / 2);
 

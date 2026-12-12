@@ -6,7 +6,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { BackHandler, Dimensions, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { DashpalChip, useDashpalChip } from '@/dashcam/ui/HudDashpal';
 import { useOptionalDb } from '@/data/queries/context';
 import { rowSpeedMphOf, useBearing, useDrive, useDriveControls, useDriveHost, useDriveLive } from '@/drive/useDrive';
 import { driveSummaryHref, HOME_HREF } from '@/features/drives/routes';
@@ -172,7 +171,7 @@ export type HudScreenProps = {
  * - Arrival: a drive that ends at a saved place (the host's `arrival`, for this drive) darkens the
  *   screen with "Welcome home" (or the place's line) faded in over everything but the emergency
  *   button (`ArrivalOverlay`), and the screen leaves no sooner than 2.5 s after it showed.
- * - Band, under the top row: for 1.5 s after an event its icon and one or two words, across the whole band (the DashPal chip steps aside); while the
+ * - Band, under the top row: for 1.5 s after an event its icon and one or two words, across the whole band; while the
  *   car is over the speeding line, "Slow down" in the episode's colour stays up from its alert until
  *   the first row back under the line (another event's chip takes the band for its 1.5 s). A weather
  *   warning (rain, snow, ice or fog lowered the line it warns at; never points) shows the same chip in
@@ -181,7 +180,7 @@ export type HudScreenProps = {
  *   failed end, "Not driving?" when it has no row of its own, for 4 s a problem spot's nudge
  *   ("Watch your speed here"), for 4 s the break reminder ("Take a break soon" with a cup, at a
  *   stop after 2 h of driving), and the dangerous-weather card where it has no slot of its own.
- *   With a DashPal paired, a small static chip top right.
+ *   Nothing on the screen shows DashPal.
  * - Weather (portrait): the dangerous-weather card in its own slot under the halo, above End (and
  *   the link's row), kept free whether it shows or not, so nothing moves when it appears: a yellow
  *   outline, the warning glyph and the title on one line, only as wide as its words and centred (it
@@ -329,7 +328,6 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
   const chip = alert ?? speedingHeld;
   const nudge = useSpotNudgeFlash(live.spotNudge, live.rowTs);
   const breakShown = useBreakFlash(live.breakReminder, live.rowTs);
-  const dashpalChip = useDashpalChip();
   // The navigation button greys out at 35 mph and over, back under 30 (the row's GPS speed; an
   // unknown speed holds it): advanced once per render from the last (state-from-the-previous-render).
   const [navLocked, setNavLocked] = useState(false);
@@ -624,7 +622,7 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
     burst,
   });
 
-  const layout = hudLayout({ width, height, insets, fontScale, chip: dashpalChip !== null, units });
+  const layout = hudLayout({ width, height, insets, fontScale, chip: false, units });
   const compactBand = layout.compact || layout.orientation === 'landscape';
   // "Not driving?" while the drive's budget lasts; never while a Start-card drive waits (Cancel is its
   // discard then), while saving or already going.
@@ -660,7 +658,7 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
   return (
     <View testID="hud-screen" onTouchStart={onTouchStart} style={[styles.root, { backgroundColor: p.ground }]}>
       {sky !== null ? <LinearGradient testID="hud-sky" pointerEvents="none" colors={sky.stops} style={StyleSheet.absoluteFill} /> : null}
-      {/* The band: an alert banner across all of it, else the line (and the chip beside it). */}
+      {/* The band: an alert banner across all of it, else the line. */}
       <View style={[styles.abs, styles.centred, at(layout.band)]}>
         {bannerUp && chip !== null ? <EventBanner alert={chip} palette={p} /> : null}
       </View>
@@ -692,11 +690,6 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
       {cardUp && weatherSlot !== null ? (
         <View testID="hud-weather-slot" style={[styles.abs, styles.slot, at(weatherSlot)]}>
           <WeatherBanner alert={weather} road={road} units={units} palette={p} compact={false} onDismiss={dismissWeather} />
-        </View>
-      ) : null}
-      {dashpalChip !== null && layout.chip !== null && !bannerUp ? (
-        <View pointerEvents="none" style={[styles.abs, styles.centred, at(layout.chip)]}>
-          <DashpalChip status={dashpalChip} palette={p} />
         </View>
       ) : null}
 
