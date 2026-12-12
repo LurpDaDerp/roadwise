@@ -146,6 +146,8 @@ export interface LinkStatus {
   fpsX10: number;
   tempC: number;
   bondCount: number;
+  /** `aim_level` (0 to 3); absent from an older firmware's 11-byte STATUS */
+  aimLevel?: number;
   /** phone receipt time */
   at: number;
 }
@@ -847,7 +849,15 @@ export function createDashcamLink(deps: LinkDeps): DashcamLink {
     const s = session;
     if (!s) return;
     const prev = s.status;
-    s.status = { state: st.state, flags: st.flags, fpsX10: st.fpsX10, tempC: st.tempC, bondCount: st.bondCount, at: now };
+    s.status = {
+      state: st.state,
+      flags: st.flags,
+      fpsX10: st.fpsX10,
+      tempC: st.tempC,
+      bondCount: st.bondCount,
+      ...(st.aimLevel === undefined ? {} : { aimLevel: st.aimLevel }),
+      at: now,
+    };
     // A gap in the STATUSes is a gap in the watch, whatever came before and after it.
     if (prev === null || now - prev.at > STATUS_FRESH_MS || now < prev.at) watchingSince = null;
     if (!watching(s.status)) watchingSince = null;

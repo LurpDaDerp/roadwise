@@ -169,6 +169,36 @@ describe('Settings › DashPal', () => {
     expect(mockRouter.push).not.toHaveBeenCalled();
   });
 
+  it('a setup finished on this screen: the green "Connected. Attention monitoring will start on your next drive" while DashPal waits for a drive; a later visit: "Connected · Waiting for a drive" in grey', async () => {
+    const rt = createFakeDashcamRuntime();
+    setActiveDashcam(rt);
+    const w = await appWorld();
+    const s = scriptedFlow();
+    const r = await w.render(<DashcamScreen deps={{ adapter: fakeAdapter(), setup: { flow: s.make, secrets: memSecrets().secrets } }} />);
+    await tap('dashcam-setup');
+    await s.to({ kind: 'done', paired: PAIRED, phones: 1, notAllYours: false, aimedElsewhere: false });
+    const standby = { lifecycle: 'connected' as const, paired: PAIRED, status: { state: 5, flags: 0, fpsX10: 0, tempC: 40, bondCount: 1, at: 1 } };
+    await act(async () => rt.set({ link: standby }));
+    // still on the sheet: the screen's usual line
+    expect(screen.getByTestId('dashcam-status')).toHaveTextContent('Connected · Waiting for a drive');
+    await tap('wizard-done');
+    const line = screen.getByTestId('dashcam-status');
+    expect(line.props.children).toBe('Connected. Attention monitoring will start on your next drive');
+    expect(line).toHaveStyle({ color: '#0A7A43' });
+    // a drive starts: DashPal monitors, and the line says so
+    await act(async () => rt.set({ recording: true, link: { status: { ...standby.status, state: 3 } } }));
+    expect(screen.getByTestId('dashcam-status')).toHaveTextContent('Connected · Monitoring');
+    await act(async () => rt.set({ recording: false, link: { status: standby.status } }));
+    expect(screen.getByTestId('dashcam-status').props.children).toBe('Connected. Attention monitoring will start on your next drive');
+    await act(async () => r.unmount());
+    // the screen opened again later
+    await w.render(<DashcamScreen deps={{ adapter: fakeAdapter() }} />);
+    const later = await screen.findByTestId('dashcam-status');
+    expect(later.props.children).toBe('Connected · Waiting for a drive');
+    expect(later).toHaveStyle({ color: '#4A4A4F' });
+    expect(screen.queryByText('Connected. Attention monitoring will start on your next drive')).toBeNull();
+  });
+
   it.each([
     ['connected', { state: 3 }, 'Connected · Monitoring', null],
     ['connected', { state: 2 }, 'Connected · Calibrating', null],
@@ -474,7 +504,7 @@ describe('Home: the camera needs adjusting', () => {
     await w.render(<ReaimCard />);
     const card = await screen.findByTestId('home-dashpal-reaim');
     expect(card).toHaveTextContent('Adjust DashPal’s angle', { exact: false });
-    expect(card).toHaveTextContent('DashPal can’t see you well. Tilt or turn it a little while you watch its camera view.', { exact: false });
+    expect(card).toHaveTextContent('Part of your face is outside DashPal’s camera view. Tilt or turn it while you watch the picture.', { exact: false });
     expect(card.props.accessibilityHint).toBe('Opens DashPal’s camera view');
     expect(screen.getByTestId('home-dashpal-reaim-icon')).toHaveStyle({ width: 48, height: 48, borderRadius: 24 });
     // the minor tier's yellow, its dark ink on the words
@@ -519,6 +549,27 @@ describe('Home: the camera needs adjusting', () => {
     expect(await screen.findByTestId('reaim-refused')).toHaveTextContent(dashpalCopy.screen.reaim.refused.drive);
     await tap('reaim-done');
     await waitFor(() => expect(screen.queryByTestId('reaim-sheet')).toBeNull());
+  });
+
+  it.each([
+    [1, 'grey', '#ECECE9', '#111113', 'Nudge DashPal’s angle', 'Your face is near the edge of DashPal’s camera view. Tilt or turn it a little.'],
+    [2, 'yellow', '#F5CF00', '#111113', 'Adjust DashPal’s angle', 'Part of your face is outside DashPal’s camera view. Tilt or turn it while you watch the picture.'],
+    [3, 'red', '#E0283F', '#FFFFFF', 'Re-aim DashPal', 'DashPal can’t see your face. Re-aim it while you watch its camera view.'],
+  ] as const)('level %i: a %s card with its own words; a tap opens the camera view', async (level, _tone, fill, ink, title, body) => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- after the mocks above
+    const { ReaimCard, resetReaimSnooze } = require('../ui/ReaimCard') as typeof import('../ui/ReaimCard');
+    resetReaimSnooze();
+    setActiveDashcam(createFakeDashcamRuntime({ reaim: true, reaimLevel: level, link: { lifecycle: 'idle', paired: PAIRED } }));
+    const w = await appWorld();
+    await w.render(<ReaimCard />);
+    const card = await screen.findByTestId('home-dashpal-reaim');
+    expect(card).toHaveStyle({ backgroundColor: fill });
+    expect(screen.getByTestId(`home-dashpal-reaim-level-${level}`)).toBeTruthy();
+    expect(screen.getByText(title)).toHaveStyle({ color: ink });
+    expect(screen.getByText(body)).toHaveStyle({ color: ink });
+    expect(card.props.accessibilityLabel).toBe(`${title}. ${body}`);
+    await tap('home-dashpal-reaim');
+    expect(await screen.findByTestId('reaim-sheet')).toBeTruthy();
   });
 
   it('its ✕ top right (or the screen reader\'s "Not now") hides it until RoadWise next starts', async () => {

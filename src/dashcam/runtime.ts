@@ -25,7 +25,7 @@ import { ensureInstallMarker } from './early';
 import { completePendingForget, FORGET_CONFIRM_MS, FORGET_RETRY_MS } from './forgetPending';
 import { asPhonesRecord, nextPhones, type PhonesEvent, type PhonesRecord } from './newPhone';
 import { loadDashcamTripFacts, type DashcamTripFacts } from './facts';
-import { asPaired, asReaimRecord, BT_OPT_IN_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_AWAY_DRIVES, REAIM_KEY, SNOOZES_KEY, type PairedDashcam } from './keys';
+import { asPaired, asReaimRecord, BT_OPT_IN_KEY, LAST_PHONES_KEY, PAIRED_KEY, REAIM_AWAY_DRIVES, REAIM_KEY, SNOOZES_KEY, type PairedDashcam, type ReaimLevel } from './keys';
 import { createDashcamLink, type DashcamLink, type LinkContext, type Lifecycle, type LinkSnapshot } from './link';
 import { COMMAND, STATUS_FLAG } from './protocol';
 import { dashpalSecrets, type DashpalSecrets, type StoredAuth } from './secure';
@@ -51,6 +51,11 @@ export interface DashcamState {
    * `dashcam.reaim`); false once 3 drives in a row ended without it connected, until it connects again
    */
   reaim: boolean;
+  /**
+   * while `reaim`, how much of the driver's face the camera clips (STATUS `aim_level`): 1 slightly,
+   * 2 partly (also an older firmware that does not say), 3 mostly or fully; else null
+   */
+  reaimLevel: ReaimLevel | null;
   /** a drive records now (the drive host's `recording`): DashPal monitors only then */
   recording: boolean;
 }
@@ -179,12 +184,13 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
   let reaimFor: string | null = null;
   /** drives in a row that ended without that DashPal connected (`REAIM_AWAY_DRIVES` rests the reminder) */
   let reaimMissed = 0;
+  let reaimLevel: ReaimLevel = 2;
   let reaimChain: Promise<void> = Promise.resolve();
   /** the paired DashPal was connected at some point of the drive recording now */
   let driveSeen = false;
 
   function persistReaim(): void {
-    const value = reaimFor === null ? null : { dashcamId: reaimFor, missed: reaimMissed };
+    const value = reaimFor === null ? null : { dashcamId: reaimFor, missed: reaimMissed, level: reaimLevel };
     reaimChain = reaimChain
       .then(async () => {
         if (value) await settings.set(REAIM_KEY, value);
@@ -197,10 +203,11 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
    * The re-aim record follows (persisted in order): the dashcam's word starts the count of drives
    * missed again. The caller notifies (`notify` feeds STATUS before it reads the state).
    */
-  function setReaim(next: string | null): void {
-    if (next === reaimFor && reaimMissed === 0) return;
+  function setReaim(next: string | null, level: ReaimLevel = 2): void {
+    if (next === reaimFor && reaimMissed === 0 && (next === null || level === reaimLevel)) return;
     reaimFor = next;
     reaimMissed = 0;
+    reaimLevel = level;
     persistReaim();
   }
 
@@ -244,7 +251,9 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
     fedStatusAt = st.at;
     phonesEvent({ kind: 'count', dashcamId: paired.dashcamId, count: st.bondCount, now: now() });
     // the camera's re-aim flag: the dashcam's own (bit 7 is 0 on firmware before 3.6, which has no aim watch)
-    setReaim((st.flags & STATUS_FLAG.REAIM) !== 0 ? paired.dashcamId : null);
+    // its severity: `aim_level`, at least 1 while the flag is up; an 11-byte STATUS (older firmware) says 2
+    const level: ReaimLevel = st.aimLevel === undefined ? 2 : (Math.min(Math.max(st.aimLevel, 1), 3) as ReaimLevel);
+    setReaim((st.flags & STATUS_FLAG.REAIM) !== 0 ? paired.dashcamId : null, level);
   }
   const listeners = new Set<(s: DashcamState) => void>();
   let btOptIn = false;
@@ -341,9 +350,14 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
       btOptIn,
       loaded,
       newPhone: phones?.notice === true && phones.dashcamId === pairedId,
-      reaim: reaimFor !== null && reaimFor === pairedId && reaimMissed < REAIM_AWAY_DRIVES,
+      reaim: showsReaim(pairedId),
+      reaimLevel: showsReaim(pairedId) ? reaimLevel : null,
       recording: hostRecording(),
     };
+  }
+
+  function showsReaim(pairedId: string | undefined): boolean {
+    return reaimFor !== null && reaimFor === pairedId && reaimMissed < REAIM_AWAY_DRIVES;
   }
 
   function hostRecording(): boolean {
@@ -597,6 +611,7 @@ export function createDashcamRuntime(deps: DashcamRuntimeDeps): DashcamRuntime {
       const reaim = asReaimRecord(got[REAIM_KEY]);
       reaimFor = reaim?.dashcamId ?? null;
       reaimMissed = reaim?.missed ?? 0;
+      reaimLevel = reaim?.level ?? 2;
       let paired = asPaired(got[PAIRED_KEY]);
       if (!paired && got[PAIRED_KEY] !== null && got[PAIRED_KEY] !== undefined) {
         // A link v1 pairing (Bluetooth bonding), or an unreadable record: no DashPal speaks it, so

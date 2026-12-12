@@ -60,6 +60,11 @@ export function DashcamScreen({ deps = {} }: { deps?: { adapter?: PermissionsAda
   const [setup, setSetup] = useState<SetupStart | null>(null);
   /** the camera view (Recalibrate) */
   const [aim, setAim] = useState(false);
+  /** a setup on this screen finished: the green "Connected. Attention monitoring will start on your next drive" (this visit only) */
+  const [justPaired, setJustPaired] = useState(false);
+  const showJustPaired = justPaired && (status.kind === 'standby' || status.kind === 'connected');
+  // Waiting for a drive is a quiet grey; the other connected states are green, as is the line right after a setup.
+  const statusTone = showJustPaired ? 'success' : status.dot === 'bad' ? 'danger' : status.dot === 'ok' && status.kind !== 'standby' ? 'success' : 'muted';
 
   const command = async (op: number, arg: number) => {
     if (!runtime) return;
@@ -98,6 +103,7 @@ export function DashcamScreen({ deps = {} }: { deps?: { adapter?: PermissionsAda
     await runtime.forget().catch(() => {});
     setWorking(false);
     setNotice(null);
+    setJustPaired(false);
   };
 
   const openSettings = () => void (deps.adapter ?? defaultPermissionsAdapter()).openAppSettings().catch(() => {});
@@ -124,8 +130,8 @@ export function DashcamScreen({ deps = {} }: { deps?: { adapter?: PermissionsAda
             <Text variant="headline" testID="dashcam-name">
               {paired.name}
             </Text>
-            <Text variant="body" tone={status.dot === 'bad' ? 'danger' : status.dot === 'ok' ? 'success' : 'muted'} testID="dashcam-status">
-              {status.label}
+            <Text variant="body" tone={statusTone} testID="dashcam-status">
+              {showJustPaired ? copy.status.justPaired : status.label}
             </Text>
             {status.fix ? (
               <Text variant="callout" tone="muted" style={{ marginTop: th.space.sm }} testID="dashcam-fix">
@@ -181,7 +187,14 @@ export function DashcamScreen({ deps = {} }: { deps?: { adapter?: PermissionsAda
         </View>
       )}
 
-      <PairWizardSheet start={setup} onClose={() => setSetup(null)} deps={{ adapter: deps.adapter, ...deps.setup }} />
+      <PairWizardSheet
+        start={setup}
+        onClose={(outcome) => {
+          setSetup(null);
+          if (outcome === 'done') setJustPaired(true);
+        }}
+        deps={{ adapter: deps.adapter, ...deps.setup }}
+      />
       {paired ? <AddPhoneSheet openedAt={sheet?.at ?? null} onClose={() => setSheet(null)} now={now} /> : null}
       {paired ? <ReaimSheet visible={aim} onClose={() => setAim(false)} /> : null}
 

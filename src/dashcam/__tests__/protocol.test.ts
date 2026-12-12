@@ -1,4 +1,5 @@
 import {
+  AIM_LEVEL,
   DETAIL,
   EV,
   decodeInfo,
@@ -23,6 +24,7 @@ import {
   PAIRING_SETUP,
   STATUS_FLAG,
   toHex,
+  TX_LEN,
   VIEW_CHAR,
   viewReason,
   type RxFrame,
@@ -92,7 +94,17 @@ function frameOf(v: FrameVector): TxFrame | RxFrame {
     case 'HELLO':
       return { type: 'HELLO', bootId: n(f, 'boot_id'), nextSeq: n(f, 'next_seq'), oldestSeq: n(f, 'oldest_seq'), uptimeMs: n(f, 'uptime_ms') };
     case 'STATUS':
-      return { type: 'STATUS', uptimeMs: n(f, 'uptime_ms'), state: n(f, 'state'), flags: n(f, 'flags'), fpsX10: n(f, 'fps_x10'), tempC: n(f, 'temp_c'), bondCount: n(f, 'bond_count') };
+      return {
+        type: 'STATUS',
+        uptimeMs: n(f, 'uptime_ms'),
+        state: n(f, 'state'),
+        flags: n(f, 'flags'),
+        fpsX10: n(f, 'fps_x10'),
+        tempC: n(f, 'temp_c'),
+        bondCount: n(f, 'bond_count'),
+        // `aim_level` reads 0 when an older firmware's 11 bytes leave it out: the codec says it is absent
+        ...(fromHex(v.hex).length > STATUS_MIN_LEN ? { aimLevel: n(f, 'aim_level') } : {}),
+      };
     case 'EVENT':
       return {
         type: 'EVENT',
@@ -137,6 +149,9 @@ function frameOf(v: FrameVector): TxFrame | RxFrame {
       throw new Error(`no frame type ${v.type}`);
   }
 }
+
+/** STATUS `min_len`: an older firmware's frame, without `aim_level`. */
+const STATUS_MIN_LEN = 11;
 
 const decode = (dir: 'tx' | 'rx', hex: string) => (dir === 'tx' ? decodeTx(fromHex(hex)) : decodeRx(fromHex(hex)));
 const encode = (f: TxFrame | RxFrame): number[] => (f.type in { STATE: 1, ACK: 1, ALERT_ACK: 1, TIME_PING: 1, RESUME: 1, COMMAND: 1 } ? encodeRx(f as RxFrame) : encodeTx(f as TxFrame));
@@ -346,6 +361,21 @@ test('event names follow the frozen engine order; unknown ids read UNKNOWN_<n>',
   expect(EV.POWER_OFF_REFUSED).toBe(34);
   expect(eventName(35)).toBe('UNKNOWN_35');
   expect(eventName(255)).toBe('UNKNOWN_255');
+});
+
+test('STATUS is 12 bytes with aim_level; the schema’s min_len (11) is the codec’s floor; aim_level clamps to 3 and an older firmware’s 11 bytes leave it absent', () => {
+  const schema = (vectors as unknown as { schema: Record<string, { len: number; min_len?: number }> }).schema.STATUS;
+  expect([schema?.len, schema?.min_len]).toEqual([12, STATUS_MIN_LEN]);
+  expect(TX_LEN[0x02]).toBe(STATUS_MIN_LEN);
+  expect(AIM_LEVEL).toEqual({ NONE: 0, SLIGHT: 1, CLIPPED: 2, MOSTLY_OFF: 3 });
+  const base = { type: 'STATUS' as const, uptimeMs: 5, state: 4, flags: STATUS_FLAG.REAIM, fpsX10: 120, tempC: 45, bondCount: 1 };
+  const old = encodeTx(base);
+  expect(old).toHaveLength(11);
+  expect(decodeTx(old)).toEqual({ ok: true, frame: base });
+  expect(decodeTx(old.slice(0, 10))).toEqual({ ok: false, reason: 'short' });
+  for (const level of [0, 1, 2, 3]) expect(decodeTx(encodeTx({ ...base, aimLevel: level }))).toEqual({ ok: true, frame: { ...base, aimLevel: level } });
+  expect(decodeTx([...old, 9])).toEqual({ ok: true, frame: { ...base, aimLevel: 3 } });
+  expect(decodeTx([...old, 255])).toEqual({ ok: true, frame: { ...base, aimLevel: 3 } });
 });
 
 test('STATUS bit 7: the camera needs re-aiming (the aim watch, firmware 3.6)', () => {

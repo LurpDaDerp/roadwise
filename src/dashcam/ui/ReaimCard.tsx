@@ -5,13 +5,22 @@ import { View } from 'react-native';
 import { Card, IconButton, Text, useTheme, withActivate, withAlpha } from '@/ui';
 
 import { dashpalCopy } from '../copy';
+import type { ReaimLevel } from '../keys';
 import type { DashcamState } from '../runtime';
 import { ReaimSheet } from './ReaimSheet';
 import { useDashcamSelector } from './useDashcam';
 
 const copy = dashpalCopy.screen.reaim;
 
-const selectReaim = (s: DashcamState | null): boolean => s?.reaim === true && s.link.paired !== null;
+/** The level to show, or null for no card (a state without a level: 2). */
+const selectReaim = (s: DashcamState | null): ReaimLevel | null => (s?.reaim === true && s.link.paired !== null ? (s.reaimLevel ?? 2) : null);
+
+/** The card's face and ink by level: neutral grey, the minor tier's yellow, the severe tier's red. */
+function levelColors(th: ReturnType<typeof useTheme>, level: ReaimLevel): { fill: string; ink: string } {
+  if (level === 1) return { fill: th.colors.surfaceRaised, ink: th.colors.text };
+  const signal = th.colors.signal[level === 2 ? 'minor' : 'severe'];
+  return { fill: signal.fill, ink: signal.onFill };
+}
 
 /** Closed with its ✕ ("Not now"): hidden until RoadWise next starts. */
 let snoozed = false;
@@ -45,8 +54,8 @@ function ReaimDisc({ ink }: { ink: string }) {
 
 /**
  * Home's reminder that the paired DashPal's camera needs adjusting (its STATUS bit 7, kept while the
- * DashPal is off), directly under the drive card: the action cards' layout on the minor tier's yellow
- * with its dark ink; a tap opens DashPal's camera view (`ReaimSheet`) over Home, to tilt or turn the
+ * DashPal is off), directly under the drive card: the action cards' layout, its face and words by how
+ * much of the driver's face the camera clips (`reaimLevel`: 1 grey, a gentle nudge; 2 yellow; 3 red); a tap opens DashPal's camera view (`ReaimSheet`) over Home, to tilt or turn the
  * camera by. Its ✕ (top right, also the screen reader's "Not now") hides it until RoadWise next
  * starts, when it shows again; it goes when the DashPal says its camera is fine again, when it is
  * forgotten, and while 3 drives in a row ended without it connected (the runtime's `reaim`, back once
@@ -56,17 +65,18 @@ function ReaimDisc({ ink }: { ink: string }) {
  */
 export function ReaimCard({ hidden = false }: { hidden?: boolean }) {
   const th = useTheme();
-  const show = useDashcamSelector(selectReaim);
+  const level = useDashcamSelector(selectReaim);
   const isSnoozed = useSyncExternalStore(subscribe, readSnoozed, readSnoozed);
   const [aim, setAim] = useState(false);
   const open = () => setAim(true);
-  const yellow = th.colors.signal.minor;
+  const face = level === null ? null : levelColors(th, level);
+  const words = level === null ? null : copy.home[level];
   return (
     <>
-      {show && !hidden && !isSnoozed ? (
+      {face && words && !hidden && !isSnoozed ? (
         <Card
           onPress={open}
-          accessibilityLabel={`${copy.homeTitle}. ${copy.homeBody}`}
+          accessibilityLabel={`${words.title}. ${words.body}`}
           accessibilityHint={copy.homeHint}
           // VoiceOver reads the card as one button, so its ✕ is an action on it too.
           accessibilityActions={withActivate({ name: 'dismiss', label: copy.homeNotNow })}
@@ -74,17 +84,17 @@ export function ReaimCard({ hidden = false }: { hidden?: boolean }) {
             if (e.nativeEvent.actionName === 'activate') open();
             else if (e.nativeEvent.actionName === 'dismiss') setSnoozed(true);
           }}
-          style={{ backgroundColor: yellow.fill }}
+          style={{ backgroundColor: face.fill }}
           testID="home-dashpal-reaim"
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: th.space.md }}>
-            <ReaimDisc ink={yellow.onFill} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: th.space.md }} testID={`home-dashpal-reaim-level-${level}`}>
+            <ReaimDisc ink={face.ink} />
             <View style={{ flex: 1, gap: 2 }}>
-              <Text variant="headline" style={{ color: yellow.onFill }}>
-                {copy.homeTitle}
+              <Text variant="headline" style={{ color: face.ink }}>
+                {words.title}
               </Text>
-              <Text variant="subhead" style={{ color: yellow.onFill }}>
-                {copy.homeBody}
+              <Text variant="subhead" style={{ color: face.ink }}>
+                {words.body}
               </Text>
             </View>
             <IconButton
@@ -92,7 +102,7 @@ export function ReaimCard({ hidden = false }: { hidden?: boolean }) {
               accessibilityLabel={copy.homeNotNow}
               onPress={() => setSnoozed(true)}
               variant="plain"
-              color={yellow.onFill}
+              color={face.ink}
               style={{ alignSelf: 'flex-start' }}
               testID="home-dashpal-reaim-dismiss"
             />

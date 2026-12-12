@@ -440,7 +440,40 @@ describe('the camera needs re-aiming (STATUS bit 7)', () => {
     expect(r.rt.state().link.lifecycle).toBe('connected');
     return r;
   }
-  const status = (flags: number) => encodeTx({ type: 'STATUS', uptimeMs: 1, state: 3, flags, fpsX10: 150, tempC: 30, bondCount: 1 });
+  const status = (flags: number, aimLevel?: number) =>
+    encodeTx({ type: 'STATUS', uptimeMs: 1, state: 3, flags, fpsX10: 150, tempC: 30, bondCount: 1, ...(aimLevel === undefined ? {} : { aimLevel }) });
+
+  test('the level: aim_level while bit 7 is up (0 reads as 1, the decoder clamps above 3); an 11-byte STATUS (older firmware) reads 2; kept across a relaunch; none without the flag', async () => {
+    const r = await connected();
+    const send = async (flags: number, aimLevel?: number) => {
+      r.clock.t += 1000;
+      r.cam.notify(status(flags, aimLevel));
+      await flush();
+    };
+    await send(STATUS_FLAG.REAIM);
+    expect(r.rt.state()).toMatchObject({ reaim: true, reaimLevel: 2 });
+    await send(STATUS_FLAG.REAIM, 0);
+    expect(r.rt.state()).toMatchObject({ reaim: true, reaimLevel: 1 });
+    await send(STATUS_FLAG.REAIM, 1);
+    expect(r.rt.state().reaimLevel).toBe(1);
+    await send(STATUS_FLAG.REAIM, 2);
+    expect(r.rt.state().reaimLevel).toBe(2);
+    await send(STATUS_FLAG.REAIM, 3);
+    expect(r.rt.state().reaimLevel).toBe(3);
+    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 0, level: 3 });
+    await send(STATUS_FLAG.REAIM, 200);
+    expect(r.rt.state().reaimLevel).toBe(3);
+    r.rt.dispose();
+    const again = rig();
+    await again.rt.ready;
+    expect(again.rt.state()).toMatchObject({ reaim: true, reaimLevel: 3 });
+    await flush();
+    again.clock.t += 1000;
+    again.cam.notify(status(STATUS_FLAG.CALIBRATED, 0));
+    await flush();
+    expect(again.rt.state()).toMatchObject({ reaim: false, reaimLevel: null });
+    again.rt.dispose();
+  });
 
   test('a sealed STATUS with bit 7 raises reaim; it is kept across a relaunch with the DashPal off; a STATUS without it clears it; forget clears it', async () => {
     const r = await connected();
@@ -449,7 +482,7 @@ describe('the camera needs re-aiming (STATUS bit 7)', () => {
     r.cam.notify(status(STATUS_FLAG.REAIM | STATUS_FLAG.CALIBRATED));
     await flush();
     expect(r.rt.state().reaim).toBe(true);
-    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 0 });
+    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 0, level: 2 });
     r.rt.dispose();
     const again = rig();
     await again.rt.ready;
@@ -485,7 +518,7 @@ describe('the camera needs re-aiming (STATUS bit 7)', () => {
       await flush();
     };
     await drive();                                                     // connected throughout: not missed
-    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 0 });
+    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 0, level: 2 });
     r.ble.connectMode.set(PID, 'hang');
     r.ble.drop(PID);
     await flush();
@@ -493,14 +526,14 @@ describe('the camera needs re-aiming (STATUS bit 7)', () => {
     await drive();
     await drive();
     expect(r.rt.state().reaim).toBe(true);
-    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 2 });
+    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 2, level: 2 });
     const seen: boolean[] = [];
     const off = r.rt.subscribe((st) => seen.push(st.reaim));
     await drive();
     expect(r.rt.state().reaim).toBe(false);
     expect(seen.at(-1)).toBe(false);
     off();
-    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 3 });
+    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 3, level: 2 });
     r.rt.dispose();
     // relaunch: still resting until the DashPal connects and says so again
     const again = rig();
@@ -511,7 +544,7 @@ describe('the camera needs re-aiming (STATUS bit 7)', () => {
     again.cam.notify(status(STATUS_FLAG.REAIM));
     await flush();
     expect(again.rt.state().reaim).toBe(true);
-    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 0 });
+    expect(await createSettingsRepo(db).get(REAIM_KEY)).toEqual({ dashcamId: CAM, missed: 0, level: 2 });
     again.rt.dispose();
   });
 

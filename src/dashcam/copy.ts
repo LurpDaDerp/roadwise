@@ -27,6 +27,8 @@ export const dashpalCopy = {
       downgrade: 'Update DashPal',
       updateApp: 'Update RoadWise',
       unverified: 'Can’t verify DashPal',
+      /** In green right after a setup on Settings › DashPal finished, while DashPal waits for a drive; not on a later visit. */
+      justPaired: 'Connected. Attention monitoring will start on your next drive',
     },
     fix: {
       notInRange: 'Your phone connects when DashPal is on and nearby.',
@@ -101,8 +103,12 @@ export const dashpalCopy = {
       } as Readonly<Record<ViewReason, string>>,
       tryAgain: 'Try again',
       done: 'Done',
-      homeTitle: 'Adjust DashPal’s angle',
-      homeBody: 'DashPal can’t see you well. Tilt or turn it a little while you watch its camera view.',
+      /** Home's card by how much of the face the camera clips (STATUS `aim_level`): 1 slightly, 2 partly, 3 mostly or fully. */
+      home: {
+        1: { title: 'Nudge DashPal’s angle', body: 'Your face is near the edge of DashPal’s camera view. Tilt or turn it a little.' },
+        2: { title: 'Adjust DashPal’s angle', body: 'Part of your face is outside DashPal’s camera view. Tilt or turn it while you watch the picture.' },
+        3: { title: 'Re-aim DashPal', body: 'DashPal can’t see your face. Re-aim it while you watch its camera view.' },
+      },
       homeHint: 'Opens DashPal’s camera view',
       homeNotNow: 'Not now',
     },

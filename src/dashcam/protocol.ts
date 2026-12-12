@@ -83,7 +83,10 @@ export const RX_TYPE = {
   COMMAND: 0x86,
 } as const;
 
-/** The v1 length of each dashcam → phone frame type, header included. */
+/**
+ * The shortest frame of each dashcam → phone type a receiver accepts, header included (its v1
+ * length; STATUS's `min_len`: 11, 12 with `aim_level`). Longer frames are read and their extra bytes ignored.
+ */
 export const TX_LEN: Readonly<Record<number, number>> = {
   [TX_TYPE.HELLO]: 18,
   [TX_TYPE.STATUS]: 11,
@@ -198,6 +201,14 @@ export const STATUS_FLAG = {
 } as const;
 
 /**
+ * STATUS `aim_level` (an optional 12th byte): how much of the driver's face the camera clips, the
+ * severity of the re-aim flag (bit 7); 0 whenever bit 7 is clear. Older firmware sends 11 bytes.
+ */
+export const AIM_LEVEL = { NONE: 0, SLIGHT: 1, CLIPPED: 2, MOSTLY_OFF: 3 } as const;
+/** Byte offset of STATUS `aim_level`. */
+const STATUS_AIM_LEVEL_AT = 11;
+
+/**
  * ALERT `sound`. NO_FACE (6): the driver's face out of view while the phone reports the car moving;
  * continuous, tier 2, silent on both outputs while no phone is live.
  * COMMAND 6 (test sound) takes 1–5 only.
@@ -275,6 +286,8 @@ export interface Status {
   fpsX10: number;
   tempC: number;
   bondCount: number;
+  /** `aim_level` (`AIM_LEVEL`, clamped to 3); absent from an 11-byte STATUS (older firmware) */
+  aimLevel?: number;
 }
 
 export interface DashcamEventFrame {
@@ -512,7 +525,16 @@ export function decodeTx(bytes: ArrayLike<number>): Decoded<TxFrame> {
     case TX_TYPE.STATUS:
       return {
         ok: true,
-        frame: { type: 'STATUS', uptimeMs: u32(b, 2), state: u8(b, 6), flags: u8(b, 7), fpsX10: u8(b, 8), tempC: i8(b, 9), bondCount: u8(b, 10) },
+        frame: {
+          type: 'STATUS',
+          uptimeMs: u32(b, 2),
+          state: u8(b, 6),
+          flags: u8(b, 7),
+          fpsX10: u8(b, 8),
+          tempC: i8(b, 9),
+          bondCount: u8(b, 10),
+          ...(b.length > STATUS_AIM_LEVEL_AT ? { aimLevel: Math.min(u8(b, STATUS_AIM_LEVEL_AT), AIM_LEVEL.MOSTLY_OFF) } : {}),
+        },
       };
     case TX_TYPE.EVENT: {
       const tierAud = u8(b, 13);
@@ -569,8 +591,10 @@ export function encodeTx(f: TxFrame): number[] {
   switch (f.type) {
     case 'HELLO':
       return header(TX_TYPE.HELLO).u32(f.bootId).u32(f.nextSeq).u32(f.oldestSeq).u32(f.uptimeMs).bytes;
-    case 'STATUS':
-      return header(TX_TYPE.STATUS).u32(f.uptimeMs).u8(f.state).u8(f.flags).u8(f.fpsX10).i8(f.tempC).u8(f.bondCount).bytes;
+    case 'STATUS': {
+      const w = header(TX_TYPE.STATUS).u32(f.uptimeMs).u8(f.state).u8(f.flags).u8(f.fpsX10).i8(f.tempC).u8(f.bondCount);
+      return (f.aimLevel === undefined ? w : w.u8(f.aimLevel)).bytes;
+    }
     case 'EVENT':
       return header(TX_TYPE.EVENT)
         .u32(f.seq)
