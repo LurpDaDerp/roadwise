@@ -132,9 +132,9 @@ describe('the hint line', () => {
     expect(hintText(9)).toBe('DashPal is too far to your left. Move it more in front of you.');
     expect(hintText(10)).toBe('DashPal is too high. Move it down near your eye level.');
     expect(hintText(11)).toBe('DashPal is too low. Move it a little higher.');
-    expect(hintText(12)).toBe('DashPal is tilted. Straighten it.');
     expect(hintText(13)).toBe('It’s too dark to see your face well. Add some light.');
-    for (const unknown of [14, 99, 255]) expect(hintText(unknown)).toBe('Keep your whole face in the picture and adjust DashPal until it shows Good position.');
+    // 12 (tilted) has no line of its own: the picture turns upright by itself.
+    for (const unknown of [12, 14, 99, 255]) expect(hintText(unknown)).toBe('Keep your whole face in the picture and adjust DashPal until it shows Good position.');
   });
 
   it('no fresh AIM reads “Waiting for the picture…”', () => {

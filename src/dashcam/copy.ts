@@ -175,7 +175,7 @@ export const dashpalCopy = {
       stalled: 'The picture stopped. Hold on…',
       waiting: 'Waiting for the picture…',
       good: 'Good position',
-      /** By the hint DashPal sends; 2 and 3 are the picture's sides as the phone shows it (a mirror), see `aim.ts`. */
+      /** By the hint DashPal sends; 2 and 3 are the picture's sides as the phone shows it (a mirror), see `aim.ts`. 12 (tilted) has no line: the picture turns upright by itself, so it reads as the generic line. */
       hint: {
         0: 'Good position. Sit as you drive, look at the road, then select Next.',
         1: 'Can’t see your face. Point DashPal at your face.',
@@ -189,7 +189,6 @@ export const dashpalCopy = {
         9: 'DashPal is too far to your left. Move it more in front of you.',
         10: 'DashPal is too high. Move it down near your eye level.',
         11: 'DashPal is too low. Move it a little higher.',
-        12: 'DashPal is tilted. Straighten it.',
         13: 'It’s too dark to see your face well. Add some light.',
       } as Readonly<Record<number, string>>,
       hintUnknown: 'Keep your whole face in the picture and adjust DashPal until it shows Good position.',
