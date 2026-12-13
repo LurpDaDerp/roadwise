@@ -8,8 +8,11 @@
 // So the new picture starts turned the other way, counter-clockwise on screen by that much, looking
 // exactly as the old one did, and turns to upright (0).
 
-/** The turn's length (at once under Reduce Motion), eased in and out. */
-export const AIM_TURN_MS = 350;
+/**
+ * The turn's length (at once under Reduce Motion), eased in and out: short, so the picture is upright
+ * about as soon as DashPal turns it (DashPal turns it within a few frames of seeing the face turned).
+ */
+export const AIM_TURN_MS = 200;
 
 export type QuarterTurn = -1 | 0 | 1 | 2;
 

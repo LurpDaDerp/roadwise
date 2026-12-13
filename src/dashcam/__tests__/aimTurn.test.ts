@@ -65,6 +65,6 @@ test('quarter-turns: the shortest way, a half-turn as 2', () => {
   expect(aimTurnStartDeg(3, 0)).toBe(-90);
   expect(aimTurnStartDeg(0, 3)).toBe(90);
   expect(Math.abs(aimTurnStartDeg(0, 2))).toBe(180);
-  expect(AIM_TURN_MS).toBeGreaterThanOrEqual(300);
-  expect(AIM_TURN_MS).toBeLessThanOrEqual(400);
+  expect(AIM_TURN_MS).toBeGreaterThanOrEqual(150);
+  expect(AIM_TURN_MS).toBeLessThanOrEqual(250);
 });
