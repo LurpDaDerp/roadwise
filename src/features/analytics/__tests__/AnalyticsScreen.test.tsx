@@ -440,10 +440,10 @@ test("the sheet's range is the page's: switching it there re-reads the page too"
   expect(screen.getByTestId('metric-drives-value')).toHaveTextContent('10');
 });
 
-test('the Your drives card is one button that opens the drive history, the page Home’s Recent drives “See all” opens', async () => {
+test('the Drive history card is one button that opens the drive history, the page Home’s Recent drives “See all” opens', async () => {
   await draw(<AnalyticsScreen />);
   const card = screen.getByTestId('analytics-drives');
-  expect(card).toHaveAccessibleName('Your drives, Every drive, week by week');
+  expect(card).toHaveAccessibleName('Drive history');
   expect(card.props.accessibilityHint).toBe('Opens all your drives');
   // Nothing opens in place: no list, no rows.
   expect(screen.queryByTestId('analytics-drives-list')).toBeNull();
@@ -471,7 +471,7 @@ test('a new driver sees short empty states, not errors', async () => {
   expect(screen.getByText('Tips are on the way')).toBeOnTheScreen();
   expect(screen.getByTestId('analytics-grid-empty')).toHaveTextContent('No drives yet');
   expect(screen.getByTestId('trips-map-empty')).toHaveTextContent('No trips yet');
-  // The Your drives card still opens the history, which has its own empty state.
+  // The Drive history card still opens the history, which has its own empty state.
   await press(screen.getByTestId('analytics-drives'));
   expect(mockRouter.push).toHaveBeenCalledWith(DRIVE_HISTORY_HREF);
   expect(screen.queryByRole('alert')).toBeNull();

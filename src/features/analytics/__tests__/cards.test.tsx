@@ -1323,11 +1323,11 @@ describe('DrivesCard', () => {
     await draw(<DrivesCard onOpen={onOpen} />);
     const card = screen.getByTestId('analytics-drives');
     expect(card.props.accessibilityRole).toBe('button');
-    expect(card).toHaveAccessibleName('Your drives, Every drive, week by week');
+    expect(card).toHaveAccessibleName('Drive history');
     expect(card.props.accessibilityHint).toBe('Opens all your drives');
     expect(card.props.accessibilityState?.expanded).toBeUndefined();
-    expect(screen.getByText('Your drives')).toBeOnTheScreen();
-    expect(screen.getByText('Every drive, week by week')).toBeOnTheScreen();
+    expect(screen.getByText('Drive history')).toBeOnTheScreen();
+    expect(screen.queryByText('Every drive, week by week')).toBeNull();
     expect(screen.queryByTestId('analytics-passenger-rides')).toBeNull();
     await press(card);
     expect(onOpen).toHaveBeenCalledTimes(1);
@@ -1337,11 +1337,11 @@ describe('DrivesCard', () => {
   test('the month’s passenger rides under the title, in the button’s name too; none or unknown shows nothing', async () => {
     await draw(<DrivesCard onOpen={jest.fn()} passengerRides={1} />);
     expect(screen.getByTestId('analytics-passenger-rides')).toHaveTextContent('1 passenger ride this month');
-    expect(screen.getByTestId('analytics-drives')).toHaveAccessibleName('Your drives, Every drive, week by week, 1 passenger ride this month');
+    expect(screen.getByTestId('analytics-drives')).toHaveAccessibleName('Drive history, 1 passenger ride this month');
     for (const n of [0, null]) {
       await draw(<DrivesCard onOpen={jest.fn()} passengerRides={n} />);
       expect(screen.queryByTestId('analytics-passenger-rides')).toBeNull();
-      expect(screen.getByTestId('analytics-drives')).toHaveAccessibleName('Your drives, Every drive, week by week');
+      expect(screen.getByTestId('analytics-drives')).toHaveAccessibleName('Drive history');
     }
   });
 });

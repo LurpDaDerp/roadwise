@@ -253,8 +253,7 @@ export const analyticsCopy = {
   },
   drives: {
     /** The card's title, the same as the drive history it opens. */
-    title: 'Your drives',
-    line: 'Every drive, week by week',
+    title: 'Drive history',
     hint: 'Opens all your drives',
   },
   commute: {
