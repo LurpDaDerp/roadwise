@@ -22,6 +22,7 @@ import { loadMaps } from '@/features/drives/RouteMap';
 import { androidMapLook } from '@/features/settings/mapStyle';
 import { haversineMeters, type LatLng } from '@/lib/geo';
 import { useAnnounce } from '@/ui';
+import { fontFamilies } from '@/ui/fonts';
 import { haptics } from '@/ui/haptics';
 
 import { parkedCopy } from './copy';
@@ -143,8 +144,15 @@ function Ring({ delay }: { delay: number }) {
   return <Animated.View style={[styles.ring, style]} />;
 }
 
-/** The rings at the car's place on screen. */
+/** When each ring leaves the car (ms): three rings 300 ms apart, each going out twice (1400 ms a pass). */
+export const RING_STARTS_MS = [0, 300, 600, 1400, 1700, 2000] as const;
+
+/** The rings at the car's place on screen, with a feel as each one leaves the car: a success with the first, a tick with the rest. */
 function Rings({ at }: { at: { x: number; y: number } }) {
+  useEffect(() => {
+    const timers = RING_STARTS_MS.map((ms, i) => setTimeout(() => (i === 0 ? haptics.success() : haptics.tick()), ms));
+    return () => timers.forEach(clearTimeout);
+  }, []);
   return (
     <View pointerEvents="none" style={[styles.rings, { left: at.x - 40, top: at.y - 40 }]} testID="parked-rings">
       <Ring delay={0} />
@@ -202,15 +210,18 @@ export function ParkedMapScreen() {
   if (!here && meters !== null && fix !== null && arrived(meters, fix.acc)) setHere(true);
   useEffect(() => {
     if (!here || car === null) return;
-    haptics.success();
     const map = mapRef.current;
-    if (map === null) return;
+    // The feel comes with the rings; with no map to put them on, a single success.
+    if (map === null) {
+      haptics.success();
+      return;
+    }
     map.animateToRegion({ latitude: car.lat, longitude: car.lng, latitudeDelta: WALK_MIN_DELTA * 0.6, longitudeDelta: (WALK_MIN_DELTA * 0.6) / Math.max(0.05, Math.cos((car.lat * Math.PI) / 180)) }, 500);
     setTimeout(() => {
       map
         .pointForCoordinate({ latitude: car.lat, longitude: car.lng })
         .then((pt) => setRingsAt({ x: pt.x, y: pt.y }))
-        .catch(() => {});
+        .catch(() => haptics.success());
     }, 560);
     // Once, as you reach the car.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -375,8 +386,9 @@ const styles = StyleSheet.create({
   done: { height: 44, paddingHorizontal: 22, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: DONE_GREEN, ...shadow },
   doneText: { color: '#FFFFFF', fontSize: 17, fontWeight: '600' },
   distance: { position: 'absolute', alignItems: 'flex-end' },
-  value: { fontSize: 48, lineHeight: 52, fontWeight: '700', letterSpacing: -1, fontVariant: ['tabular-nums'], textShadowRadius: 8, textShadowOffset: { width: 0, height: 0 } },
-  unit: { fontSize: 15, lineHeight: 18, fontWeight: '600', marginTop: -2, textShadowRadius: 6, textShadowOffset: { width: 0, height: 0 } },
+  // The hero italic (Barlow Semi Condensed ExtraBold Italic), as on the store screenshots; a little room on the right so the slant isn't clipped.
+  value: { fontFamily: fontFamilies.displayItalic, fontSize: 60, lineHeight: 64, letterSpacing: -1, fontVariant: ['tabular-nums'], paddingRight: 4, textShadowRadius: 8, textShadowOffset: { width: 0, height: 0 } },
+  unit: { fontFamily: fontFamilies.label, fontSize: 18, lineHeight: 22, letterSpacing: 0.5, marginTop: -4, paddingRight: 4, textShadowRadius: 6, textShadowOffset: { width: 0, height: 0 } },
   rings: { position: 'absolute', width: 80, height: 80 },
   ring: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 40, borderWidth: 3, borderColor: DONE_GREEN, backgroundColor: 'rgba(10,122,67,0.12)' },
 });
