@@ -70,6 +70,7 @@ import { enqueuePassengerRide } from '@/data/sync/queue';
 import type { AppStateLike } from '@/data/foreground';
 import { readWatchSpots } from '@/data/queries/spots';
 import { loadCarNames } from '@/features/carLink/carNames';
+import { clearCarLeft, nearerFix, saveCarLeft } from '@/features/parked/model';
 import { permitFinalizeDeps } from '@/features/permit/data';
 import { roadKind, roadTitle, WEATHER_TITLES, type RoadKind } from '@/features/weather/copy';
 import { moreSevere, type DangerAlert, type DangerKind } from '@/features/weather/danger';
@@ -595,6 +596,11 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
   /** Native's car-link "gone since" for the live drive (`carLink`), or null. */
   let carGoneSince: number | null = null;
   /**
+   * The open drive's car-link drop ("Where did I park?"): when the paired car or CarPlay went, and
+   * the phone's fix nearest then (`parked/model.ts` `nearerFix`), or null. Written as it settles.
+   */
+  let carDrop: { driveId: string; at: number; fix: { lat: number; lng: number; ts: number } | null } | null = null;
+  /**
    * A build with the car link: what the route held over the open drive (`carTally.ts`), from the read
    * as it opened; kept after it closes until the next drive opens. Null
    * for a drive replayed at a launch (nobody saw its route), or when the link could not be read.
@@ -768,9 +774,40 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
     }
   }
 
+  /**
+   * "Where did I park?": the paired car or CarPlay went in the open drive (native's "gone since"):
+   * the phone's newest fix then is where the car is, kept for the drive (`saveCarLeft`); later rows
+   * nearer the moment replace it (`onCarDropRow`). Back again mid-drive: the spot goes.
+   */
+  function noteCarDrop(goneSince: number | null, linked: boolean): void {
+    const snap = engine.snapshot();
+    const id = snap.clientTripId;
+    if (!persist || snap.status !== 'recording' || id === null) return;
+    if (goneSince === null) {
+      if (!linked || carDrop === null) return;
+      carDrop = null;
+      clearCarLeft(db, id).catch((e: unknown) => report(e, 'carLeft'));
+      return;
+    }
+    if (carDrop !== null && carDrop.driveId === id && carDrop.at === goneSince) return;
+    carDrop = { driveId: id, at: goneSince, fix: null };
+    if (lastFixAt !== null) keepCarDropFix(lastFixAt);
+  }
+
+  /** A fix of the open drive: kept for its car-link drop when it is nearer the moment. */
+  function keepCarDropFix(fix: { lat: number; lng: number; ts: number }): void {
+    const d = carDrop;
+    if (d === null) return;
+    const next = nearerFix(d.fix, fix, d.at);
+    if (next === d.fix || next === null) return;
+    d.fix = { lat: next.lat, lng: next.lng, ts: next.ts };
+    saveCarLeft(db, { driveId: d.driveId, at: d.at, lat: next.lat, lng: next.lng, fixAt: next.ts }).catch((e: unknown) => report(e, 'carLeft'));
+  }
+
   /** A report of the car link (a live `carLink` event, or a fresh read): the tally and the note. */
   function onCarLinkState(c: CarLinkState): void {
     carGoneSince = c.goneSince;
+    noteCarDrop(c.goneSince, c.linked);
     const t = carTally;
     if (t === null) return;
     t.observe(c, now());
@@ -1275,6 +1312,7 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
     places = persist ? await readPlaceSpots(db, (e) => report(e, 'parkingSpots')) : [];
     // A drive opens with the link as native has it now; the live `carLink` keeps it from here.
     carGoneSince = null;
+    carDrop = null;
     // The last drive's car tally and its note go: a new drive is under way.
     carTally = null;
     provenCars = new Set();
@@ -1286,6 +1324,7 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
     if (hasDetector && detect !== null && detect.available) {
       const link = await detect.carLinkState().catch(() => null);
       carGoneSince = link?.goneSince ?? null;
+      if (link !== null && !opts.quiet) noteCarDrop(link.goneSince, link.linked);
       // A drive replayed at a launch (`quiet`) was not seen live: no tally (its car comes from native's own record).
       if (carLink && link !== null && !opts.quiet) {
         try {
@@ -1864,6 +1903,7 @@ export function createDriveHost(deps: DriveHostDeps): DriveHost {
     const recording = snap.status === 'recording';
     if (recording) {
       if (row.gnssValid) lastFixAt = { lat: row.lat, lng: row.lng, ts: row.ts };
+      if (row.gnssValid && !opts.replay && carDrop !== null && carDrop.driveId === snap.clientTripId) keepCarDropFix(lastFixAt as { lat: number; lng: number; ts: number });
       if (carLink) {
         if (!opts.replay) {
           const speed = knownSpeed(row);

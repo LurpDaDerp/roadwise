@@ -37,6 +37,7 @@ import { CANCEL_KEY } from '@/drive/cancel';
 import { NOT_DRIVING_BUDGET_MS, NOT_DRIVING_KEY, readBudget } from '@/drive/notDriving';
 import type { Scheduler } from '@/drive/ticks';
 import { WAIT_COUNTDOWN_MS, WAIT_POPUP_MS, WAIT_TOTAL_MS } from '@/drive/waiting';
+import { PARKED_CAR_LEFT_KEY, readParkedSpot } from '@/features/parked/model';
 import { PLACES_KEY } from '@/features/places/model';
 import { answer, seriesBody, type StepValues } from '@/features/weather/__fixtures__/roadSeries';
 import type { DangerAlert } from '@/features/weather/danger';
@@ -2778,6 +2779,44 @@ describe('iOS: the car-link end (round 11)', () => {
     expect(h.host.snapshot()).toMatchObject({ status: 'idle', lastFinalized: { clientTripId: NATIVE, endCause: 'stopped' } });
     expect(h.source.captureEnds.at(-1)).toMatchObject({ automatic: true });
     expect((await createTripsRepo(db).get(NATIVE))?.ended_at).toBeLessThanOrEqual(T0 + 40_000);
+    await h.host.stop({ endOpenTrip: false });
+  });
+
+  test('"Where did I park?": the phone\'s fix nearest the moment the car went is kept for the drive, and is where the car is', async () => {
+    const h = buildIos();
+    await h.host.boot();
+    await h.detect.setArmed(true, 'user-1');
+    h.detect.wake();
+    await confirm(h, rows(40, { speedMps: 15 }));
+    // Standing, the phone's fix wanders a little each second: each row has its own place.
+    const parked = rows(30, { t0: T0 + 40_000, speedMps: 0 }).map((r, i) => ({ ...r, lng: r.lng + i * 1e-5 }));
+    await feedIos(h, parked.slice(0, 5));
+    h.detect.setCarGoneSince(T0 + 45_000);
+    await feedIos(h, parked.slice(5, 15));
+    expect(h.host.snapshot()).toMatchObject({ status: 'idle', lastFinalized: { clientTripId: NATIVE } });
+    const at = parked[5]!;
+    expect(at.ts).toBe(T0 + 45_000);
+    expect(await createSettingsRepo(db).get(PARKED_CAR_LEFT_KEY)).toEqual({ driveId: NATIVE, at: T0 + 45_000, lat: at.lat, lng: at.lng, fixAt: at.ts });
+    expect(await readParkedSpot(db, true)).toMatchObject({ driveId: NATIVE, lat: at.lat, lng: at.lng });
+    await h.host.stop({ endOpenTrip: false });
+  });
+
+  test('"Where did I park?": the car (CarPlay) back mid-drive takes the drive\'s disconnect spot away', async () => {
+    const h = buildIos();
+    await h.host.boot();
+    await h.detect.setArmed(true, 'user-1');
+    h.detect.wake();
+    await confirm(h, rows(40, { speedMps: 15 }));
+    const parked = rows(10, { t0: T0 + 40_000, speedMps: 0 });
+    await feedIos(h, parked.slice(0, 5));
+    h.detect.setCarGoneSince(T0 + 45_000);
+    await feedIos(h, parked.slice(5, 6));
+    expect(await createSettingsRepo(db).get(PARKED_CAR_LEFT_KEY)).toMatchObject({ driveId: NATIVE });
+    h.detect.setCarRoute([{ uid: 'carplay-1', name: 'CarPlay', type: 'carAudio' }]);
+    h.detect.setCarGoneSince(null);
+    await feedIos(h, parked.slice(6, 8));
+    await h.host.settled();
+    expect(await createSettingsRepo(db).get(PARKED_CAR_LEFT_KEY)).toBeNull();
     await h.host.stop({ endOpenTrip: false });
   });
 });

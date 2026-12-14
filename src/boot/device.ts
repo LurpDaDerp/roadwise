@@ -31,7 +31,7 @@ import { WEATHER_HOLD_KEY } from '@/drive/weatherWatch';
 import { PENDING_TERMS_KEY } from '@/features/auth/pendingTermsKey';
 import { CAR_NAMES_KEY, resetCarNames } from '@/features/carLink/carNames';
 import { EMERGENCY_CONTACTS_KEY } from '@/features/emergency/model';
-import { PARKED_DONE_KEY } from '@/features/parked/model';
+import { PARKED_CAR_LEFT_KEY, PARKED_DONE_KEY } from '@/features/parked/model';
 import { PLACE_NAMES_KEY, PLACES_KEY, PROMPT_DECLINED_KEY, PROMPT_OFF_KEY } from '@/features/places/model';
 import { ARE_YOU_DRIVING_KEY, DRIVE_RECAPS_KEY, DRIVE_STARTED_KEY } from '@/features/settings/notifications/localSwitches';
 import { QUIET_HOURS_KEY } from '@/features/settings/notifications/quietHours';
@@ -116,8 +116,9 @@ export const SIGN_OUT_SETTINGS: readonly string[] = [
   BREAK_KEY,
   // The drive that asked "Are you driving?".
   PASSENGER_ASKED_KEY,
-  // The drive whose "Where did I park?" was done, and an older build's stored parked spot.
+  // The drive whose "Where did I park?" was done, where the car disconnected, and an older build's stored parked spot.
   PARKED_DONE_KEY,
+  PARKED_CAR_LEFT_KEY,
   'parked.spot',
   // The last drive's weather answer (its 0.1° cell and time), kept for a relaunch mid-drive.
   WEATHER_HOLD_KEY,

@@ -14,7 +14,22 @@ import { PLACES_KEY } from '@/features/places/model';
 import { ThemeProvider } from '@/ui';
 
 import { parkedCopy } from '../copy';
-import { arrived, PARKED_DONE_KEY, readParkedSpot, spotFrom, walkDistance, walkRefit, walkRegion, WALK_MIN_DELTA } from '../model';
+import {
+  arrived,
+  CAR_LEFT_FIX_MS,
+  clearCarLeft,
+  nearerFix,
+  parseCarLeft,
+  PARKED_CAR_LEFT_KEY,
+  PARKED_DONE_KEY,
+  readParkedSpot,
+  saveCarLeft,
+  spotFrom,
+  walkDistance,
+  walkRefit,
+  walkRegion,
+  WALK_MIN_DELTA,
+} from '../model';
 import { HomeParkedCard, PARKED_MAP_HREF } from '../ParkedCard';
 
 let mockFinalized: unknown = null;
@@ -133,6 +148,56 @@ describe('from Settings', () => {
     await createSettingsRepo(db).set(PARKED_DONE_KEY, ID);
     expect(await readParkedSpot(db)).toBeNull();
     expect(await readParkedSpot(db, true)).toMatchObject({ lat: 47.61012, lng: -122.33011, driveId: ID });
+  });
+});
+
+describe('where the car disconnected', () => {
+  const left = { driveId: ID, at: NOW - 3_590_000, lat: 47.6105, lng: -122.3305, fixAt: NOW - 3_590_500 };
+
+  test('saved in the latest kept drive: the car is there, not at the drive’s end (Home’s card and Settings)', async () => {
+    await createTripsRepo(db).insert(drive(), NOW);
+    await saveCarLeft(db, left);
+    expect(await readParkedSpot(db)).toMatchObject({ driveId: ID, lat: 47.6105, lng: -122.3305, label: 'Capitol Hill' });
+    expect(await readParkedSpot(db, true)).toMatchObject({ lat: 47.6105, lng: -122.3305 });
+  });
+
+  test('a later kept drive without one: that drive’s end; a later drive cancelled as "Not driving" leaves the spot', async () => {
+    const trips = createTripsRepo(db);
+    await trips.insert(drive(), NOW);
+    await saveCarLeft(db, left);
+    await trips.insert(drive({ client_trip_id: 'cancelled', status: 'not_driving', ended_at: NOW - 60_000, end_lat_full: 47.7, end_lng_full: -122.4 }), NOW);
+    expect(await readParkedSpot(db, true)).toMatchObject({ driveId: ID, lat: 47.6105 });
+    await trips.insert(drive({ client_trip_id: 'next', ended_at: NOW - 30_000 }), NOW);
+    expect(await readParkedSpot(db, true)).toMatchObject({ driveId: 'next', lat: 47.61012, lng: -122.33011 });
+  });
+
+  test('a disconnect at Home counts as Home', async () => {
+    await createSettingsRepo(db).set(PLACES_KEY, [{ ...HOME, lat: 47.6105, lng: -122.3305 }]);
+    await createTripsRepo(db).insert(drive(), NOW);
+    await saveCarLeft(db, left);
+    expect(await readParkedSpot(db)).toBeNull();
+  });
+
+  test('cleared only for its own drive; a stored value that is not one is ignored', async () => {
+    await saveCarLeft(db, left);
+    await clearCarLeft(db, 'other');
+    expect(await createSettingsRepo(db).get(PARKED_CAR_LEFT_KEY)).toEqual(left);
+    await clearCarLeft(db, ID);
+    expect(await createSettingsRepo(db).get(PARKED_CAR_LEFT_KEY)).toBeNull();
+    expect(parseCarLeft(left)).toEqual(left);
+    expect(parseCarLeft({ ...left, lat: 91 })).toBeNull();
+    expect(parseCarLeft({ ...left, driveId: '' })).toBeNull();
+    expect(parseCarLeft('x')).toBeNull();
+  });
+
+  test('the fix kept is the one nearest the moment, within 15 s of it', () => {
+    const at = 100_000;
+    const a = { ts: at - 3_000 };
+    const b = { ts: at + 1_000 };
+    expect(nearerFix(null, a, at)).toBe(a);
+    expect(nearerFix(a, b, at)).toBe(b);
+    expect(nearerFix(b, a, at)).toBe(b);
+    expect(nearerFix(null, { ts: at + CAR_LEFT_FIX_MS + 1 }, at)).toBeNull();
   });
 });
 
