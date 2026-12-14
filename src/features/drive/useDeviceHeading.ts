@@ -92,7 +92,7 @@ export function tickHeading(f: HeadingFilter): HeadingFilter {
  * The phone's heading stream: expo-location's on iOS, `PhoneHeading`'s on Android (which has no
  * error stream: it either starts or rejects).
  */
-function watchPhoneHeading(onReading: (h: HeadingReading) => void, onError: (reason: string) => void): Promise<{ remove(): void }> {
+export function watchPhoneHeading(onReading: (h: HeadingReading) => void, onError: (reason: string) => void): Promise<{ remove(): void }> {
   if (Platform.OS === 'android') return PhoneHeading.watch(onReading);
   return Location.watchHeadingAsync(onReading, onError);
 }

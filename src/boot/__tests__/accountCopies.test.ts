@@ -83,7 +83,7 @@ const aSettings: Record<string, unknown> = {
   'home.setupGoalsHidden': ['permit', 'contacts'],
   'home.carCardDismissed': true,
   'home.wrappedCardDismissed': '2026-11',
-  'parked.spot': { lat: 47.6612, lng: -122.3046, at: 1_765_000_000_000 },
+  'parked.done': '0f8fad5b-d9cb-469f-a165-708677289501',
 };
 
 /** What is never copied, whoever's it is. */

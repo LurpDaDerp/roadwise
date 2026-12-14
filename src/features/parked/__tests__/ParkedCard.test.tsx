@@ -1,27 +1,27 @@
 /**
- * "Where you parked" on Home: the stored spot's card (label and time, Walk back, the ✕ top right),
- * gone on ✕, once a later drive is kept, after 3 days and during a drive, the same on Android (web
- * has none); the spot's parse and the host's signal.
+ * "Where did I park?" on Home: the latest kept drive's end, when it is away from the saved Home
+ * (label and time, a tap opens the map, the ✕ top right closes it for that drive), never during a
+ * drive (web has none); the pure rules under it.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 
 import { createSqlJsDb } from '@/data/db/__fixtures__/sqljsDriver';
-import { createSettingsRepo, createTripsRepo, migrate, type Db } from '@/data/db';
+import { createSettingsRepo, createTripsRepo, migrate, type Db, type NewTrip } from '@/data/db';
 import { DataProvider } from '@/data/queries/context';
 import { formatWhen } from '@/features/drives/format';
+import { PLACES_KEY } from '@/features/places/model';
 import { ThemeProvider } from '@/ui';
 
 import { parkedCopy } from '../copy';
-import { PARKED_KEY, PARKED_MAX_AGE_MS, parkedExpired, parseParkedSpot, writeParkedSpot, type ParkedSpot } from '../model';
-import { HomeParkedCard } from '../ParkedCard';
+import { arrived, PARKED_DONE_KEY, readParkedSpot, spotFrom, walkDistance, walkRefit, walkRegion, WALK_MIN_DELTA } from '../model';
+import { HomeParkedCard, PARKED_MAP_HREF } from '../ParkedCard';
 
-const mockWalk = jest.fn(async () => true);
-jest.mock('@/features/navigation/apps', () => ({ openWalkingDirections: (...a: unknown[]) => mockWalk(...(a as [])) }));
-jest.mock('@/features/navigation/prefs', () => ({ readNavApp: async () => 'google_maps' }));
 let mockFinalized: unknown = null;
 jest.mock('@/drive/useDrive', () => ({ useDrive: (sel: (s: { lastFinalized: unknown }) => unknown) => sel({ lastFinalized: mockFinalized }) }));
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush }),
   useFocusEffect: (fn: () => void | (() => void)) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the real React inside a mock factory
     const { useEffect } = require('react') as typeof import('react');
@@ -30,21 +30,34 @@ jest.mock('expo-router', () => ({
 }));
 
 const NOW = 1_800_000_000_000;
-const spot: ParkedSpot = { lat: 47.61, lng: -122.33, parkedAt: NOW - 3600_000, label: 'Capitol Hill', driveId: '0f8fad5b-d9cb-469f-a165-70867728950e' };
+const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const HOME = { id: 'home', kind: 'home', name: 'Home', address: '1 Main St', area: '', lat: 47.66, lng: -122.3 };
 
 let db: Db;
-let now = NOW;
 beforeEach(async () => {
   db = await createSqlJsDb();
   await migrate(db);
-  now = NOW;
-  mockWalk.mockClear();
   mockFinalized = null;
+  mockPush.mockClear();
+});
+
+const drive = (over: Partial<NewTrip> = {}): NewTrip => ({
+  client_trip_id: ID,
+  started_at: NOW - 4_000_000,
+  ended_at: NOW - 3_600_000,
+  tz: 'UTC',
+  status: 'scored',
+  end_lat: 47.6101,
+  end_lng: -122.3301,
+  end_lat_full: 47.61012,
+  end_lng_full: -122.33011,
+  to_label: 'Capitol Hill',
+  ...over,
 });
 
 const ui = (hidden = false) => (
   <ThemeProvider>
-    <DataProvider db={db} now={() => now}>
+    <DataProvider db={db} now={() => NOW}>
       <HomeParkedCard hidden={hidden} />
     </DataProvider>
   </ThemeProvider>
@@ -54,104 +67,103 @@ const settle = async () => {
 };
 
 describe("Home's card", () => {
-  test('the spot: its label and time, Walk back opens walking directions to it, the ✕ top right closes it for good', async () => {
-    await writeParkedSpot(db, spot);
+  test('the last drive away from Home: its label and time, a tap opens the map, the ✕ closes it for that drive', async () => {
+    await createTripsRepo(db).insert(drive(), NOW);
     await render(ui());
     await waitFor(() => expect(screen.getByTestId('home-parked')).toBeTruthy());
     expect(screen.getByText(parkedCopy.title)).toBeTruthy();
-    expect(screen.getByTestId('home-parked-line')).toHaveTextContent(`Capitol Hill · ${formatWhen(spot.parkedAt)}`);
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('home-parked-walk'));
-    });
-    await settle();
-    expect(mockWalk).toHaveBeenCalledWith('google_maps', { lat: spot.lat, lng: spot.lng });
-    expect(screen.getByTestId('home-parked-dismiss')).toHaveStyle({ alignSelf: 'flex-start' });
+    expect(screen.getByTestId('home-parked-line')).toHaveTextContent(`Capitol Hill · ${formatWhen(NOW - 3_600_000)}`);
+    fireEvent.press(screen.getByTestId('home-parked'));
+    expect(mockPush).toHaveBeenCalledWith(PARKED_MAP_HREF);
     await act(async () => {
       fireEvent.press(screen.getByTestId('home-parked-dismiss'));
     });
     await settle();
     expect(screen.queryByTestId('home-parked')).toBeNull();
-    expect(await createSettingsRepo(db).get(PARKED_KEY)).toBeNull();
+    expect(await createSettingsRepo(db).get(PARKED_DONE_KEY)).toBe(ID);
   });
 
-  test('with no label, the time alone', async () => {
-    await writeParkedSpot(db, { ...spot, label: null });
+  test('never when the last drive ended at Home, by its saved place or within 40 m of it', async () => {
+    await createTripsRepo(db).insert(drive({ to_place: 'home' }), NOW);
+    expect(await readParkedSpot(db)).toBeNull();
+    await createTripsRepo(db).update(ID, { to_place: null });
+    expect(await readParkedSpot(db)).not.toBeNull();
+    await createSettingsRepo(db).set(PLACES_KEY, [{ ...HOME, lat: 47.6103, lng: -122.3301 }]);
+    expect(await readParkedSpot(db)).toBeNull();
+    await createSettingsRepo(db).set(PLACES_KEY, [HOME]);
     await render(ui());
-    await waitFor(() => expect(screen.getByTestId('home-parked-line')).toHaveTextContent(formatWhen(spot.parkedAt)));
-    expect(screen.getByTestId('home-parked-line')).not.toHaveTextContent(/·.*·.*·/);
-  });
-
-  test('shows when the host stores a spot while Home is on screen', async () => {
-    await render(ui());
-    await settle();
-    expect(screen.queryByTestId('home-parked')).toBeNull();
-    await act(async () => writeParkedSpot(db, spot));
     await waitFor(() => expect(screen.getByTestId('home-parked')).toBeTruthy());
   });
 
-  test('gone after 3 days, and the stored spot with it', async () => {
-    await writeParkedSpot(db, { ...spot, parkedAt: NOW - PARKED_MAX_AGE_MS - 1 });
-    await render(ui());
-    await settle();
-    expect(screen.queryByTestId('home-parked')).toBeNull();
-    expect(await createSettingsRepo(db).get(PARKED_KEY)).toBeNull();
-  });
-
-  test('gone once a later drive is kept (one stored at a launch included); a passenger ride or a drive still recording is no later drive', async () => {
-    await writeParkedSpot(db, spot);
+  test('the latest kept drive decides: a passenger ride or a drive still recording never does', async () => {
     const trips = createTripsRepo(db);
-    await trips.insert({ client_trip_id: 'rec', started_at: spot.parkedAt + 60_000, tz: 'UTC', status: 'recording' }, NOW);
-    await trips.insert({ client_trip_id: 'ride', started_at: spot.parkedAt + 60_000, tz: 'UTC', status: 'not_driving' }, NOW);
-    await trips.insert({ client_trip_id: 'old', started_at: spot.parkedAt - 600_000, tz: 'UTC', status: 'scored' }, NOW);
-    const first = await render(ui());
-    await waitFor(() => expect(screen.getByTestId('home-parked')).toBeTruthy());
-    first.unmount();
-    await trips.insert({ client_trip_id: 'next', started_at: spot.parkedAt + 120_000, tz: 'UTC', status: 'pending' }, NOW);
-    await render(ui());
-    await settle();
-    expect(screen.queryByTestId('home-parked')).toBeNull();
-    expect(await createSettingsRepo(db).get(PARKED_KEY)).toBeNull();
+    await trips.insert(drive(), NOW);
+    await trips.insert(drive({ client_trip_id: 'ride', status: 'not_driving', ended_at: NOW - 60_000, to_place: 'home' }), NOW);
+    await trips.insert(drive({ client_trip_id: 'rec', status: 'recording', ended_at: null }), NOW);
+    expect((await readParkedSpot(db))?.driveId).toBe(ID);
+    await trips.insert(drive({ client_trip_id: 'next', ended_at: NOW - 30_000, to_place: 'home' }), NOW);
+    expect(await readParkedSpot(db)).toBeNull();
   });
 
-  test('never during a drive; on Android as on iPhone, Walk back included; never on web', async () => {
-    await writeParkedSpot(db, spot);
-    const during = await render(ui(true));
+  test('never during a drive', async () => {
+    await createTripsRepo(db).insert(drive(), NOW);
+    await render(ui(true));
     await settle();
     expect(screen.queryByTestId('home-parked')).toBeNull();
-    during.unmount();
-    const os = Platform.OS;
-    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+  });
+
+  // Android runs the same card (its one platform check is iPhone or Android, not web).
+  test('never on web', async () => {
+    await createTripsRepo(db).insert(drive(), NOW);
+    const was = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'web', configurable: true });
     try {
-      const android = await render(ui());
-      await waitFor(() => expect(screen.getByTestId('home-parked-line')).toHaveTextContent(`Capitol Hill · ${formatWhen(spot.parkedAt)}`));
-      fireEvent.press(screen.getByTestId('home-parked-walk'));
-      await waitFor(() => expect(mockWalk).toHaveBeenCalledWith('google_maps', { lat: spot.lat, lng: spot.lng }));
-      android.unmount();
-      Object.defineProperty(Platform, 'OS', { value: 'web', configurable: true });
       await render(ui());
       await settle();
       expect(screen.queryByTestId('home-parked')).toBeNull();
     } finally {
-      Object.defineProperty(Platform, 'OS', { value: os, configurable: true });
+      Object.defineProperty(Platform, 'OS', { value: was, configurable: true });
     }
   });
 });
 
-describe('the spot', () => {
-  test('parsed defensively', () => {
-    expect(parseParkedSpot(spot)).toEqual(spot);
-    expect(parseParkedSpot({ ...spot, label: '  ' })).toEqual({ ...spot, label: null });
-    expect(parseParkedSpot({ ...spot, lat: 91 })).toBeNull();
-    expect(parseParkedSpot({ ...spot, lng: Number.NaN })).toBeNull();
-    expect(parseParkedSpot({ ...spot, driveId: '' })).toBeNull();
-    expect(parseParkedSpot('x')).toBeNull();
-    expect(parseParkedSpot(null)).toBeNull();
+describe('the rules', () => {
+  const row = { client_trip_id: ID, ended_at: 5, end_lat_full: 47.61012, end_lng_full: -122.33011, end_lat: 47.6101, end_lng: -122.3301, to_place: null, to_label: ' Pike St ' };
+
+  test('the spot: the full end point first, the label trimmed; none without a point or once done', () => {
+    expect(spotFrom(row, null, null)).toEqual({ lat: 47.61012, lng: -122.33011, parkedAt: 5, label: 'Pike St', driveId: ID });
+    expect(spotFrom({ ...row, end_lat_full: null, end_lng_full: null }, null, null)).toMatchObject({ lat: 47.6101, lng: -122.3301 });
+    expect(spotFrom({ ...row, end_lat_full: null, end_lat: null }, null, null)).toBeNull();
+    expect(spotFrom(row, null, ID)).toBeNull();
+    expect(spotFrom(null, null, null)).toBeNull();
   });
 
-  test('expired after 3 days, or dated in the future', () => {
-    expect(parkedExpired(spot, NOW)).toBe(false);
-    expect(parkedExpired({ ...spot, parkedAt: NOW - PARKED_MAX_AGE_MS }, NOW)).toBe(false);
-    expect(parkedExpired({ ...spot, parkedAt: NOW - PARKED_MAX_AGE_MS - 1 }, NOW)).toBe(true);
-    expect(parkedExpired({ ...spot, parkedAt: NOW + 120_000 }, NOW)).toBe(true);
+  test('at the car: within 20 ft, or within 12 m when the fix is no sharper', () => {
+    expect(arrived(6, 30)).toBe(true);
+    expect(arrived(9, 5)).toBe(false);
+    expect(arrived(9, 10)).toBe(true);
+    expect(arrived(13, 30)).toBe(false);
+  });
+
+  test('the distance in feet then miles, metres then kilometres', () => {
+    expect(walkDistance(10, 'mi')).toEqual({ value: '33', unit: 'ft', unitWord: 'feet' });
+    expect(walkDistance(100, 'mi')).toMatchObject({ value: '330', unit: 'ft' });
+    expect(walkDistance(400, 'mi')).toMatchObject({ value: '0.2', unit: 'mi' });
+    expect(walkDistance(25_000, 'mi')).toMatchObject({ value: '16', unit: 'mi' });
+    expect(walkDistance(42.4, 'km')).toEqual({ value: '42', unit: 'm', unitWord: 'meters' });
+    expect(walkDistance(456, 'km')).toMatchObject({ value: '460', unit: 'm' });
+    expect(walkDistance(1500, 'km')).toMatchObject({ value: '1.5', unit: 'km' });
+  });
+
+  test('the map keeps you and the car in view, never closer than its floor, and moves only on a real change', () => {
+    const car = { lat: 47.61, lng: -122.33 };
+    const near = walkRegion({ lat: 47.61001, lng: -122.33 }, car);
+    expect(near.latitudeDelta).toBe(WALK_MIN_DELTA);
+    const far = walkRegion({ lat: 47.62, lng: -122.33 }, car);
+    expect(far.latitudeDelta).toBeCloseTo(0.026, 5);
+    expect(far.latitude).toBeCloseTo(47.615, 6);
+    expect(walkRefit(null, far)).toBe(true);
+    expect(walkRefit(far, walkRegion({ lat: 47.6199, lng: -122.33 }, car))).toBe(false);
+    expect(walkRefit(far, walkRegion({ lat: 47.615, lng: -122.33 }, car))).toBe(true);
   });
 });

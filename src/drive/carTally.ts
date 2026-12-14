@@ -4,11 +4,10 @@
 // `carLink` event and a fresh read when RoadWise comes to the front or the drive closes, each at the
 // host's clock. From that it keeps, per output (by uid), when it was connected; whether a paired
 // car, any CarPlay or any Bluetooth or CarPlay output at all was on the route; and when the last
-// paired car left it. Three things read it:
+// paired car left it. Two things read it:
 // - the drive's car (`tag`): the paired car connected longest, when it was connected for at least
 //   half the drive (its start to its end), named as the route last named it;
-// - "Are you driving?" (`passengerCheck.ts`): a drive whose route never held a car or any audio;
-// - "Where you parked" (`parkedWatch.ts`): when the paired car left the route.
+// - "Are you driving?" (`passengerCheck.ts`): a drive whose route never held a car or any audio.
 // Which outputs are paired is read from the newest report (a car paired or forgotten mid-drive
 // counts as it stands then).
 import type { CarLinkState, CarOutput, PairedCar } from '@drive-sense';
@@ -136,7 +135,7 @@ export function createCarTally(state: CarLinkState, at: number, creditFrom: numb
         if (ms > 0 && (best === null || ms > best.ms)) best = { car, ms };
       }
       if (best === null || best.ms < CAR_TAG_SHARE_MIN * (to - from)) return null;
-      return { uid: best.car.uid, name: outputName({ name: names.get(best.car.uid) ?? best.car.name, type: best.car.type }) };
+      return { uid: best.car.uid, name: outputName({ uid: best.car.uid, name: names.get(best.car.uid) ?? best.car.name, type: best.car.type }) };
     },
   };
 }

@@ -29,8 +29,9 @@ import { NOT_DRIVING_KEY } from '@/drive/notDriving';
 import { PASSENGER_ASKED_KEY } from '@/drive/passengerCheck';
 import { WEATHER_HOLD_KEY } from '@/drive/weatherWatch';
 import { PENDING_TERMS_KEY } from '@/features/auth/pendingTermsKey';
+import { CAR_NAMES_KEY, resetCarNames } from '@/features/carLink/carNames';
 import { EMERGENCY_CONTACTS_KEY } from '@/features/emergency/model';
-import { PARKED_KEY } from '@/features/parked/model';
+import { PARKED_DONE_KEY } from '@/features/parked/model';
 import { PLACE_NAMES_KEY, PLACES_KEY, PROMPT_DECLINED_KEY, PROMPT_OFF_KEY } from '@/features/places/model';
 import { ARE_YOU_DRIVING_KEY, DRIVE_RECAPS_KEY, DRIVE_STARTED_KEY } from '@/features/settings/notifications/localSwitches';
 import { QUIET_HOURS_KEY } from '@/features/settings/notifications/quietHours';
@@ -113,9 +114,11 @@ export const SIGN_OUT_SETTINGS: readonly string[] = [
   DROP_NOTICE_KEY,
   NOT_DRIVING_KEY,
   BREAK_KEY,
-  // The drive that asked "Are you driving?", and where the car was parked (a build with the car link).
+  // The drive that asked "Are you driving?".
   PASSENGER_ASKED_KEY,
-  PARKED_KEY,
+  // The drive whose "Where did I park?" was done, and an older build's stored parked spot.
+  PARKED_DONE_KEY,
+  'parked.spot',
   // The last drive's weather answer (its 0.1° cell and time), kept for a relaunch mid-drive.
   WEATHER_HOLD_KEY,
   // The weather heads-up switch, and this phone's copy of the driver's quiet hours.
@@ -123,6 +126,8 @@ export const SIGN_OUT_SETTINGS: readonly string[] = [
   QUIET_HOURS_KEY,
   // "Only with my car" (Settings › Your car): it goes with the paired cars, which native's wipe takes.
   CAR_ONLY_KEY,
+  // The names the driver gave the paired cars.
+  CAR_NAMES_KEY,
   // The switches for the notifications this phone posts itself (Settings › Notifications).
   DRIVE_STARTED_KEY,
   DRIVE_RECAPS_KEY,
@@ -248,6 +253,7 @@ export async function wipeForSignOut(db: Db, deps: Pick<DeviceOwnerDeps, 'detect
     // of retries but never refused included) stays for the next sign-in.
     await tx.execute("DELETE FROM sync_queue WHERE status = 'done' OR (status = 'failed' AND next_attempt_at = ?)", [REFUSED_NEVER]);
   });
+  resetCarNames();
   // Share images a crash left (each carries a whole route) leave with the drives.
   sweepShareImages();
   // The cached lists and stats would otherwise show the drives that just left until they went stale.

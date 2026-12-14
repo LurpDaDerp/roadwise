@@ -4,6 +4,7 @@
 // for both.
 import type { CarLinkState, CarOutput } from '@drive-sense';
 
+import { carNameFor } from './carNames';
 import { carCopy } from './copy';
 
 /** Home's "Is <name> your car?" card was closed, for good (cleared at sign-out with the other device settings). */
@@ -20,8 +21,9 @@ export const SUGGEST_DRIVES = 2;
  */
 export const ANDROID_AUTO_UID = 'android-auto';
 
-/** The name the screens show: the phone's own name for it, or its kind. */
-export const outputName = (o: Pick<CarOutput, 'name' | 'type'>): string => (o.name.trim() !== '' ? o.name.trim() : carCopy.unnamed(o.type));
+/** The name the screens show: the driver's name for the car (`carNames.ts`), else the phone's own name for it, else its kind. */
+export const outputName = (o: Pick<CarOutput, 'name' | 'type'> & { uid?: string }): string =>
+  carNameFor(o.uid) ?? (o.name.trim() !== '' ? o.name.trim() : carCopy.unnamed(o.type));
 
 /** The kind line under a name: Bluetooth, CarPlay or Android Auto; "Any car with Android Auto" for Android Auto listed alone (its name already says Android Auto). */
 export const outputKind = (o: Pick<CarOutput, 'uid' | 'type'>): string => (o.uid === ANDROID_AUTO_UID ? carCopy.anyCar : carCopy.kind(o.type));

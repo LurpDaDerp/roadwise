@@ -28,7 +28,7 @@ import { BLUETOOTH_ANSWERED_KEY } from '@/core/permissions/carBluetooth';
 import { BREAK_KEY } from '@/drive/breakWatch';
 import { NOT_DRIVING_KEY } from '@/drive/notDriving';
 import { PASSENGER_ASKED_KEY } from '@/drive/passengerCheck';
-import { PARKED_KEY } from '@/features/parked/model';
+import { PARKED_DONE_KEY } from '@/features/parked/model';
 import { EMERGENCY_CONTACTS_KEY } from '@/features/emergency/model';
 import { ARE_YOU_DRIVING_KEY, DRIVE_RECAPS_KEY, DRIVE_STARTED_KEY } from '@/features/settings/notifications/localSwitches';
 
@@ -180,13 +180,13 @@ test('a sign-out takes the emergency contacts with it', async () => {
   for (const key of keys) expect(await settings.get(key)).toBeNull();
 });
 
-test('a sign-out takes the parked spot and the asked "Are you driving?"; any wipe keeps the Bluetooth answer of the phone', async () => {
+test('a sign-out takes the found parked spot and the asked "Are you driving?"; any wipe keeps the Bluetooth answer of the phone', async () => {
   const settings = createSettingsRepo(db);
-  await settings.set(PARKED_KEY, { lat: 1, lng: 2, parkedAt: 3, label: null, driveId: 'x' });
+  await settings.set(PARKED_DONE_KEY, 'x');
   await settings.set(PASSENGER_ASKED_KEY, 'x');
   await settings.set(BLUETOOTH_ANSWERED_KEY, true);
   await wipeForSignOut(db);
-  expect(await settings.get(PARKED_KEY)).toBeNull();
+  expect(await settings.get(PARKED_DONE_KEY)).toBeNull();
   expect(await settings.get(PASSENGER_ASKED_KEY)).toBeNull();
   expect(await settings.get(BLUETOOTH_ANSWERED_KEY)).toBe(true);
   setAutoDetectRuntime(null);

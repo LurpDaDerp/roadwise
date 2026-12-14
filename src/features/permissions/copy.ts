@@ -178,7 +178,7 @@ export function rowDetail(id: PermissionId, state: PermState, c: CopyCtx): strin
       if (state.kind === 'missing' && state.reason === 'servicesOff') {
         return ios ? 'Location Services are off. Turn them on in Settings › Privacy & Security › Location Services.' : "Location Services are off, so drives can't record.";
       }
-      return on ? 'RoadWise can record your drives.' : "Without it, RoadWise can't record drives.";
+      return on ? 'RoadWise can record your drives and show where you parked.' : "Without it, RoadWise can't record drives.";
     case 'precise':
       return on ? 'RoadWise measures speed and distance accurately.' : "Drives can't record with approximate location.";
     case 'locationAlways':

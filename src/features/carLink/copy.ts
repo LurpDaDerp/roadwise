@@ -41,7 +41,9 @@ export const carCopy = {
     connected: 'Connected',
     forget: 'Forget car',
     forgetLabel: (name: string) => `Forget ${name}`,
-    note: 'With your car paired, drives start and end on time, passenger rides are spotted, and RoadWise remembers where you parked. Your audio isn’t affected.',
+    note: 'With your car paired, drives start and end on time, passenger rides are spotted, and it’s easier to find where you parked. Your audio isn’t affected.',
+    /** "Name your car": the driver's own name for each paired car. */
+    name: { title: 'Name your car' },
     failed: 'That didn’t work. Try again.',
     /** "Only with my car": automatic drives start only with the paired car connected. */
     carOnly: {
@@ -60,7 +62,7 @@ export const carCopy = {
     askTitle: (name: string) => `Is ${name} your car?`,
     /** Android only: the suggestion is Android Auto listed alone (`ANDROID_AUTO_UID`). */
     askAnyCar: 'Do you drive with Android Auto?',
-    askBody: 'It was connected during your recent drives. Pair it to start drives sooner.',
+    askBody: 'It was connected during your recent drives. Pair it to start drives sooner and find where you parked.',
     use: 'Use it',
     notMine: 'Not my car',
   },

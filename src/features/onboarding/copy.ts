@@ -88,7 +88,7 @@ export const onboardingCopy = {
   location: {
     ios: {
       title: 'Let RoadWise notice your drives',
-      body: 'RoadWise uses your location to record your drives, even when the app is closed, and to check the weather.',
+      body: 'RoadWise uses your location to record your drives, even when the app is closed, check the weather, and show where you parked.',
       steps: 'Your iPhone asks twice.',
       promise: 'Your drives stay in your RoadWise account and are never sold',
       /** Opens the system alert (see `permissions`). */
@@ -104,7 +104,7 @@ export const onboardingCopy = {
     },
     android: {
       title: 'Let RoadWise notice your drives',
-      body: 'RoadWise uses your location to record your drives, even when the app is closed, and to check the weather.',
+      body: 'RoadWise uses your location to record your drives, even when the app is closed, check the weather, and show where you parked.',
       steps: 'Your phone asks twice. Choose "While using the app", then "Allow all the time".',
       promise: 'Your drives stay in your RoadWise account and are never sold',
       allow: 'Allow location',

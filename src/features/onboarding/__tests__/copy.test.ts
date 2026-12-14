@@ -91,7 +91,7 @@ describe('onboarding copy', () => {
   it('says why each permission is asked, in one line where it is asked', () => {
     expect(onboardingCopy.location.ios.steps).toBe('Your iPhone asks twice.');
     expect(onboardingCopy.location.android.body).toBe(
-      'RoadWise uses your location to record your drives, even when the app is closed, and to check the weather.'
+      'RoadWise uses your location to record your drives, even when the app is closed, check the weather, and show where you parked.'
     );
     expect(onboardingCopy.notifications.android).toBe('They also show your drive on the lock screen.');
     expect(onboardingCopy.location.ios.approximate).toBe('Location is set to approximate, so drives can\'t record. Turn on Precise Location in Settings.');

@@ -18,7 +18,6 @@ import { createDriveHost } from '@/drive/host';
 import { PASSENGER_ASKED_KEY } from '@/drive/passengerCheck';
 import type { PassengerNotePort } from '@/drive/passengerNote';
 import type { Scheduler } from '@/drive/ticks';
-import { PARKED_KEY, readParkedSpot, writeParkedSpot } from '@/features/parked/model';
 
 const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const NATIVE = '11111111-1111-4111-8111-111111111111';
@@ -421,186 +420,7 @@ describe('"Are you driving?"', () => {
   });
 });
 
-describe('"Where you parked"', () => {
-  /** A drive in the paired car, then 10 s stopped. */
-  async function driveAndStop(h: I): Promise<void> {
-    await pair(h, civic);
-    await start(h);
-    await feedIos(h, rows(60, { t0: T0 + 40_000, speedMps: 15 }));
-    await feedIos(h, rows(10, { t0: T0 + 100_000, speedMps: 0 }));
-  }
-
-  test('stored after the car left the route stopped and the driver walked away for a minute', async () => {
-    const h = buildIos();
-    await driveAndStop(h);
-    h.detect.setCarRoute([]);
-    await feedIos(h, rows(3, { t0: T0 + 110_000, speedMps: 0 }));
-    await h.host.end();
-    clock += 5_000;
-    activity(h, 'walking');
-    await h.host.settled();
-    expect(await readParkedSpot(db)).toBeNull();
-    clock += 60_000;
-    h.scheduler.fire();
-    await h.host.settled();
-    h.scheduler.fire();
-    await h.host.settled();
-    await flush();
-    const spot = await readParkedSpot(db);
-    const trip = await createTripsRepo(db).get(NATIVE);
-    expect(spot).toMatchObject({ driveId: NATIVE, parkedAt: trip?.ended_at, label: trip?.to_label ?? null });
-    expect(spot?.lat).toBeCloseTo(trip?.end_lat ?? 0, 3);
-    expect(h.errors).toEqual([]);
-    await h.host.stop({ endOpenTrip: false });
-  });
-
-  test('a watch still pending at a sign-out is dropped: the spot is not written after the wipe, nor after signing in again', async () => {
-    const h = buildIos();
-    await driveAndStop(h);
-    h.detect.setCarRoute([]);
-    await feedIos(h, rows(3, { t0: T0 + 110_000, speedMps: 0 }));
-    await h.host.end();
-    clock += 5_000;
-    activity(h, 'walking');
-    await h.host.settled();
-    expect(await readParkedSpot(db)).toBeNull();
-    await h.host.suspendForSignOut();
-    // The sign-out wipe takes the key (the watch was still pending, so there is nothing yet).
-    await createSettingsRepo(db).remove(PARKED_KEY);
-    for (let i = 0; i < 3; i += 1) {
-      clock += 60_000;
-      h.scheduler.fire();
-      await h.host.settled();
-    }
-    await flush();
-    expect(await readParkedSpot(db)).toBeNull();
-    await h.host.signedInAgain();
-    for (let i = 0; i < 3; i += 1) {
-      clock += 60_000;
-      h.scheduler.fire();
-      await h.host.settled();
-    }
-    await flush();
-    expect(await readParkedSpot(db)).toBeNull();
-    await h.host.stop({ endOpenTrip: false });
-  });
-
-  test('the car may leave up to 30 s after the end; later, or car motion after, or no walk: nothing', async () => {
-    const h = buildIos();
-    await driveAndStop(h);
-    await h.host.end();
-    clock += 20_000;
-    h.detect.setCarRoute([]);
-    clock += 2_000;
-    activity(h, 'walking');
-    await h.host.settled();
-    clock += 60_000;
-    h.scheduler.fire();
-    await h.host.settled();
-    await flush();
-    expect(await readParkedSpot(db)).not.toBeNull();
-    await h.host.stop({ endOpenTrip: false });
-
-    for (const variant of ['late', 'automotive', 'still'] as const) {
-      db = await createSqlJsDb();
-      await migrate(db);
-      await createSettingsRepo(db).set('device.lastUserId', 'user-1');
-      clock = T0;
-      const v = buildIos();
-      await driveAndStop(v);
-      await v.host.end();
-      clock += variant === 'late' ? 31_000 : 1_000;
-      v.detect.setCarRoute([]);
-      clock += 2_000;
-      activity(v, variant === 'still' ? 'stationary' : 'walking');
-      if (variant === 'automotive') {
-        clock += 20_000;
-        activity(v, 'automotive', 'medium');
-      }
-      await v.host.settled();
-      for (let i = 0; i < 6; i += 1) {
-        clock += 60_000;
-        v.scheduler.fire();
-        await v.host.settled();
-      }
-      await flush();
-      expect({ variant, spot: await readParkedSpot(db) }).toEqual({ variant, spot: null });
-      await v.host.stop({ endOpenTrip: false });
-    }
-  });
-
-  test('not when the car was moving as it left the route', async () => {
-    const h = buildIos();
-    await pair(h, civic);
-    await start(h);
-    await feedIos(h, rows(60, { t0: T0 + 40_000, speedMps: 15 }));
-    h.detect.setCarRoute([]);
-    await feedIos(h, rows(10, { t0: T0 + 100_000, speedMps: 0 }));
-    await h.host.end();
-    clock += 2_000;
-    activity(h, 'walking');
-    clock += 60_000;
-    h.scheduler.fire();
-    await h.host.settled();
-    await flush();
-    expect(await readParkedSpot(db)).toBeNull();
-    await h.host.stop({ endOpenTrip: false });
-  });
-
-  test('the driver already walking off as the car left the route, after the walking end: stored', async () => {
-    const h = buildIos();
-    await pair(h, civic);
-    await start(h);
-    const drive = rows(60, { t0: T0 + 40_000, speedMps: 15 });
-    const endLng = drive.at(-1)!.lng;
-    await feedIos(h, drive);
-    await feedIos(
-      h,
-      rows(4, { t0: T0 + 100_000, speedMps: 0 }).map((r) => ({ ...r, lng: endLng }))
-    );
-    clock = T0 + 104_000;
-    activity(h, 'walking');
-    await h.host.settled();
-    // About 12 s of walking (trusted, 1.4 m/s) before the drive ends.
-    await feedIos(
-      h,
-      rows(12, { t0: T0 + 104_000, speedMps: 1.4 }).map((r, i) => ({ ...r, lng: endLng + (i * 1.4) / M_PER_DEG_LNG }))
-    );
-    if (h.host.snapshot().status === 'recording') {
-      clock = T0 + 116_000;
-      h.detect.endFor('walking', T0 + 104_000);
-      await flush();
-    }
-    await h.host.untilIdle();
-    await h.host.settled();
-    expect(h.host.snapshot().lastFinalized).toMatchObject({ clientTripId: NATIVE, ok: true });
-    // The car's Bluetooth goes 10 s later (locked, or out of range).
-    clock += 10_000;
-    h.detect.setCarRoute([]);
-    await h.host.settled();
-    for (let i = 0; i < 3; i += 1) {
-      clock += 30_000;
-      h.scheduler.fire();
-      await h.host.settled();
-    }
-    await flush();
-    expect(await readParkedSpot(db)).toMatchObject({ driveId: NATIVE });
-    expect(h.errors).toEqual([]);
-    await h.host.stop({ endOpenTrip: false });
-  });
-
-  test("a later kept drive clears an earlier drive's spot", async () => {
-    await writeParkedSpot(db, { lat: 1, lng: 2, parkedAt: T0 - 3600_000, label: 'Main St', driveId: uuid(800) });
-    const h = buildIos();
-    await start(h);
-    await feedIos(h, rows(30, { t0: T0 + 40_000, speedMps: 15 }));
-    await h.host.end();
-    expect(await createSettingsRepo(db).get(PARKED_KEY)).toBeNull();
-    await h.host.stop({ endOpenTrip: false });
-  });
-});
-
-describe('on Android (the same car link: the drive’s car, "Are you driving?", "Where you parked")', () => {
+describe('on Android (the same car link: the drive’s car, "Are you driving?")', () => {
   test('"Are you driving?" is posted once as on iPhone, and taken down when the car connects', async () => {
     const h = buildIos({ appState: 'background', platform: 'android' });
     await pair(h, civic);
@@ -616,7 +436,7 @@ describe('on Android (the same car link: the drive’s car, "Are you driving?", 
     await h.host.stop({ endOpenTrip: false });
   });
 
-  test('"Where you parked" stored as on iPhone; each motion report pumps the paused timers (Android only)', async () => {
+  test('each motion report pumps the paused timers (Android only)', async () => {
     const pump = jest.fn();
     const h = buildIos({ platform: 'android', pump });
     await pair(h, civic);
@@ -635,17 +455,11 @@ describe('on Android (the same car link: the drive’s car, "Are you driving?", 
     activity(h, 'walking');
     await h.host.settled();
     expect(pump).toHaveBeenCalledTimes(2);
-    h.scheduler.fire();
-    await h.host.settled();
-    h.scheduler.fire();
-    await h.host.settled();
-    await flush();
-    expect(await readParkedSpot(db)).toMatchObject({ driveId: NATIVE });
     expect(h.errors).toEqual([]);
     await h.host.stop({ endOpenTrip: false });
   });
 
-  test('a pump that throws on a motion report is reported, and the report still counts (the parked spot is stored)', async () => {
+  test('a pump that throws on a motion report is reported', async () => {
     let failing = false;
     const pump = jest.fn(() => {
       if (failing) throw new Error('boom');
@@ -665,8 +479,6 @@ describe('on Android (the same car link: the drive’s car, "Are you driving?", 
     clock += 60_000;
     activity(h, 'walking');
     await h.host.settled();
-    await flush();
-    expect(await readParkedSpot(db)).toMatchObject({ driveId: NATIVE });
     expect(h.errors).toEqual(['timers: boom', 'timers: boom']);
     await h.host.stop({ endOpenTrip: false });
   });

@@ -15,6 +15,7 @@ import { AppState, Platform } from 'react-native';
 import type { LocalDrive } from '@/data/queries/rows';
 import { sameCarUid } from '@/lib/carUid';
 
+import { onCarNamesChanged } from './carNames';
 import { outputName } from './model';
 import { onCarLink, readCarLink } from './port';
 
@@ -98,9 +99,15 @@ function start(): void {
   const sub = AppState.addEventListener('change', (next) => {
     if (next === 'active') refresh();
   });
+  // A car renamed in Settings › Your car: the lists name it anew.
+  const offNames = onCarNamesChanged(() => {
+    labels = pairedCarLabels(cars);
+    for (const l of [...listeners]) l();
+  });
   stop = () => {
     if (typeof off === 'function') off();
     sub.remove();
+    offNames();
   };
   refresh();
 }

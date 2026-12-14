@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 
 /** Every word Home says (ui.md §3.1). Plain, warm and short; no em dashes, no exclamation marks. */
 export const homeCopy = {
@@ -63,10 +62,7 @@ export const homeCopy = {
       places: { title: 'Your places', line: 'Home, work, and school', hint: 'Opens Places in Settings' },
       car: {
         title: 'Your car',
-        /** Android says Android Auto where iPhone says CarPlay (read as shown). */
-        get line(): string {
-          return `Pair its Bluetooth or ${Platform.OS === 'android' ? 'Android Auto' : 'CarPlay'}`;
-        },
+        line: 'Pair it to find where you parked',
         hint: 'Opens Your car in Settings',
       },
       dashpal: { title: 'DashPal', line: 'Set up your dashcam', hint: 'Opens DashPal in Settings' },

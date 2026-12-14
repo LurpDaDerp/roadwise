@@ -4,16 +4,19 @@
 // or a hearing aid can't be paired (CarPlay and Android Auto always can). Nothing pairs without the
 // tap; on Android 12+ the tap asks for Nearby devices first (`useCarLink`). "Only with my car"
 // holds automatic drives until the paired car is connected (`useCarOnly`); it shows where the phone
-// runs automatic drives, grayed out until a car is paired.
+// runs automatic drives, grayed out until a car is paired. "Name your car" gives each paired car
+// the driver's own name (`carNames.ts`), used everywhere RoadWise names it.
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, TextInput, View } from 'react-native';
 
-import type { CarLinkState, CarOutput } from '@drive-sense';
+import type { CarLinkState, CarOutput, PairedCar } from '@drive-sense';
+import { useDb } from '@/data/queries/context';
 import { useAutoDrives } from '@/features/autoDrives/useAutoDrives';
 import { Section, SwitchRow, TopBar } from '@/features/settings/parts';
-import { Banner, Button, ListRow, Screen, Skeleton, Text, useTheme } from '@/ui';
+import { Banner, Button, ListRow, Screen, Skeleton, Text, useFontScale, useTheme } from '@/ui';
 
+import { CAR_NAME_MAX, carNameFor, loadCarNames, setCarName, useCarNames } from './carNames';
 import { carCopy } from './copy';
 import { canPair, CARS_MAX, isPaired, outputKind, outputName, preselect } from './model';
 import { useCarLink } from './useCarLink';
@@ -111,6 +114,75 @@ function CarLinkBody({ state, failed, onPair, onForget }: { state: CarLinkState;
   );
 }
 
+/** One car's name field: the driver's name for it, the phone's name as the placeholder; saved as the field is left. */
+function CarNameField({ car, label, testID }: { car: PairedCar; label: string | null; testID: string }) {
+  const th = useTheme();
+  const scale = useFontScale();
+  const db = useDb();
+  const stored = carNameFor(car.uid) ?? '';
+  const [text, setText] = useState(stored);
+  const phoneName = car.name.trim() !== '' ? car.name.trim() : carCopy.unnamed(car.type);
+  const save = () => {
+    if (text.trim() === stored) return;
+    void setCarName(db, car.uid, text).catch(() => {});
+  };
+  return (
+    <View style={{ gap: th.space.xs }}>
+      {label !== null ? (
+        <Text variant="footnote" tone="muted">
+          {label}
+        </Text>
+      ) : null}
+      <TextInput
+        testID={testID}
+        accessibilityLabel={label === null ? copy.name.title : `${copy.name.title}, ${label}`}
+        value={text}
+        onChangeText={setText}
+        onBlur={save}
+        onSubmitEditing={save}
+        placeholder={phoneName}
+        placeholderTextColor={th.colors.textSubtle}
+        maxLength={CAR_NAME_MAX}
+        autoCapitalize="words"
+        autoCorrect={false}
+        returnKeyType="done"
+        allowFontScaling={false}
+        style={{
+          minHeight: 48 * scale,
+          borderWidth: 1.5,
+          borderColor: th.colors.borderStrong,
+          borderRadius: th.radius.md,
+          paddingHorizontal: th.space.md,
+          backgroundColor: th.colors.surface,
+          color: th.colors.text,
+          fontSize: 17 * scale,
+        }}
+      />
+    </View>
+  );
+}
+
+/** "Name your car": a field per paired car (each labelled with the phone's name for it when there are several). */
+function NameYourCar({ cars }: { cars: readonly PairedCar[] }) {
+  const th = useTheme();
+  const db = useDb();
+  // Read again on every change, so a field shows a name loaded or saved since (its key holds the name).
+  useCarNames();
+  useEffect(() => {
+    void loadCarNames(db);
+  }, [db]);
+  return (
+    <View style={{ gap: th.space.sm }} testID="car-name">
+      <Text variant="headline" accessibilityRole="header">
+        {copy.name.title}
+      </Text>
+      {cars.map((c, i) => (
+        <CarNameField key={`${c.uid}:${carNameFor(c.uid) ?? ''}`} car={c} label={cars.length > 1 ? (c.name.trim() !== '' ? c.name.trim() : carCopy.unnamed(c.type)) : null} testID={`car-name-${i}`} />
+      ))}
+    </View>
+  );
+}
+
 /** "Only with my car": grayed out, and off, until a car is paired. */
 function CarOnlyRow({ pairedCars }: { pairedCars: number | null }) {
   const carOnly = useCarOnly(pairedCars);
@@ -143,6 +215,7 @@ export function CarScreen() {
       </Text>
       {view.status === 'loading' ? <Skeleton width="100%" height={56} /> : null}
       {view.status === 'ready' ? <CarLinkBody state={view.state} failed={link.failed} onPair={link.pair} onForget={link.forget} /> : null}
+      {view.status === 'ready' && view.state.cars.length > 0 ? <NameYourCar cars={view.state.cars} /> : null}
       {view.status === 'ready' && auto.state !== 'unsupported' ? <CarOnlyRow pairedCars={view.state.cars.length} /> : null}
       <Text variant="footnote" tone="muted" testID="car-note">
         {copy.note}

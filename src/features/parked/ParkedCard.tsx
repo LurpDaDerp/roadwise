@@ -1,23 +1,23 @@
-// Home's "Where you parked" (a build with the car link, both phones): the spot the drive host stored
-// when the paired car went off with the car stopped and the driver walked away
-// (`src/drive/parkedWatch.ts`; only a host with the car link ever stores one). The drive's end label
-// and the time, "Walk back" (walking directions in the driver's navigation app, or Apple Maps on
-// iPhone and Google Maps on Android), and the ✕ top right. Gone on ✕, once a later drive is kept,
-// and after 3 days. Never during a drive.
+// Home's "Where did I park?" (both phones), right under Start drive: the latest kept drive ended
+// away from the saved Home (`model.ts`), so the car is still there. The card shows the drive's end
+// label and when it ended; a tap opens the map back to the car (`ParkedMapScreen.tsx`), the ✕ top
+// right closes it. Gone once the car is found (Done on the map), on ✕, and after the next drive
+// (its end replaces it). Never during a drive.
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { useDataSource } from '@/data/queries/context';
 import { useDrive } from '@/drive/useDrive';
 import { formatWhen } from '@/features/drives/format';
-import { openWalkingDirections } from '@/features/navigation/apps';
-import { readNavApp } from '@/features/navigation/prefs';
-import { Button, Card, IconButton, Text, useTheme } from '@/ui';
+import { Card, IconButton, Text, useTheme, withActivate } from '@/ui';
 
 import { parkedCopy as copy } from './copy';
-import { clearParkedSpot, keptDriveSince, onParkedChanged, parkedExpired, readParkedSpot, type ParkedSpot } from './model';
+import { markParkedDone, onParkedChanged, readParkedSpot, type ParkedSpot } from './model';
+
+/** The map back to the car. */
+export const PARKED_MAP_HREF = '/parked' as const;
 
 function ParkedDisc() {
   const t = useTheme();
@@ -29,55 +29,60 @@ function ParkedDisc() {
 }
 
 /** The card itself. */
-export function ParkedCardView({ spot, onWalk, onDismiss }: { spot: ParkedSpot; onWalk: () => void; onDismiss: () => void }) {
+export function ParkedCardView({ spot, onOpen, onDismiss }: { spot: ParkedSpot; onOpen: () => void; onDismiss: () => void }) {
   const t = useTheme();
+  const line = copy.line(spot.label, formatWhen(spot.parkedAt));
   return (
-    <Card testID="home-parked">
-      <View style={{ gap: t.space.md }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md }}>
-          <ParkedDisc />
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text variant="headline">{copy.title}</Text>
-            <Text variant="subhead" tone="muted" testID="home-parked-line">
-              {copy.line(spot.label, formatWhen(spot.parkedAt))}
-            </Text>
-          </View>
-          <IconButton icon="close" accessibilityLabel={copy.dismiss} onPress={onDismiss} variant="plain" style={{ alignSelf: 'flex-start' }} testID="home-parked-dismiss" />
+    <Card
+      onPress={onOpen}
+      accessibilityLabel={`${copy.title} ${line}`}
+      accessibilityHint={copy.openHint}
+      // VoiceOver reads the card as one button, so its ✕ is an action on it too.
+      accessibilityActions={withActivate({ name: 'dismiss', label: copy.dismiss })}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'activate') onOpen();
+        else if (e.nativeEvent.actionName === 'dismiss') onDismiss();
+      }}
+      testID="home-parked"
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md }}>
+        <ParkedDisc />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text variant="headline">{copy.title}</Text>
+          <Text variant="subhead" tone="muted" testID="home-parked-line">
+            {line}
+          </Text>
         </View>
-        <View style={{ flexDirection: 'row' }}>
-          <Button label={copy.walk} size="sm" onPress={onWalk} accessibilityHint={copy.walkHint} testID="home-parked-walk" />
-        </View>
+        <IconButton icon="close" accessibilityLabel={copy.dismiss} onPress={onDismiss} variant="plain" style={{ alignSelf: 'flex-start' }} testID="home-parked-dismiss" />
       </View>
     </Card>
   );
 }
 
-/** Home's slot: the stored spot while it holds, else nothing. Read on focus, at a drive's end and whenever the host stores or clears one. */
+/** Home's slot: the car's spot while it stands, else nothing. Read on focus, at a drive's end and when the card is closed. */
 export function HomeParkedCard({ hidden }: { hidden: boolean }) {
-  const { db, now } = useDataSource();
+  const { db } = useDataSource();
+  const router = useRouter();
   const lastFinalized = useDrive((d) => d.lastFinalized);
   const [spot, setSpot] = useState<ParkedSpot | null>(null);
-  // Both phones (a spot exists only where the car link stored one); nothing on web.
+  // Both phones; nothing on web.
   const native = Platform.OS === 'ios' || Platform.OS === 'android';
 
   const reload = useCallback(() => {
     if (!native) return () => {};
     let live = true;
-    void (async () => {
-      const s = await readParkedSpot(db);
-      if (s !== null && (parkedExpired(s, now()) || (await keptDriveSince(db, s)))) {
-        // Too old, or the car has moved since: it goes for good.
-        await clearParkedSpot(db);
-        return;
+    readParkedSpot(db).then(
+      (s) => {
+        if (live) setSpot(s);
+      },
+      () => {
+        if (live) setSpot(null);
       }
-      if (live) setSpot(s);
-    })().catch(() => {
-      if (live) setSpot(null);
-    });
+    );
     return () => {
       live = false;
     };
-  }, [db, now, native]);
+  }, [db, native]);
   useFocusEffect(reload);
   useEffect(() => reload(), [reload, lastFinalized]);
   useEffect(() => onParkedChanged(() => void reload()), [reload]);
@@ -86,14 +91,10 @@ export function HomeParkedCard({ hidden }: { hidden: boolean }) {
   return (
     <ParkedCardView
       spot={spot}
-      onWalk={() => {
-        void (async () => {
-          await openWalkingDirections(await readNavApp(db), { lat: spot.lat, lng: spot.lng });
-        })().catch(() => {});
-      }}
+      onOpen={() => router.push(PARKED_MAP_HREF)}
       onDismiss={() => {
         setSpot(null);
-        void clearParkedSpot(db).catch(() => {});
+        void markParkedDone(db, spot.driveId).catch(() => {});
       }}
     />
   );
