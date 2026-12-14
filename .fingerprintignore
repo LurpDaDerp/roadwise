@@ -26,3 +26,9 @@ android/**/*
 # file than EAS's clean install, and EAS fails the build with "Runtime version mismatch". The
 # file holds nothing else; a new version of the package still changes its package.json.
 **/node_modules/@react-native-masked-view/masked-view/android/src/main/AndroidManifest.xml
+
+# EAS file environment variables (the tester APK's google-services.json, the preview environment's
+# GOOGLE_SERVICES_JSON) land outside the project on EAS's machine and count there as an app config
+# file, but not on the local machine, so EAS fails the build with "Runtime version mismatch". Their
+# contents still reach the build; only the runtime version leaves them out.
+../eas-environment-secrets/**/*
