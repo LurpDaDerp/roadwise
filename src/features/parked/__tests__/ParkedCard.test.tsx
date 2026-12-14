@@ -127,6 +127,15 @@ describe("Home's card", () => {
   });
 });
 
+describe('from Settings', () => {
+  test('the latest drive’s end, at Home or done too', async () => {
+    await createTripsRepo(db).insert(drive({ to_place: 'home' }), NOW);
+    await createSettingsRepo(db).set(PARKED_DONE_KEY, ID);
+    expect(await readParkedSpot(db)).toBeNull();
+    expect(await readParkedSpot(db, true)).toMatchObject({ lat: 47.61012, lng: -122.33011, driveId: ID });
+  });
+});
+
 describe('the rules', () => {
   const row = { client_trip_id: ID, ended_at: 5, end_lat_full: 47.61012, end_lng_full: -122.33011, end_lat: 47.6101, end_lng: -122.3301, to_place: null, to_label: ' Pike St ' };
 

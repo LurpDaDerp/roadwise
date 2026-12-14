@@ -39,26 +39,36 @@ interface LastEnd {
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/**
- * The spot from the latest kept drive's row (a passenger ride or a drive still recording is never
- * one), or null when it ended at Home (its saved place, or within 40 m of it), has no end point,
- * or is the one already done. Pure.
- */
-export function spotFrom(row: LastEnd | null, home: LatLng | null, done: string | null): ParkedSpot | null {
+/** Where the latest kept drive's row ended, wherever that was, or null with no usable end point. Pure. */
+export function endSpotFrom(row: LastEnd | null): ParkedSpot | null {
   if (row === null) return null;
   const id = row.client_trip_id;
-  if (typeof id !== 'string' || id === '' || id === done || !finite(row.ended_at)) return null;
+  if (typeof id !== 'string' || id === '' || !finite(row.ended_at)) return null;
   const lat = finite(row.end_lat_full) ? row.end_lat_full : row.end_lat;
   const lng = finite(row.end_lng_full) ? row.end_lng_full : row.end_lng;
   if (!finite(lat) || !finite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-  if (row.to_place === 'home') return null;
-  if (home !== null && haversineMeters(home, { lat, lng }) <= PARKED_HOME_M) return null;
   const label = typeof row.to_label === 'string' && row.to_label.trim() !== '' ? row.to_label.trim() : null;
   return { lat, lng, parkedAt: row.ended_at, label, driveId: id };
 }
 
-/** The car's spot now, or null (see `spotFrom`). A read that fails says none. */
-export async function readParkedSpot(db: Db): Promise<ParkedSpot | null> {
+/**
+ * The spot for Home's card, from the latest kept drive's row (a passenger ride or a drive still
+ * recording is never one): null when it ended at Home (its saved place, or within 40 m of it), has
+ * no end point, or is the one already done. Pure.
+ */
+export function spotFrom(row: LastEnd | null, home: LatLng | null, done: string | null): ParkedSpot | null {
+  const spot = endSpotFrom(row);
+  if (spot === null || row === null || spot.driveId === done) return null;
+  if (row.to_place === 'home') return null;
+  if (home !== null && haversineMeters(home, spot) <= PARKED_HOME_M) return null;
+  return spot;
+}
+
+/**
+ * The car's spot now, or null (see `spotFrom`). With `always` (Settings › Your car), where the latest
+ * kept drive ended, at Home or done or not. A read that fails says none.
+ */
+export async function readParkedSpot(db: Db, always = false): Promise<ParkedSpot | null> {
   const settings = createSettingsRepo(db);
   const { rows } = await db.execute(
     `SELECT client_trip_id, ended_at, end_lat_full, end_lng_full, end_lat, end_lng, to_place, to_label
@@ -69,6 +79,7 @@ export async function readParkedSpot(db: Db): Promise<ParkedSpot | null> {
   );
   const row = (rows[0] as LastEnd | undefined) ?? null;
   if (row === null) return null;
+  if (always) return endSpotFrom(row);
   const [places, done] = await Promise.all([readPlaces(settings).catch(() => []), settings.get<unknown>(PARKED_DONE_KEY)]);
   const home = places.find((p) => p.kind === 'home') ?? null;
   return spotFrom(row, home === null ? null : { lat: home.lat, lng: home.lng }, typeof done === 'string' ? done : null);

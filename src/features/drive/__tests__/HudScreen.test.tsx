@@ -23,7 +23,7 @@ import { ARRIVAL_HOLD_MS } from '../ArrivalOverlay';
 import { DRIVE_HREF, hudCopy } from '../hudCopy';
 import { hudLayout } from '../hudLayout';
 import { isDriveScreenFocused, resetDriveScreenPresence } from '../hudPresence';
-import { EMERGENCY_IDLE_MS, HudScreen, hudNightOf, NO_DRIVE_LEAVE_MS } from '../HudScreen';
+import { EMERGENCY_IDLE_MS, endHintMoves, HudScreen, hudNightOf, NO_DRIVE_LEAVE_MS } from '../HudScreen';
 import { WEATHER_CLOSE_PT, weatherBannerPt } from '../WeatherBanner';
 
 // The halo renders for real; its props are kept so a test can read the visual it was given.
@@ -3114,4 +3114,12 @@ describe("the driving screen wears the hour's sky, still", () => {
       expect({ file: f, sky: /ui\/sky|SkyBackdrop|SkyScene|useSkyMood|sky-ambient/.test(src) }).toEqual({ file: f, sky: false });
     }
   });
+});
+
+test('End’s chevrons run their wave only with the car standing (under 1 mph); moving or unknown, they stand still', () => {
+  expect(endHintMoves(0)).toBe(true);
+  expect(endHintMoves(0.6)).toBe(true);
+  expect(endHintMoves(1)).toBe(false);
+  expect(endHintMoves(25)).toBe(false);
+  expect(endHintMoves(null)).toBe(false);
 });

@@ -13,6 +13,7 @@ import { Pressable, TextInput, View } from 'react-native';
 import type { CarLinkState, CarOutput, PairedCar } from '@drive-sense';
 import { useDb } from '@/data/queries/context';
 import { useAutoDrives } from '@/features/autoDrives/useAutoDrives';
+import { ParkedSettingsRow } from '@/features/parked/ParkedCard';
 import { Section, SwitchRow, TopBar } from '@/features/settings/parts';
 import { Banner, Button, ListRow, Screen, Skeleton, Text, useFontScale, useTheme } from '@/ui';
 
@@ -213,6 +214,7 @@ export function CarScreen() {
       <Text variant="body" tone="muted">
         {copy.intro}
       </Text>
+      <ParkedSettingsRow />
       {view.status === 'loading' ? <Skeleton width="100%" height={56} /> : null}
       {view.status === 'ready' ? <CarLinkBody state={view.state} failed={link.failed} onPair={link.pair} onForget={link.forget} /> : null}
       {view.status === 'ready' && view.state.cars.length > 0 ? <NameYourCar cars={view.state.cars} /> : null}

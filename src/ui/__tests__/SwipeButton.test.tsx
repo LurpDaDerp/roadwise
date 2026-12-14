@@ -357,3 +357,10 @@ test('a swipe whose action never goes busy settles, and the next swipe fires aga
   await swipe(TRAVEL);
   expect(onSwipe).toHaveBeenCalledTimes(2);
 });
+
+test('the chevrons show standing still too (hintMotion off)', async () => {
+  await render(
+    <SwipeButton testID="swipe" label={<Text>Start drive</Text>} accessibilityLabel="Start drive" icon="car-sport" colors={COLORS} onSwipe={() => {}} hintMotion={false} />
+  );
+  expect(screen.getByTestId('swipe-chevron')).toBeTruthy();
+});

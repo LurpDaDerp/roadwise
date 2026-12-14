@@ -7,7 +7,7 @@
 // first when you're not at the car yet. No directions.
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, AppState, Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native';
 import type MapViewType from 'react-native-maps';
@@ -172,10 +172,12 @@ export function ParkedMapScreen() {
   const maps = loadMaps();
   const mapRef = useRef<MapViewType>(null);
 
+  // From Settings (?any=1): where the latest drive ended, whatever Home's card would say.
+  const always = useLocalSearchParams<{ any?: string }>().any === '1';
   const [spot, setSpot] = useState<ParkedSpot | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    readParkedSpot(db).then(
+    readParkedSpot(db, always).then(
       (s) => {
         if (live) setSpot(s);
       },
@@ -186,7 +188,7 @@ export function ParkedMapScreen() {
     return () => {
       live = false;
     };
-  }, [db]);
+  }, [db, always]);
 
   const leave = useCallback(() => {
     if (router.canGoBack()) router.back();

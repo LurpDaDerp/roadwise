@@ -11,13 +11,16 @@ import { Platform, View } from 'react-native';
 import { useDataSource } from '@/data/queries/context';
 import { useDrive } from '@/drive/useDrive';
 import { formatWhen } from '@/features/drives/format';
-import { Card, IconButton, Text, useTheme, withActivate } from '@/ui';
+import { RowIcon, Section } from '@/features/settings/parts';
+import { Card, IconButton, ListRow, Text, useTheme, withActivate } from '@/ui';
 
 import { parkedCopy as copy } from './copy';
 import { markParkedDone, onParkedChanged, readParkedSpot, type ParkedSpot } from './model';
 
 /** The map back to the car. */
 export const PARKED_MAP_HREF = '/parked' as const;
+/** The map from Settings › Your car: the latest drive's end, at Home or after Done too. */
+export const PARKED_MAP_ANY_HREF = '/parked?any=1' as const;
 
 function ParkedDisc() {
   const t = useTheme();
@@ -97,5 +100,46 @@ export function HomeParkedCard({ hidden }: { hidden: boolean }) {
         void markParkedDone(db, spot.driveId).catch(() => {});
       }}
     />
+  );
+}
+
+/**
+ * "Where did I park?", always here (both phones): the map back to where the latest kept drive ended,
+ * even at Home or after Home's card is gone. Hidden with no such drive. Read on focus.
+ */
+export function ParkedSettingsRow() {
+  const { db } = useDataSource();
+  const router = useRouter();
+  const [spot, setSpot] = useState<ParkedSpot | null>(null);
+  const native = Platform.OS === 'ios' || Platform.OS === 'android';
+  useFocusEffect(
+    useCallback(() => {
+      if (!native) return;
+      let live = true;
+      readParkedSpot(db, true).then(
+        (s) => {
+          if (live) setSpot(s);
+        },
+        () => {
+          if (live) setSpot(null);
+        }
+      );
+      return () => {
+        live = false;
+      };
+    }, [db, native])
+  );
+  if (!native || spot === null) return null;
+  return (
+    <Section testID="car-parked">
+      <ListRow
+        title={copy.title}
+        subtitle={copy.line(spot.label, formatWhen(spot.parkedAt))}
+        leading={<RowIcon name="car-outline" />}
+        accessibilityHint={copy.openHint}
+        onPress={() => router.push(PARKED_MAP_ANY_HREF)}
+        testID="car-parked-open"
+      />
+    </Section>
   );
 }

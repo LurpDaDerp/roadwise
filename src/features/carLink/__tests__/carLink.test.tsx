@@ -150,6 +150,15 @@ describe('Settings › Your car', () => {
   });
 });
 
+describe('Where did I park? on Your car', () => {
+  it('no row before any drive has ended (the row itself: ParkedCard.test.tsx)', async () => {
+    const w = await appWorld();
+    await w.render(<CarScreen />);
+    await waitFor(() => expect(screen.getByText(carCopy.screen.intro)).toBeTruthy());
+    expect(screen.queryByTestId('car-parked-open')).toBeNull();
+  });
+});
+
 describe('the pairing screen', () => {
   it('shows the connected output preselected, pairs it on the tap, and forgets it', async () => {
     mockDetect.setCarRoute([civic]);

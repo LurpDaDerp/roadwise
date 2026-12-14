@@ -4,9 +4,11 @@ import { ActivityIndicator, StyleSheet, View, type LayoutChangeEvent } from 'rea
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  cancelAnimation,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
+  withRepeat,
   withSpring,
   withTiming,
   type SharedValue,
@@ -15,6 +17,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { withActivate } from '../a11y/actions';
 import { haptics } from '../haptics';
+import { useOsReduceMotion } from '../theme';
 import type { IconName } from './Button';
 
 export type SwipeButtonColors = {
@@ -25,7 +28,7 @@ export type SwipeButtonColors = {
   /** The disc and the icon on it. */
   knob: string;
   knobInk: string;
-  /** The trailing chevron. */
+  /** The trailing chevrons. */
   hint: string;
 };
 
@@ -41,7 +44,7 @@ export type SwipeButtonProps = {
   height?: number;
   /** The action is under way: the knob sits at the end with a spinner and takes no swipe. */
   busy?: boolean;
-  /** Greyed out (half strength), its chevron gone: it takes no swipe and no screen-reader activate. */
+  /** Greyed out (half strength), its chevrons gone: it takes no swipe and no screen-reader activate. */
   disabled?: boolean;
   onSwipe: () => void;
   testID?: string;
@@ -51,6 +54,11 @@ export type SwipeButtonProps = {
    * to it. Where nothing scrolls, wider forgives a diagonal start (End takes 24).
    */
   verticalSlop?: number;
+  /**
+   * The chevrons' wave, pointing the way to swipe (default on). Off, or with Reduce Motion, they
+   * stand still, brightening toward the end they point at.
+   */
+  hintMotion?: boolean;
 };
 
 /** How far (of the knob's full travel) a drag must reach to arm the swipe… */
@@ -81,6 +89,64 @@ export function swipeFlingFrom(travel: number): number {
 /** After a swipe, the knob slides home this long after its action is (or stops being) not busy. */
 export const SWIPE_SETTLE_MS = 800;
 const PAD = 6;
+
+/** One pass of the chevrons' wave (ms): the three light in turn over the first ~45 %, then rest. */
+export const CHEVRON_WAVE_MS = 2000;
+/** Where (of a pass) each chevron is brightest, left to right. */
+const CHEVRON_PEAKS = [0.12, 0.24, 0.36] as const;
+/** How long (of a pass) each one takes to brighten, and as long to fade back. */
+const CHEVRON_RISE = 0.12;
+/** At rest in the wave, and the still chevrons' strengths, left to right. */
+const CHEVRON_DIM = 0.3;
+const CHEVRON_STILL = [0.4, 0.65, 1] as const;
+/** How far (pt) a chevron leans the way it points at its brightest. */
+const CHEVRON_NUDGE = 2;
+/** Chevron glyph size and the overlap between neighbours (pt), so the three read as one `›››`. */
+const CHEVRON_SIZE = 18;
+const CHEVRON_STEP = 9;
+/** The width the chevrons take at the right of the capsule. */
+const CHEVRONS_W = CHEVRON_SIZE + 2 * CHEVRON_STEP;
+
+function Chevron({ i, phase, moving, color }: { i: 0 | 1 | 2; phase: SharedValue<number>; moving: boolean; color: string }) {
+  const style = useAnimatedStyle(() => {
+    if (!moving) return { opacity: CHEVRON_STILL[i], transform: [{ translateX: 0 }] };
+    // A smooth bump around this chevron's peak: 0 away from it, 1 at it.
+    const d = Math.abs(phase.get() - CHEVRON_PEAKS[i]) / CHEVRON_RISE;
+    const b = d >= 1 ? 0 : 0.5 + 0.5 * Math.cos(Math.PI * d);
+    return { opacity: CHEVRON_DIM + (1 - CHEVRON_DIM) * b, transform: [{ translateX: CHEVRON_NUDGE * b }] };
+  });
+  return (
+    <Animated.View style={[{ position: 'absolute', left: i * CHEVRON_STEP }, style]}>
+      <Ionicons name="chevron-forward" size={CHEVRON_SIZE} color={color} />
+    </Animated.View>
+  );
+}
+
+/**
+ * Three chevrons, `›››`, pointing the way to swipe. Moving, a wave of light runs through them left
+ * to right (each brightens and leans 2 pt forward in turn, 240 ms apart), then they rest about a
+ * second before the next: the sequential-arrow cue of a slide-to-act control. On the UI thread.
+ */
+function ChevronHint({ moving, color }: { moving: boolean; color: string }) {
+  const phase = useSharedValue(1);
+  useEffect(() => {
+    if (!moving) {
+      cancelAnimation(phase);
+      phase.set(1);
+      return;
+    }
+    phase.set(0);
+    phase.set(withRepeat(withTiming(1, { duration: CHEVRON_WAVE_MS, easing: Easing.linear }), -1, false));
+    return () => cancelAnimation(phase);
+  }, [moving, phase]);
+  return (
+    <View style={{ width: CHEVRONS_W, height: CHEVRON_SIZE }}>
+      <Chevron i={0} phase={phase} moving={moving} color={color} />
+      <Chevron i={1} phase={phase} moving={moving} color={color} />
+      <Chevron i={2} phase={phase} moving={moving} color={color} />
+    </View>
+  );
+}
 const SPRING = { damping: 18, stiffness: 220, mass: 0.6 } as const;
 
 /**
@@ -108,7 +174,8 @@ function land(x: SharedValue<number>, lag: SharedValue<number>) {
  * away: VoiceOver's arrives as `onAccessibilityTap` (a tap sent to the knob would do nothing), and
  * TalkBack's as the `activate` action.
  *
- * Disabled, the capsule shows at half strength without its chevron and takes nothing (a drag under
+ * Three chevrons at the right point the way (`ChevronHint`): a wave runs through them unless
+ * `hintMotion` is off or Reduce Motion is on. Disabled, the capsule shows at half strength without its chevrons and takes nothing (a drag under
  * way when it greys out springs home). While `busy` the knob stays at the end with a spinner. When `busy` clears (the action failed), or
  * when a swipe's action never goes busy, it springs home after `SWIPE_SETTLE_MS`.
  */
@@ -124,7 +191,9 @@ export function SwipeButton({
   onSwipe,
   testID,
   verticalSlop = 16,
+  hintMotion = true,
 }: SwipeButtonProps) {
+  const still = useOsReduceMotion();
   const knob = height - PAD * 2;
   // The knob sits at `x + lag`: `x` is where the drag (or a spring) puts it, `lag` how far it still
   // trails that after letting go of the end, easing to 0 so it never jumps to the finger.
@@ -254,12 +323,12 @@ export function SwipeButton({
           pointerEvents="none"
           style={[styles.fill, { borderRadius: height / 2, backgroundColor: colors.fill }, fillStyle]}
         />
-        <Animated.View pointerEvents="none" style={[styles.label, { left: knob + PAD * 2, right: PAD + 28 }, labelStyle]}>
+        <Animated.View pointerEvents="none" style={[styles.label, { left: knob + PAD * 2, right: PAD + CHEVRONS_W + 10 }, labelStyle]}>
           {label}
         </Animated.View>
         {disabled && !busy ? null : (
-          <Animated.View testID={testID ? `${testID}-chevron` : undefined} pointerEvents="none" style={[styles.hint, { right: PAD + 6 }, labelStyle]}>
-            <Ionicons name="chevron-forward" size={20} color={colors.hint} />
+          <Animated.View testID={testID ? `${testID}-chevron` : undefined} pointerEvents="none" style={[styles.hint, { right: PAD + 8 }, labelStyle]}>
+            <ChevronHint moving={hintMotion && !still && !busy} color={colors.hint} />
           </Animated.View>
         )}
         <Animated.View

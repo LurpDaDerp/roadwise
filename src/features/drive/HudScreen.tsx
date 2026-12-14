@@ -56,6 +56,12 @@ import { WeatherBanner } from './WeatherBanner';
 
 /** End's swipe forgives this much up or down before it gives way (nothing scrolls under it). */
 const END_VERTICAL_SLOP_PT = 24;
+/** Under this (mph, the newest row's GPS speed) the car is standing: End's chevrons run their wave. */
+export const END_HINT_STOPPED_MPH = 1;
+/** End's chevrons move only with the car standing (speed 0, under 1 mph of GPS noise); moving or unknown, they stand still. */
+export function endHintMoves(mph: number | null): boolean {
+  return mph !== null && mph < END_HINT_STOPPED_MPH;
+}
 /** How often the HUD re-reads the sun (the night palette follows sunset within a few minutes). */
 export const HUD_NIGHT_RECHECK_MS = 5 * 60_000;
 /** A cached position older than this says little about where the car is now. */
@@ -710,6 +716,7 @@ export function HudScreen({ overlay = false }: HudScreenProps) {
             busy={busy}
             disabled={nextEnd}
             verticalSlop={END_VERTICAL_SLOP_PT}
+            hintMotion={endHintMoves(live.rowSpeedMph)}
             onSwipe={swipeEnd}
             label={
               <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={[styles.endLabel, { color: b.ink }]}>
