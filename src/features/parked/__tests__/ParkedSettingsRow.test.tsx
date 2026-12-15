@@ -30,7 +30,7 @@ beforeEach(async () => {
   await migrate(db);
 });
 
-test('a drive that ended at Home still gets the row; a tap opens the map', async () => {
+test('a drive with the car connected that ended at Home still gets the row; a tap opens the map', async () => {
   await createTripsRepo(db).insert(
     {
       client_trip_id: '0f8fad5b-d9cb-469f-a165-70867728950e',
@@ -42,6 +42,7 @@ test('a drive that ended at Home still gets the row; a tap opens the map', async
       end_lng: -122.3301,
       to_place: 'home',
       to_label: 'Home',
+      car_uid: 'civic',
     },
     NOW
   );

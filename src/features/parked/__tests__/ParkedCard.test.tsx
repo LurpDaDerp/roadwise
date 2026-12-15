@@ -67,6 +67,7 @@ const drive = (over: Partial<NewTrip> = {}): NewTrip => ({
   end_lat_full: 47.61012,
   end_lng_full: -122.33011,
   to_label: 'Capitol Hill',
+  car_uid: 'civic',
   ...over,
 });
 
@@ -148,6 +149,27 @@ describe('from Settings', () => {
     await createSettingsRepo(db).set(PARKED_DONE_KEY, ID);
     expect(await readParkedSpot(db)).toBeNull();
     expect(await readParkedSpot(db, true)).toMatchObject({ lat: 47.61012, lng: -122.33011, driveId: ID });
+  });
+});
+
+describe('only drives with the car connected', () => {
+  test('a drive without the car (no paired car most of it, no disconnect in it) never makes a spot', async () => {
+    await createTripsRepo(db).insert(drive({ car_uid: null }), NOW);
+    expect(await readParkedSpot(db)).toBeNull();
+    expect(await readParkedSpot(db, true)).toBeNull();
+  });
+
+  test('a later drive without the car (a bus, a friend’s car) leaves the car where the last drive with it left it', async () => {
+    const trips = createTripsRepo(db);
+    await trips.insert(drive(), NOW);
+    await trips.insert(drive({ client_trip_id: 'bus', car_uid: null, ended_at: NOW - 60_000, end_lat_full: 47.7, end_lng_full: -122.4 }), NOW);
+    expect(await readParkedSpot(db)).toMatchObject({ driveId: ID, lat: 47.61012 });
+  });
+
+  test('the car disconnecting in a drive counts though it was connected for less than half of it', async () => {
+    await createTripsRepo(db).insert(drive({ car_uid: null }), NOW);
+    await saveCarLeft(db, { driveId: ID, at: NOW - 3_600_000, lat: 47.6105, lng: -122.3305, fixAt: NOW - 3_600_000 });
+    expect(await readParkedSpot(db)).toMatchObject({ driveId: ID, lat: 47.6105 });
   });
 });
 

@@ -1,5 +1,7 @@
-// "Where did I park?" (both phones): the car is where the phone was the moment the paired car or
-// CarPlay disconnected in the driver's latest kept drive, else where that drive ended. Home
+// "Where did I park?" (both phones): only drives the car was surely in count, those with the car
+// connected (a paired car connected for most of it, or a paired car or CarPlay that disconnected in
+// it). The car is where the phone was the moment it disconnected in the latest such drive, else
+// where that drive ended. Home
 // shows the card while that drive ended away from the saved Home, until the driver finds the car
 // (Done), closes the card (✕) or drives again. Pure, but for the reads and a tiny process-local
 // signal raised when the card is closed, so a Home already on screen hides it at once.
@@ -11,8 +13,8 @@ import { haversineMeters, type LatLng } from '@/lib/geo';
 export const PARKED_DONE_KEY = 'parked.done';
 /**
  * Settings: where the phone was the moment the paired car or CarPlay disconnected in a drive (the
- * drive host writes it as it happens, `CarLeft`); it counts only while that drive is the latest
- * kept one, so a drive cancelled as "Not driving" leaves no spot of its own (cleared at sign-out).
+ * drive host writes it as it happens, `CarLeft`); it counts while that drive is kept and no later
+ * kept drive had the car, so a drive cancelled as "Not driving" leaves no spot (cleared at sign-out).
  */
 export const PARKED_CAR_LEFT_KEY = 'parked.carLeft';
 /** The phone's fix nearest the disconnect counts when it is this close to it in time. */
@@ -107,7 +109,7 @@ export function endSpotFrom(row: LastEnd | null): ParkedSpot | null {
 }
 
 /**
- * The spot for Home's card, from the latest kept drive's row (a passenger ride or a drive still
+ * The spot for Home's card, from the latest kept drive with the car connected's row (a passenger ride or a drive still
  * recording is never one): null when it ended at Home (its saved place, or within 40 m of it), has
  * no end point, or is the one already done. `left`: the disconnect's spot, used when it is that drive's. Pure.
  */
@@ -120,21 +122,24 @@ export function spotFrom(row: LastEnd | null, home: LatLng | null, done: string 
 }
 
 /**
- * The car's spot now, or null (see `spotFrom`). With `always` (Settings › Your car), where the latest
- * kept drive left the car, at Home or done or not. A read that fails says none.
+ * The car's spot now, or null (see `spotFrom`): only from a kept drive with the car connected, none
+ * without one. With `always` (Settings › Your car), where the latest such drive left the car, at Home or done or not. A read that fails says none.
  */
 export async function readParkedSpot(db: Db, always = false): Promise<ParkedSpot | null> {
   const settings = createSettingsRepo(db);
+  const left = parseCarLeft(await settings.get<unknown>(PARKED_CAR_LEFT_KEY).catch(() => null));
+  // Only a drive with the car connected: its paired car for most of it, or the car's disconnect in it.
   const { rows } = await db.execute(
     `SELECT client_trip_id, ended_at, end_lat_full, end_lng_full, end_lat, end_lng, to_place, to_label
        FROM trips
       WHERE status IN ('pending', 'scored', 'unscored', 'failed') AND ended_at IS NOT NULL
+        AND (car_uid IS NOT NULL OR client_trip_id = ?)
       ORDER BY ended_at DESC
-      LIMIT 1`
+      LIMIT 1`,
+    [left?.driveId ?? '']
   );
   const row = (rows[0] as LastEnd | undefined) ?? null;
   if (row === null) return null;
-  const left = parseCarLeft(await settings.get<unknown>(PARKED_CAR_LEFT_KEY).catch(() => null));
   if (always) return withCarLeft(endSpotFrom(row), left);
   const [places, done] = await Promise.all([readPlaces(settings).catch(() => []), settings.get<unknown>(PARKED_DONE_KEY)]);
   const home = places.find((p) => p.kind === 'home') ?? null;
