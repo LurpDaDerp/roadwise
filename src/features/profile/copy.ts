@@ -30,7 +30,6 @@ export const profileCopy = {
     permit: { title: 'Log driving hours', subtitle: 'Your permit practice log' },
     friends: { title: 'Friends', subtitle: 'All your friends' },
     wrapped: { title: 'Wrapped', subtitle: 'Your monthly recaps' },
-    heatmap: { title: 'Heat map', subtitle: 'Who can see your routes' },
     how: { title: 'How scores work', subtitle: 'Drive scores and your Safety Rating' },
     settings: { title: 'Settings', subtitle: 'Privacy, alerts, and notifications' },
     account: { title: 'Account', subtitle: 'Sign out, export, or delete' },

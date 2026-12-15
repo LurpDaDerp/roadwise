@@ -58,14 +58,14 @@ export const homeCopy = {
     hide: (title: string) => `Hide ${title}`,
     hideHint: 'Removes it from Get set up',
     goals: {
-      emergency: { title: 'Emergency contacts', line: 'People to call from a drive', hint: 'Opens Emergency contacts in Settings' },
-      places: { title: 'Your places', line: 'Home, work, and school', hint: 'Opens Places in Settings' },
+      emergency: { title: 'Emergency contacts', line: 'People to call from a drive', hint: 'Opens Emergency contacts in Profile' },
+      places: { title: 'Your places', line: 'Home, work, and school', hint: 'Opens Places in Profile' },
       car: {
         title: 'Your car',
         line: 'Pair it to find where you parked',
-        hint: 'Opens Your car in Settings',
+        hint: 'Opens Your car in Profile',
       },
-      dashpal: { title: 'DashPal', line: 'Set up your dashcam', hint: 'Opens DashPal in Settings' },
+      dashpal: { title: 'DashPal', line: 'Set up your dashcam', hint: 'Opens DashPal in Profile' },
       friend: { title: 'First friend', line: 'Add someone you know', hint: 'Opens Add friends' },
       permit: {
         title: 'Log permit hours',

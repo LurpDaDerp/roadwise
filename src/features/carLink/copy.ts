@@ -29,13 +29,12 @@ export const carCopy = {
     now: 'Connected now',
     nothing: 'Nothing connected',
     get nothingBody(): string {
-      return `No Bluetooth or ${carScreen()} audio is connected right now.`;
+      return `Your car’s Bluetooth or ${carScreen()} isn’t connected right now.`;
     },
     ask: (name: string) => `Connected to ${name}. Use this car?`,
     already: (name: string) => `${name} is paired.`,
     paired: 'Paired',
     use: 'Use this car',
-    headphones: 'This looks like headphones or a hearing aid, not a car.',
     full: 'You can pair up to 3 cars. Forget one to add another.',
     cars: 'Your cars',
     connected: 'Connected',

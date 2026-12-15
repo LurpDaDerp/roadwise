@@ -1,4 +1,4 @@
-// Settings › Driving › Your car (beside the Automatic drives switch): the paired cars' names or
+// Profile › Your car: the paired cars' names or
 // "Not paired"; one tap to the pairing screen. Nothing on web or a native build without the car
 // link.
 import { useRouter } from 'expo-router';
@@ -10,7 +10,7 @@ import { carRowLine } from './model';
 import { CAR_HREF } from './PairCarCard';
 import { useCarLink } from './useCarLink';
 
-export function CarSettingRow() {
+export function CarSettingRow({ testID = 'settings-car' }: { testID?: string }) {
   const router = useRouter();
   const { view } = useCarLink({ askIfPaired: true });
   if (view.status === 'unsupported') return null;
@@ -20,7 +20,7 @@ export function CarSettingRow() {
       title={carCopy.row.title}
       subtitle={view.status === 'ready' ? carRowLine(view.state) : undefined}
       onPress={() => router.push(CAR_HREF)}
-      testID="settings-car"
+      testID={testID}
     />
   );
 }

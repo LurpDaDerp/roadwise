@@ -144,7 +144,7 @@ test('Settings details by state and platform', () => {
   expect(rowDetail('precise', m('denied'), IOS)).toBe("Drives can't record with approximate location.");
   expect(rowDetail('precise', { kind: 'unknown' }, IOS)).toBe("Couldn't check this setting.");
   expect(rowDetail('bluetooth', { kind: 'idle' }, IOS)).toBe('Used only with a paired car or DashPal.');
-  expect(rowDetail('bluetooth', { kind: 'idle' }, IOS_CAR)).toBe('RoadWise asks for it in Settings › Your car.');
+  expect(rowDetail('bluetooth', { kind: 'idle' }, IOS_CAR)).toBe('RoadWise asks for it in Profile › Your car.');
   expect(rowDetail('bluetooth', { kind: 'granted' }, IOS_CAR)).toBe("RoadWise can tell when you're riding as a passenger.");
   expect(rowDetail('bluetooth', m('denied'), IOS_CAR)).toBe("Without it, RoadWise can't tell when you're riding as a passenger.");
   expect(rowDetail('bluetooth', { kind: 'granted' }, IOS_BOTH)).toBe("Your DashPal can connect, and RoadWise can tell when you're a passenger.");

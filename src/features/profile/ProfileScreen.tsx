@@ -15,6 +15,7 @@ import { AchievementBadges } from './AchievementBadges';
 import { PROFILE_BADGES } from './achievements';
 import { profileCopy as copy } from './copy';
 import { ProfileHeader } from './ProfileHeader';
+import { ProfileSetupRows } from './ProfileSetupRows';
 
 export const PROFILE_HREFS = {
   achievements: '/achievements' as Href,
@@ -25,8 +26,9 @@ export const PROFILE_HREFS = {
 
 /**
  * The Profile tab: your card (the public one, plus the week's change and your
- * all-time totals), six of the achievements, then everything about you and your account: friends,
- * who can see your heat map, how scores work, settings, account and blocked users. It sits on the
+ * all-time totals), six of the achievements, then everything about you and your account: the permit
+ * log, friends, Wrapped, your car, DashPal, places, emergency contacts, how scores work, settings,
+ * account and blocked users. It sits on the
  * page sky, so the title uses the white sky ink and the pull-to-refresh spinner does too. Like
  * every tab, it scrolls below the status bar (clipped at the safe area), never under it.
  */
@@ -109,7 +111,7 @@ export function ProfileScreen() {
             testID="profile-friends"
           />
           <LinkRow icon="sparkles-outline" title={copy.rows.wrapped.title} subtitle={copy.rows.wrapped.subtitle} onPress={() => router.push(PROFILE_HREFS.wrapped)} testID="profile-wrapped" />
-          <LinkRow icon="map-outline" title={copy.rows.heatmap.title} subtitle={copy.rows.heatmap.subtitle} onPress={() => router.push(PROFILE_HREFS.heatmap)} testID="profile-heatmap" />
+          <ProfileSetupRows />
           <LinkRow icon="help-circle-outline" title={copy.rows.how.title} subtitle={copy.rows.how.subtitle} onPress={() => router.push(SETTINGS_HREFS.howScoresWork)} testID="profile-how" />
         </Section>
 

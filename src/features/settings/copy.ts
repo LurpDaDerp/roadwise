@@ -40,6 +40,8 @@ export const settingsCopy = {
       needs: (what: string) => `On, but it needs ${what}.`,
       /** The row under the switch while something is missing: where to allow it. */
       fix: 'Fix it in Permissions',
+      /** "Only with my car" on Settings › Automatic drives while automatic drives are switched off. */
+      carOnlyOff: 'Turn on automatic drives first',
       what: {
         locationAlways: 'Location set to Always',
         precise: 'Precise Location',
@@ -76,7 +78,7 @@ export const settingsCopy = {
       achievements: { title: 'Achievements', subtitle: 'Friends can see your badges' },
       stats: { title: 'Driving stats', subtitle: 'Friends can see your drives and events from the last 30 days' },
     },
-    heatmap: 'Heat map',
+    heatmap: { title: 'Heat map', subtitle: 'Who can see your routes' },
     privacyFooter:
       'Friends always see your Safety Rating, category scores, and distance driven. Only your friends can see what you share here. RoadWise never sees your screen, apps, or messages.',
     you: 'You',

@@ -86,14 +86,6 @@ function ReaimBody({ runtime, onClose }: { runtime: DashcamRuntime; onClose(): v
           {text}
         </Text>
       ) : null}
-      {picture ? (
-        <Text variant="footnote" tone="muted" testID="reaim-privacy">
-          {copy.privacy}
-        </Text>
-      ) : null}
-      <Text variant="footnote" tone="muted" testID="reaim-recalibrates">
-        {copy.recalibrates}
-      </Text>
       {canRetry ? <Button label={copy.tryAgain} variant="secondary" onPress={() => void flow.start()} testID="reaim-retry" /> : null}
       <Button label={copy.done} disabled={closing} onPress={() => void done()} testID="reaim-done" />
     </View>

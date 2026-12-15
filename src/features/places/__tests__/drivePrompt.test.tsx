@@ -115,7 +115,7 @@ describe('the recap card', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 300));
     });
-    expect(screen.getByTestId('drive-place-saved')).toHaveTextContent('Saved as Home. Change it in Settings › Places.');
+    expect(screen.getByTestId('drive-place-saved')).toHaveTextContent('Saved as Home. Change it in Profile › Places.');
     // Home's address was remembered, so it wasn't looked up again.
     expect(mockAddressAt).not.toHaveBeenCalledWith(HOME);
   });

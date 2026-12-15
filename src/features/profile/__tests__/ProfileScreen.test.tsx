@@ -1,7 +1,8 @@
 /**
  * The Profile tab and achievements: the card from `get_my_summary` (the Safety Rating, its change
  * this week) with your all-time totals from this phone, the three
- * achievements locked or unlocked, the entries, and the heat map row's privacy-only screen.
+ * achievements locked or unlocked, the entries (with Your car, DashPal, Places and Emergency contacts),
+ * and the heat map's privacy-only screen (opened from Settings › Privacy).
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
@@ -99,14 +100,42 @@ it('the card: the Safety Rating with its week, your totals; six of the 13 achiev
   expect(screen.getByLabelText('Wrapped, Your monthly recaps')).toBeOnTheScreen();
   // Log driving hours heads the list and opens Permit mode.
   expect(screen.getByLabelText('Log driving hours, Your permit practice log')).toBeOnTheScreen();
-  expect(screen.getAllByTestId(/^profile-(permit|friends|wrapped|heatmap|how|settings|account|blocked)$/)[0]?.props.testID).toBe('profile-permit');
+  // The rows, in order: Your car shows only where the phone runs automatic drives (not here, with no detector).
+  expect(screen.getAllByTestId(/^profile-(permit|friends|wrapped|car|dashcam|places|emergency|how|settings|account|blocked)$/).map((n) => n.props.testID)).toEqual([
+    'profile-permit',
+    'profile-friends',
+    'profile-wrapped',
+    'profile-dashcam',
+    'profile-places',
+    'profile-emergency',
+    'profile-how',
+    'profile-settings',
+    'profile-account',
+    'profile-blocked',
+  ]);
+  expect(screen.queryByTestId('profile-heatmap')).toBeNull();
+  // DashPal says "Set up your dashcam" until one is paired; Places and Emergency contacts say what they hold.
+  expect(screen.getByLabelText('DashPal, Set up your dashcam')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Places, Home, work, school, and more')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Emergency contacts, Call them from the driving screen')).toBeOnTheScreen();
   await tap('profile-permit');
   await tap('profile-friends');
   await tap('profile-wrapped');
-  await tap('profile-heatmap');
+  await tap('profile-dashcam');
+  await tap('profile-places');
+  await tap('profile-emergency');
   await tap('profile-how');
   await tap('profile-blocked');
-  expect(mockRouter.push.mock.calls.map((c) => c[0])).toEqual([SETTINGS_HREFS.permit, PROFILE_HREFS.friends, '/wrapped', PROFILE_HREFS.heatmap, SETTINGS_HREFS.howScoresWork, '/settings/blocked']);
+  expect(mockRouter.push.mock.calls.map((c) => c[0])).toEqual([
+    SETTINGS_HREFS.permit,
+    PROFILE_HREFS.friends,
+    '/wrapped',
+    SETTINGS_HREFS.dashcam,
+    SETTINGS_HREFS.places,
+    SETTINGS_HREFS.emergency,
+    SETTINGS_HREFS.howScoresWork,
+    '/settings/blocked',
+  ]);
   expect(screen.getByText('How scores work')).toBeOnTheScreen();
 });
 

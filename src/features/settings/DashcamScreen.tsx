@@ -63,7 +63,7 @@ export function DashcamScreen({ deps = {} }: { deps?: { adapter?: PermissionsAda
   /** a setup on this screen finished: the green "Connected. Attention monitoring will start on your next drive" (this visit only) */
   const [justPaired, setJustPaired] = useState(false);
   const showJustPaired = justPaired && (status.kind === 'standby' || status.kind === 'connected');
-  // Waiting for a drive is a quiet grey; the other connected states are green, as is the line right after a setup.
+  // Connected with no drive (standby) is a quiet grey; the other connected states are green, as is the line right after a setup.
   const statusTone = showJustPaired ? 'success' : status.dot === 'bad' ? 'danger' : status.dot === 'ok' && status.kind !== 'standby' ? 'success' : 'muted';
 
   const command = async (op: number, arg: number) => {

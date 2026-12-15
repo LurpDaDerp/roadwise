@@ -1613,7 +1613,7 @@ describe('the emergency button and its panel (round 12)', () => {
   test('with no contacts saved, under 911 it says to add them in Settings (plain words, nothing that leaves the drive)', async () => {
     await renderHud();
     await fireEvent.press(sos());
-    expect(screen.getByTestId('hud-sos-none')).toHaveTextContent('Add contacts in Settings.');
+    expect(screen.getByTestId('hud-sos-none')).toHaveTextContent('Add contacts in Profile.');
     expect(within(screen.getByTestId('hud-sos-panel')).getAllByRole('button').map((b) => b.props.testID)).toEqual(['hud-sos-911', 'hud-sos-close']);
   });
 

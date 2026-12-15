@@ -207,7 +207,7 @@ export function rowDetail(id: PermissionId, state: PermState, c: CopyCtx): strin
       if (state.kind === 'idle') {
         // Android 11 and lower: DashPal's scans use Location; the car link needs nothing.
         if (!ios && !nearbyDevices(c)) return carOnly(c) ? 'Your car needs no permission on this phone.' : 'Uses Location on this phone.';
-        if (c.car === true) return 'RoadWise asks for it in Settings › Your car.';
+        if (c.car === true) return 'RoadWise asks for it in Profile › Your car.';
         return 'Used only with a paired car or DashPal.';
       }
       if (carOnly(c)) return on ? "RoadWise can tell when you're riding as a passenger." : "Without it, RoadWise can't tell when you're riding as a passenger.";

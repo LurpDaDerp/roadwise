@@ -225,21 +225,21 @@ describe('the pairing screen', () => {
     expect(mockAskBluetooth).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses headphones or a hearing aid (Use this car greyed out); with several outputs each can be chosen', async () => {
-    mockDetect.setCarRoute([pods, civic]);
+  it('never lists headphones or a hearing aid as connected; with several cars connected each can be chosen', async () => {
+    mockDetect.setCarRoute([pods]);
     const w = await appWorld();
     await w.render(<CarScreen />);
-    await waitFor(() => expect(screen.getByTestId('car-ask')).toHaveTextContent(/AirPods/));
-    expect(screen.getByTestId('car-headphones')).toBeTruthy();
-    expect(screen.getByText(carCopy.screen.headphones)).toBeTruthy();
-    await tap('car-output-1');
+    await waitFor(() => expect(screen.getByTestId('car-nothing')).toBeTruthy());
+    expect(screen.queryByText(/AirPods/)).toBeNull();
+    expect(screen.queryByTestId('car-ask')).toBeNull();
+    await act(async () => mockDetect.setCarRoute([pods, civic, carplay]));
+    await waitFor(() => expect(screen.getByTestId('car-ask')).toHaveTextContent(/CarPlay/));
+    expect(screen.queryByText(/AirPods/)).toBeNull();
+    expect(screen.queryByTestId('car-output-2')).toBeNull();
+    await tap('car-output-0');
     await waitFor(() => expect(screen.getByTestId('car-ask')).toHaveTextContent('Connected to Civic. Use this car?'));
-    expect(screen.queryByTestId('car-headphones')).toBeNull();
     await tap('car-use');
     await waitFor(() => expect(mockDetect.carLink.cars.map((c) => c.uid)).toEqual([civic.uid]));
-    await tap('car-output-0');
-    await waitFor(() => expect(screen.getByTestId('car-use')).toBeDisabled());
-    expect(mockDetect.carLink.cars.map((c) => c.uid)).toEqual([civic.uid]);
   });
 
   it('follows the route live, says when nothing is connected, and stops at 3 cars', async () => {

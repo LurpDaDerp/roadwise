@@ -122,7 +122,7 @@ describe('on Android (the same screens; Android Auto in CarPlay’s place, Nearb
   it('names Android Auto with no Bluetooth name, and nothing connected in Android words', async () => {
     const w = await appWorld();
     await w.render(<CarScreen />);
-    await waitFor(() => expect(screen.getByTestId('car-nothing')).toHaveTextContent(/No Bluetooth or Android Auto audio is connected right now\./));
+    await waitFor(() => expect(screen.getByTestId('car-nothing')).toHaveTextContent(/Your car’s Bluetooth or Android Auto isn’t connected right now\./));
     await act(async () => mockDetect.setCarRoute([{ ...auto, name: '' }]));
     await waitFor(() => expect(screen.getByTestId('car-output-0')).toHaveTextContent(/Android Auto/));
     expect(carCopy.kind('carAudio')).toBe('Android Auto');

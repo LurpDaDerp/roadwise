@@ -70,7 +70,7 @@ test('the live picture: the image as a mirror, a good aim says select Done; scre
     rt.viewFrame({ type: 'AIM', seq: 1, score: 95, hint: 0, flags: 7, iod: 52, yaw: 0, pitch: 0 });
   });
   await waitFor(() => expect(screen.getByTestId('aim-hint')).toHaveTextContent(copy.good));
-  expect(screen.getByTestId('reaim-privacy')).toHaveTextContent(copy.privacy);
+  expect(screen.queryByTestId('reaim-privacy')).toBeNull();
   await act(async () => {
     fireEvent.press(screen.getByTestId('reaim-done'));
   });

@@ -57,7 +57,7 @@ test('the emergency button and its panel: short words on screen, 911 first, the 
   expect(hudCopy.sos.label).toBe('Emergency call');
   expect(hudCopy.sos.hint).toBe('Opens 911 and your emergency contacts.');
   expect(hudCopy.sos.call911).toBe('Call 911');
-  expect(hudCopy.sos.none).toBe('Add contacts in Settings.');
+  expect(hudCopy.sos.none).toBe('Add contacts in Profile.');
   expect(hudCopy.sos.contactLabel('Mom', '(555) 123-4567')).toBe('Call Mom, (555) 123-4567');
   for (const w of [hudCopy.sos.title, hudCopy.sos.call911, hudCopy.sos.close, hudCopy.sos.failed]) expect(words(w)).toBeLessThanOrEqual(3);
 });

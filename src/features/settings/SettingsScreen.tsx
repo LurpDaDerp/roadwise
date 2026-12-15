@@ -3,26 +3,21 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
-import { dashcamStatus } from '@/dashcam/ui/status';
-import { useDashcamSelector } from '@/dashcam/ui/useDashcam';
 import { createSettingsRepo } from '@/data/db/settings';
 import { useDb } from '@/data/queries/context';
-import { useMySummary, type HeatmapVisibility } from '@/data/server/summary';
+import { useMySummary } from '@/data/server/summary';
 import { setAutoDrivesEnabled, useAutoDrives, type AutoDrives } from '@/features/autoDrives/useAutoDrives';
-import { CarSettingRow } from '@/features/carLink/CarSettingRow';
-import { useEmergencyContacts } from '@/features/emergency/useEmergencyContacts';
 import { NavAppSettingRow } from '@/features/navigation/NavAppSettingRow';
 import { PermitSettingRow } from '@/features/permit/PermitSettingRow';
-import { usePlaces } from '@/features/places/usePlaces';
 import { Banner, Card, ListRow, Screen, SegmentedControl, Sheet, Text, ToggleRow, useTheme } from '@/ui';
 import { LegalLinks } from '@/features/auth/LegalLinks';
 import { appearance as appAppearance, APPEARANCE_CHOICES, useAppearance, type AppearanceStore } from '@/ui/appearance';
 
-import { settingsCopy, shownVisibility, VISIBILITY_SEGMENTS } from './copy';
+import { settingsCopy } from './copy';
 import { DataCredits } from './DataCredits';
 
 import { readUnits, writeUnits, type Units } from './localPrefs';
-import { LinkRow, RowIcon, Section, SwitchRow, TopBar } from './parts';
+import { LinkRow, RowIcon, Section, TopBar } from './parts';
 import { readZones } from './privacyZones';
 import { SETTINGS_HREFS } from './routes';
 import { useProfileEdit, type ProfileFields } from './useProfileEdit';
@@ -48,7 +43,7 @@ const autoDrivesKnown = (a: AutoDrives): boolean => a.state === 'on' || a.state 
  * while it is stored and the status read again. Once shown it stays through an `unknown` reading
  * (switched back on before arming has caught up), so the switch never vanishes under a finger.
  */
-function useAutoDrivesSwitch() {
+export function useAutoDrivesSwitch() {
   const auto = useAutoDrives();
   const [wanted, setWanted] = useState<boolean | null>(null);
   const [seen, setSeen] = useState(false);
@@ -153,10 +148,8 @@ function RadioRow({ label, detail, chosen, onPress }: { label: string; detail?: 
  * friends see, you, notifications. Every control saves as it changes; there is no Save button.
  * Appearance is this phone's own (`src/ui/appearance.ts`): it lands at once and is never uploaded.
  * Where the phone runs automatic drives (an iPhone, or an Android phone with its drive detector),
- * Automatic drives is a switch (this phone's own, on until switched off): it says whether drives
- * start on their own, and while it is on but the phone still has to allow something, a row under it
- * opens Settings › Permissions. Switching it off mid-drive lets that
- * drive finish; the Start drive swipe works either way.
+ * Automatic drives is a row that says whether drives start on their own and opens Settings ›
+ * Automatic drives (`AutoDrivesScreen`), where its switches are.
  */
 export function SettingsScreen({ deps = {} }: { deps?: { appearance?: AppearanceStore } }) {
   const router = useRouter();
@@ -167,8 +160,6 @@ export function SettingsScreen({ deps = {} }: { deps?: { appearance?: Appearance
   const profile = summary.data?.profile;
   const edit = useProfileEdit();
   const auto = useAutoDrivesSwitch();
-  const { places } = usePlaces();
-  const { contacts } = useEmergencyContacts();
 
   const [units, setUnits] = useState<Units | null>(null);
   const [zoneCount, setZoneCount] = useState(0);
@@ -221,9 +212,6 @@ export function SettingsScreen({ deps = {} }: { deps?: { appearance?: Appearance
       .catch(() => {});
   }, [serverUnits, units, unitsAhead, settings]);
 
-  // Only the row's status: Settings is not drawn again for each DashPal STATUS (its fps, temperature, time).
-  const dashcam = useDashcamSelector(dashcamStatus);
-
   const shownUnits = edit.value('units', profile?.units) ?? units;
 
   return (
@@ -233,22 +221,14 @@ export function SettingsScreen({ deps = {} }: { deps?: { appearance?: Appearance
 
       <Section title={copy.driving}>
         {auto.visible ? (
-          <SwitchRow
+          <LinkRow
             icon="car-sport-outline"
             title={copy.autoDrives.title}
             subtitle={auto.line ?? undefined}
-            value={auto.value}
-            onValueChange={auto.flip}
+            onPress={() => router.push(SETTINGS_HREFS.autoDrives)}
             testID="settings-auto-drives"
           />
         ) : null}
-        {auto.visible && auto.needsFix ? (
-          <LinkRow icon="shield-checkmark-outline" title={copy.autoDrives.fix} onPress={() => router.push(SETTINGS_HREFS.permissions)} testID="settings-auto-drives-fix" />
-        ) : null}
-        {/* On Android the car link works without automatic drives (a phone without Google Play
-            services still pairs a car for its Start drives), so the row stands on its own there. */}
-        {auto.visible || Platform.OS === 'android' ? <CarSettingRow /> : null}
-        <LinkRow icon="videocam-outline" title={copy.dashcam.title} subtitle={dashcam.label} onPress={() => router.push(SETTINGS_HREFS.dashcam)} testID="settings-dashcam" />
         <LinkRow icon="volume-high-outline" title={copy.alerts.title} subtitle={copy.alerts.subtitle} onPress={() => router.push(SETTINGS_HREFS.alerts)} testID="settings-alerts" />
         <NavAppSettingRow db={db} />
         <PermitSettingRow />
@@ -268,34 +248,10 @@ export function SettingsScreen({ deps = {} }: { deps?: { appearance?: Appearance
             testID={row.testID}
           />
         ))}
-        <SegmentRow<HeatmapVisibility>
-          title={copy.heatmap}
-          value={shownVisibility(edit.value('heatmap_visibility', profile?.heatmap_visibility))}
-          segments={VISIBILITY_SEGMENTS}
-          onChange={(v) => {
-            // The choice already saved writes nothing (a saved 'clan' that shows as Only me still saves).
-            if (v === edit.value('heatmap_visibility', profile?.heatmap_visibility)) edit.clearError();
-            else void edit.save('heatmap_visibility', v);
-          }}
-          testID="settings-heatmap-visibility"
-        />
+        <LinkRow icon="map-outline" title={copy.heatmap.title} subtitle={copy.heatmap.subtitle} onPress={() => router.push(SETTINGS_HREFS.heatmap)} testID="settings-heatmap" />
       </Section>
 
-      <Section title={copy.you}>
-        <LinkRow
-          icon="home-outline"
-          title={copy.places.title}
-          subtitle={copy.places.subtitle((places ?? []).map((p) => p.name))}
-          onPress={() => router.push(SETTINGS_HREFS.places)}
-          testID="settings-places"
-        />
-        <LinkRow
-          icon="call-outline"
-          title={copy.emergency.title}
-          subtitle={copy.emergency.subtitle((contacts ?? []).map((c) => c.name))}
-          onPress={() => router.push(SETTINGS_HREFS.emergency)}
-          testID="settings-emergency"
-        />
+      <Section>
         <SegmentRow<Units> title={copy.units} value={shownUnits} segments={UNIT_SEGMENTS} onChange={(v) => void onUnits(v)} testID="settings-units" />
         <ListRow
           title={copy.appearance.title}

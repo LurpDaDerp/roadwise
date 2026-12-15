@@ -17,7 +17,7 @@ export const dashpalCopy = {
       monitoring: 'Connected · Monitoring',
       calibrating: 'Connected · Calibrating',
       /** STATUS state 5 outside a drive: DashPal watches only during a drive */
-      standby: 'Connected · Waiting for a drive',
+      standby: 'Connected',
       /** STATUS state 5 during a drive (it pauses when it gets too hot) */
       paused: 'Connected · Paused',
       notInRange: 'Not in range',
@@ -46,7 +46,7 @@ export const dashpalCopy = {
     addPhone: 'Add another phone',
     addPhoneSheet: {
       title: 'Add another phone',
-      body: 'On the other phone, open RoadWise and go to Settings › DashPal › Set up DashPal.',
+      body: 'On the other phone, open RoadWise and go to Profile › DashPal › Set up DashPal.',
       left: (time: string) => `Pairing is open for ${time}`,
       ended: 'Pairing is closed. Open it again to add a phone.',
       done: 'Done',
@@ -85,8 +85,6 @@ export const dashpalCopy = {
       needs: 'Camera needs adjusting',
       title: 'Adjust DashPal’s camera',
       good: 'Good position. Sit as you drive, look at the road, then select Done.',
-      privacy: 'The picture goes only to this phone and is never saved.',
-      recalibrates: 'When you select Done, DashPal relearns where the road is.',
       offline: 'Connect to DashPal first. Turn on the car and keep RoadWise open.',
       unsupported: 'This DashPal needs a firmware update to show its camera here. Select Done to recalibrate it.',
       refused: {
@@ -247,7 +245,7 @@ export const dashpalCopy = {
 
   onboarding: {
     title: 'Do you have a DashPal dashcam?',
-    body: 'Set it up now, or later in Settings.',
+    body: 'Set it up now, or later in Profile.',
     /** What setting it up asks the phone for (Bluetooth scans use location on Android 11 and lower). */
     asks: (platform: 'ios' | 'android', androidApi: number | null): string =>
       platform === 'ios'

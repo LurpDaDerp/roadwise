@@ -169,7 +169,7 @@ describe('Settings › DashPal', () => {
     expect(mockRouter.push).not.toHaveBeenCalled();
   });
 
-  it('a setup finished on this screen: the green "Connected. Attention monitoring will start on your next drive" while DashPal waits for a drive; a later visit: "Connected · Waiting for a drive" in grey', async () => {
+  it('a setup finished on this screen: the green "Connected. Attention monitoring will start on your next drive" while DashPal waits for a drive; a later visit: "Connected" in grey', async () => {
     const rt = createFakeDashcamRuntime();
     setActiveDashcam(rt);
     const w = await appWorld();
@@ -180,7 +180,7 @@ describe('Settings › DashPal', () => {
     const standby = { lifecycle: 'connected' as const, paired: PAIRED, status: { state: 5, flags: 0, fpsX10: 0, tempC: 40, bondCount: 1, at: 1 } };
     await act(async () => rt.set({ link: standby }));
     // still on the sheet: the screen's usual line
-    expect(screen.getByTestId('dashcam-status')).toHaveTextContent('Connected · Waiting for a drive');
+    expect(screen.getByTestId('dashcam-status')).toHaveTextContent('Connected');
     await tap('wizard-done');
     const line = screen.getByTestId('dashcam-status');
     expect(line.props.children).toBe('Connected. Attention monitoring will start on your next drive');
@@ -194,7 +194,7 @@ describe('Settings › DashPal', () => {
     // the screen opened again later
     await w.render(<DashcamScreen deps={{ adapter: fakeAdapter() }} />);
     const later = await screen.findByTestId('dashcam-status');
-    expect(later.props.children).toBe('Connected · Waiting for a drive');
+    expect(later.props.children).toBe('Connected');
     expect(later).toHaveStyle({ color: '#4A4A4F' });
     expect(screen.queryByText('Connected. Attention monitoring will start on your next drive')).toBeNull();
   });
@@ -221,7 +221,7 @@ describe('Settings › DashPal', () => {
   });
 
   it.each([
-    [false, 'Connected · Waiting for a drive'],
+    [false, 'Connected'],
     [true, 'Connected · Paused'],
   ] as const)('STATUS state 5 with a drive recording %s: "%s", no fix, an ok dot', async (recording, label) => {
     setActiveDashcam(createFakeDashcamRuntime({ recording, link: { lifecycle: 'connected', paired: PAIRED, status: { state: 5, flags: 0, fpsX10: 0, tempC: 40, bondCount: 1, at: 1 } } }));
@@ -323,7 +323,7 @@ describe('Settings › DashPal', () => {
     await tap('dashcam-add-phone');
     expect(rt.log).toEqual(['addPhone']);
     expect(await screen.findByTestId('add-phone-left')).toHaveTextContent(dashpalCopy.screen.addPhoneSheet.left('2:00'));
-    expect(screen.getByTestId('add-phone-body')).toHaveTextContent('On the other phone, open RoadWise and go to Settings › DashPal › Set up DashPal.');
+    expect(screen.getByTestId('add-phone-body')).toHaveTextContent('On the other phone, open RoadWise and go to Profile › DashPal › Set up DashPal.');
     expect(screen.queryByTestId('add-phone-qr')).toBeNull();
     expect(screen.queryByTestId('add-phone-code')).toBeNull();
     await tap('add-phone-done');

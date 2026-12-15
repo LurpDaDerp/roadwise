@@ -62,7 +62,7 @@ export const placesCopy = {
     yes: 'Yes',
     no: 'No',
     never: 'Don’t remind me',
-    saved: (name: string) => `Saved as ${name}. Change it in Settings › Places.`,
+    saved: (name: string) => `Saved as ${name}. Change it in Profile › Places.`,
     failed: "Couldn't save that. Try again.",
   },
 

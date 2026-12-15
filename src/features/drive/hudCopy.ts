@@ -88,7 +88,7 @@ export const hudCopy = {
     call911: `Call ${EMERGENCY_NUMBER}`,
     call911Hint: `Calls ${EMERGENCY_NUMBER}.`,
     contactLabel: (name: string, number: string) => `Call ${name}, ${number}`,
-    none: 'Add contacts in Settings.',
+    none: 'Add contacts in Profile.',
     close: 'Close',
     closeHint: 'Closes the emergency panel.',
     failed: "Call didn't start",

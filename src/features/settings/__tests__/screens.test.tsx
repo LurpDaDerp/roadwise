@@ -1,5 +1,5 @@
 /**
- * The settings screens: the root (Automatic drives on an iPhone, what friends see, units), alerts (voice off by default,
+ * The settings screens: the root (the Automatic drives row, what friends see, units), alerts (voice off by default,
  * style, test), account (export, delete, sign out) and delete account. Device settings are an
  * in-memory table; the server, session and drive state are stand-ins.
  */
@@ -50,12 +50,6 @@ jest.mock('@/drive/useDrive', () => ({
 }));
 jest.mock('@/drive/policy', () => ({ isBusyStatus: (s: string) => s === 'recording' || s === 'finalizing' }));
 jest.mock('../deviceWipe', () => ({ wipeThisPhone: jest.fn(async () => {}) }));
-/** Your car's row as a marker: whether Settings places it is what these tests check (its own reads are carLink's). */
-jest.mock('@/features/carLink/CarSettingRow', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports -- React Native inside a mock factory
-  const { View } = require('react-native') as typeof import('react-native');
-  return { CarSettingRow: () => <View testID="settings-car" /> };
-});
 /** The native automatic-drive status (null: Android). */
 const mockAutoStatus = jest.fn<unknown, []>(() => null);
 /** The switch's store-and-sync; by default it makes the status follow the choice, as the boot package does. */
@@ -118,46 +112,35 @@ function scrollsWithin(el: unknown, panelTestID: string): boolean {
 
 describe('Settings', () => {
   describe('Automatic drives (iPhone)', () => {
-    const autoSwitch = () => screen.getByRole('switch', { name: /^Automatic drives/ });
+    const row = () => screen.getByTestId('settings-auto-drives');
 
-    it('is a switch, first in Driving: on says RoadWise notices your drives', async () => {
-      mockAutoStatus.mockReturnValue({ enabled: true, armed: true, status: 'on', missing: [], permissions: ALL_ON });
-      const w = await appWorld();
-      await w.render(<SettingsScreen />);
-      const sw = await screen.findByTestId('settings-auto-drives');
-      expect(sw).toBe(autoSwitch());
-      expect(sw.props.value).toBe(true);
-      expect(sw).toHaveProp('accessibilityLabel', 'Automatic drives, On. Your drives record automatically.');
-      expect(screen.queryByTestId('settings-auto-drives-fix')).toBeNull();
-      // nothing to fix: no trip to Permissions from here
-      expect(mockRouter.push).not.toHaveBeenCalled();
-    });
-
-    it('switching it off stores the choice, says Off with the Start drive swipe, and switching on again arms', async () => {
+    it('is a row, first in Driving: it shows the line, is named with it, and opens Settings › Automatic drives', async () => {
       mockAutoStatus.mockReturnValue({ enabled: true, armed: true, status: 'on', missing: [], permissions: ALL_ON });
       const w = await appWorld();
       await w.render(<SettingsScreen />);
       await screen.findByTestId('settings-auto-drives');
-      await act(async () => fireEvent(autoSwitch(), 'valueChange', false));
-      expect(mockSetAutoEnabled).toHaveBeenLastCalledWith(false);
-      await waitFor(() => expect(autoSwitch().props.value).toBe(false));
-      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, Off. Start your drives from Home.');
-      await act(async () => fireEvent(autoSwitch(), 'valueChange', true));
-      expect(mockSetAutoEnabled).toHaveBeenLastCalledWith(true);
-      await waitFor(() => expect(autoSwitch().props.value).toBe(true));
-      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, On. Your drives record automatically.');
+      expect(within(row()).getByText('Automatic drives', { includeHiddenElements: true })).toBeOnTheScreen();
+      expect(within(row()).getByText('On. Your drives record automatically.', { includeHiddenElements: true })).toBeOnTheScreen();
+      expect(row()).toHaveProp('accessibilityLabel', 'Automatic drives, On. Your drives record automatically.');
+      // the switch and the way to Permissions are on its own screen
+      expect(screen.queryByRole('switch', { name: /^Automatic drives/ })).toBeNull();
+      expect(screen.queryByTestId('settings-auto-drives-fix')).toBeNull();
+      const ids = screen.getAllByTestId(/^settings-(auto-drives|alerts)$/).map((el) => el.props.testID);
+      expect(ids).toEqual(['settings-auto-drives', 'settings-alerts']);
+      await tap('settings-auto-drives');
+      expect(mockRouter.push).toHaveBeenLastCalledWith(SETTINGS_HREFS.autoDrives);
+      expect(SETTINGS_HREFS.autoDrives).toBe('/settings/auto-drives');
     });
 
-    it('switched off reads as off whatever is missing, with nothing to fix', async () => {
+    it('switched off, the row says Off with the Start drive swipe, whatever is missing', async () => {
       mockAutoStatus.mockReturnValue({ enabled: false, armed: false, status: 'off', missing: [], permissions: { ...ALL_ON, location: 'whenInUse' } });
       const w = await appWorld();
       await w.render(<SettingsScreen />);
-      await waitFor(() => expect(autoSwitch().props.value).toBe(false));
-      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, Off. Start your drives from Home.');
+      await waitFor(() => expect(row()).toHaveProp('accessibilityLabel', 'Automatic drives, Off. Start your drives from Home.'));
       expect(screen.queryByTestId('settings-auto-drives-fix')).toBeNull();
     });
 
-    it('on but not ready: the switch stays on, names the first thing it needs, and the row under it opens Settings › Permissions', async () => {
+    it('on but not ready, the row names the first thing it needs; the fix row is on its own screen, not here', async () => {
       mockAutoStatus.mockReturnValue({
         enabled: true,
         armed: true,
@@ -167,31 +150,12 @@ describe('Settings', () => {
       });
       const w = await appWorld();
       await w.render(<SettingsScreen />);
-      await screen.findByTestId('settings-auto-drives');
-      expect(autoSwitch().props.value).toBe(true);
-      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, On, but it needs Motion & Fitness.');
-      await tap('settings-auto-drives-fix');
-      expect(mockRouter.push).toHaveBeenLastCalledWith(SETTINGS_HREFS.permissions);
-    });
-
-    it('the switch shows the flip at once, and stays shown when switched on before arming catches up', async () => {
-      mockAutoStatus.mockReturnValue({ enabled: false, armed: false, status: 'off', missing: [], permissions: ALL_ON });
-      let finish: () => void = () => {};
-      mockSetAutoEnabled.mockImplementationOnce(
-        (_on: boolean) =>
-          new Promise((r) => {
-            finish = () => r('off');
-          })
-      );
-      const w = await appWorld();
-      await w.render(<SettingsScreen />);
-      await waitFor(() => expect(autoSwitch().props.value).toBe(false));
-      await act(async () => fireEvent(autoSwitch(), 'valueChange', true));
-      expect(autoSwitch().props.value).toBe(true);
-      // switched on, nothing missing, not armed yet: the reading is unknown, and the switch stays
-      mockAutoStatus.mockReturnValue({ enabled: true, armed: false, status: 'off', missing: [], permissions: ALL_ON });
-      await act(async () => finish());
-      expect(autoSwitch().props.value).toBe(true);
+      await waitFor(() => expect(row()).toHaveProp('accessibilityLabel', 'Automatic drives, On, but it needs Motion & Fitness.'));
+      expect(screen.queryByTestId('settings-auto-drives-fix')).toBeNull();
+      expect(screen.queryByText(copy.root.autoDrives.fix)).toBeNull();
+      await tap('settings-auto-drives');
+      expect(mockRouter.push).toHaveBeenLastCalledWith(SETTINGS_HREFS.autoDrives);
+      expect(mockSetAutoEnabled).not.toHaveBeenCalled();
     });
 
     it('the line follows the order Location Always, Precise Location, Motion & Fitness, Background App Refresh', () => {
@@ -204,7 +168,7 @@ describe('Settings', () => {
       expect(autoDrivesLine({ state: 'unsupported' })).toBeNull();
     });
 
-    it('not read yet, or nothing known: no switch', async () => {
+    it('not read yet, or nothing known: no row', async () => {
       mockAutoStatus.mockReturnValue({ enabled: true, armed: false, status: 'off', missing: [], permissions: ALL_ON });
       const w = await appWorld();
       await w.render(<SettingsScreen />);
@@ -225,23 +189,10 @@ describe('Settings', () => {
     });
   });
 
-  it('on an iPhone without a drive detector: neither the switch nor Your car', async () => {
-    const w = await appWorld();
-    await w.render(<SettingsScreen />);
-    await screen.findByTestId('settings-alerts');
-    await act(async () => {});
-    expect(screen.queryByTestId('settings-auto-drives')).toBeNull();
-    expect(screen.queryByTestId('settings-car')).toBeNull();
-  });
-
   describe('Automatic drives (Android, with the drive detector)', () => {
     runAs('android');
-    // The switch itself (React Native's Android Switch has no accessibility role under Jest).
-    const autoSwitch = () => screen.getByTestId('settings-auto-drives');
-    /** Android's native switch takes `on` where iOS's takes `value`. */
-    const isOn = () => (autoSwitch().props as { on?: boolean; value?: boolean }).on ?? autoSwitch().props.value;
 
-    it("is the same switch as on an iPhone, its needs in Android's names, and Fix it opens Settings › Permissions", async () => {
+    it("is the same row as on an iPhone, its needs in Android's names, and opens Settings › Automatic drives", async () => {
       mockAutoStatus.mockReturnValue({
         enabled: true,
         armed: true,
@@ -251,22 +202,11 @@ describe('Settings', () => {
       });
       const w = await appWorld();
       await w.render(<SettingsScreen />);
-      await screen.findByTestId('settings-auto-drives');
-      expect(isOn()).toBe(true);
-      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, On, but it needs Location set to Allow all the time.');
-      await tap('settings-auto-drives-fix');
-      expect(mockRouter.push).toHaveBeenLastCalledWith(SETTINGS_HREFS.permissions);
-    });
-
-    it('on, and switched off, read as on an iPhone', async () => {
-      mockAutoStatus.mockReturnValue({ enabled: true, armed: true, status: 'on', missing: [], permissions: ALL_ON });
-      const w = await appWorld();
-      await w.render(<SettingsScreen />);
-      await screen.findByTestId('settings-auto-drives');
-      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, On. Your drives record automatically.');
-      await act(async () => fireEvent(autoSwitch(), 'valueChange', false));
-      await waitFor(() => expect(isOn()).toBe(false));
-      expect(autoSwitch()).toHaveProp('accessibilityLabel', 'Automatic drives, Off. Start your drives from Home.');
+      const row = await screen.findByTestId('settings-auto-drives');
+      expect(row).toHaveProp('accessibilityLabel', 'Automatic drives, On, but it needs Location set to Allow all the time.');
+      expect(screen.queryByTestId('settings-auto-drives-fix')).toBeNull();
+      await tap('settings-auto-drives');
+      expect(mockRouter.push).toHaveBeenLastCalledWith(SETTINGS_HREFS.autoDrives);
     });
 
     it("the line names Android's settings, in the same order", () => {
@@ -278,13 +218,12 @@ describe('Settings', () => {
       expect(autoDrivesLine({ state: 'off', missing: ['motion'] }, 'ios')).toBe('On, but it needs Motion & Fitness.');
     });
 
-    it('without a drive detector (no status, as with no Google Play services): no switch, but Your car stays', async () => {
+    it('without a drive detector (no status, as with no Google Play services): no row', async () => {
       const w = await appWorld();
       await w.render(<SettingsScreen />);
       await screen.findByTestId('settings-alerts');
       await act(async () => {});
       expect(screen.queryByTestId('settings-auto-drives')).toBeNull();
-      expect(screen.getByTestId('settings-car')).toBeOnTheScreen();
     });
   });
 
@@ -298,7 +237,7 @@ describe('Settings', () => {
   });
 
   describe('Privacy: what friends see', () => {
-    it('the zones row, then Achievements and Driving stats off by default, then the heat map; no Safety Rating or Category scores switch', async () => {
+    it('the zones row, then Achievements and Driving stats off by default, then the Heat map row; no Safety Rating or Category scores switch', async () => {
       const w = await appWorld();
       await w.render(<SettingsScreen />);
       await waitFor(() => expect(screen.getByTestId('settings-share-achievements').props.disabled).toBe(false));
@@ -307,7 +246,8 @@ describe('Settings', () => {
       expect(screen.getByText('Friends can see your badges', { includeHiddenElements: true })).toBeOnTheScreen();
       expect(screen.getByText('Friends can see your drives and events from the last 30 days', { includeHiddenElements: true })).toBeOnTheScreen();
       expect(screen.getByText(/^Friends always see your Safety Rating, category scores, and distance driven\./, { includeHiddenElements: true })).toBeOnTheScreen();
-      expect(screen.getByTestId('settings-heatmap-visibility')).toBeOnTheScreen();
+      const ids = screen.getAllByTestId(/^settings-(zones|share-achievements|share-stats|heatmap)$/).map((el) => el.props.testID);
+      expect(ids).toEqual(['settings-zones', 'settings-share-achievements', 'settings-share-stats', 'settings-heatmap']);
     });
 
     it.each([
@@ -359,20 +299,15 @@ describe('Settings', () => {
     await waitFor(async () => expect(await w.settings.get(UNITS_KEY)).toBe('km'));
   });
 
-  it('a tap on the units or heat-map choice already saved writes nothing; a new choice still saves', async () => {
+  it('a tap on the units already saved writes nothing; a new choice still saves', async () => {
     answerRpc(mockRpc, { get_my_summary: SUMMARY, update_profile: {} });
     const w = await appWorld();
     await w.render(<SettingsScreen />);
     const units = within(await screen.findByTestId('settings-units'));
-    const heatmap = within(screen.getByTestId('settings-heatmap-visibility'));
     await waitFor(() => expect(units.getByRole('tab', { name: 'Miles' })).toBeSelected());
-    await waitFor(() => expect(heatmap.getByRole('tab', { name: 'Only me' })).toBeSelected());
     // One press per act: each press is an act of its own, and two at once would overlap.
     await act(async () => {
       fireEvent.press(units.getByRole('tab', { name: 'Miles' }));
-    });
-    await act(async () => {
-      fireEvent.press(heatmap.getByRole('tab', { name: 'Only me' }));
     });
     expect(mockRpc.mock.calls.map((c) => c[0])).not.toContain('update_profile');
     await act(async () => {
@@ -428,22 +363,22 @@ describe('Settings', () => {
     await waitFor(async () => expect(await w.settings.get(UNITS_KEY)).toBe('km'));
   });
 
-  it('heat map visibility offers Only me and Friends, Only me by default', async () => {
+  it('Privacy › Heat map is a row that says who can see your routes and opens the heat map screen; no choice is made here', async () => {
     answerRpc(mockRpc, { get_my_summary: SUMMARY, update_profile: {} });
     const w = await appWorld();
     await w.render(<SettingsScreen />);
-    const control = within(await screen.findByTestId('settings-heatmap-visibility'));
-    await waitFor(() => expect(control.getByRole('tab', { name: 'Only me' })).toBeSelected());
-    expect(control.getByRole('tab', { name: 'Friends' })).not.toBeSelected();
-    expect(control.getAllByRole('tab').map((t) => t.props.accessibilityLabel)).toEqual(['Only me', 'Friends']);
-    expect(screen.queryByText('Clan')).toBeNull();
-    await act(async () => {
-      fireEvent.press(control.getByRole('tab', { name: 'Friends' }));
-    });
-    await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('update_profile', { p_heatmap_visibility: 'friends' }));
+    const row = await screen.findByTestId('settings-heatmap');
+    expect(within(row).getByText('Heat map', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(within(row).getByText('Who can see your routes', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(row).toHaveProp('accessibilityLabel', 'Heat map, Who can see your routes');
+    expect(screen.queryByTestId('settings-heatmap-visibility')).toBeNull();
+    await tap('settings-heatmap');
+    expect(mockRouter.push).toHaveBeenLastCalledWith(SETTINGS_HREFS.heatmap);
+    expect(SETTINGS_HREFS.heatmap).toBe('/heatmap');
+    expect(mockRpc.mock.calls.map((c) => c[0])).not.toContain('update_profile');
   });
 
-  it('You › Appearance shows the choice, offers Adaptive, Light, Dark and System, and a pick lands at once and stays on the phone', async () => {
+  it('Appearance shows the choice, offers Adaptive, Light, Dark and System, and a pick lands at once and stays on the phone', async () => {
     const data: Record<string, string> = { [APPEARANCE_KEY]: 'dark' };
     const storage = {
       getItem: jest.fn(async (k: string) => data[k] ?? null),
@@ -488,32 +423,22 @@ describe('Settings', () => {
     expect(mockRpc.mock.calls.map((c) => c[0])).not.toContain('update_profile');
   });
 
-  it('You › Appearance reads Adaptive when nothing is stored', async () => {
+  it('Appearance reads Adaptive when nothing is stored', async () => {
     const looks = createAppearanceStore(null, { follow: jest.fn() });
     const w = await appWorld();
     await w.render(<SettingsScreen deps={{ appearance: looks }} />);
     expect(within(await screen.findByTestId('settings-appearance')).getByText('Adaptive')).toBeOnTheScreen();
   });
 
-  it('Driving › DashPal opens the DashPal screen and says "Set up your dashcam" until one is paired', async () => {
+  it('has no Your car, DashPal, Places or Emergency contacts rows, and no You section (they live on the Profile tab)', async () => {
+    mockAutoStatus.mockReturnValue({ enabled: true, armed: true, status: 'on', missing: [], permissions: ALL_ON });
     const w = await appWorld();
     await w.render(<SettingsScreen />);
-    expect(await screen.findByText('Set up your dashcam')).toBeOnTheScreen();
-    await tap('settings-dashcam');
-    expect(mockRouter.push).toHaveBeenLastCalledWith(SETTINGS_HREFS.dashcam);
-  });
-
-  it('You › Emergency contacts, after Places, names the contacts and opens their screen', async () => {
-    const w = await appWorld();
-    await w.render(<SettingsScreen />);
-    const row = await screen.findByTestId('settings-emergency');
-    expect(within(row).getByText('Call them from the driving screen')).toBeOnTheScreen();
-    const ids = screen.getAllByTestId(/^settings-(places|emergency)$/).map((el) => el.props.testID);
-    expect(ids).toEqual(['settings-places', 'settings-emergency']);
-    await tap('settings-emergency');
-    expect(mockRouter.push).toHaveBeenLastCalledWith(SETTINGS_HREFS.emergency);
-    expect(copy.root.emergency.subtitle(['Mom', 'Dad'])).toBe('Mom, Dad');
-    expect(copy.root.emergency.subtitle(['A', 'B', 'C', 'D', 'E'])).toBe('A, B and 3 more');
+    await screen.findByTestId('settings-auto-drives');
+    for (const id of ['settings-car', 'settings-dashcam', 'settings-places', 'settings-emergency']) expect(screen.queryByTestId(id)).toBeNull();
+    expect(screen.queryByText(copy.root.you)).toBeNull();
+    expect(screen.getByTestId('settings-units')).toBeOnTheScreen();
+    expect(screen.getByTestId('settings-appearance')).toBeOnTheScreen();
   });
 
   it('Driving › Permit mode, after Navigation app: Off until it is on, then the hours against the target; opens its screen', async () => {

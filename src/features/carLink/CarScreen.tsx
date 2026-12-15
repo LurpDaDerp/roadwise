@@ -1,7 +1,7 @@
 // Settings › Your car: pair the car whose Bluetooth or CarPlay (Android Auto on Android) is
 // connected now (up to 3, family cars), see the paired ones and forget any. The output connected now
-// is offered first; with several connected, each can be chosen. A name that reads like headphones
-// or a hearing aid can't be paired (CarPlay and Android Auto always can). Nothing pairs without the
+// is offered first; with several connected, each can be chosen. An output whose name reads like
+// headphones or a hearing aid isn't listed at all (CarPlay and Android Auto always are). Nothing pairs without the
 // tap; on Android 12+ the tap asks for Nearby devices first (`useCarLink`). "Only with my car"
 // holds automatic drives until the paired car is connected (`useCarOnly`); it shows where the phone
 // runs automatic drives, grayed out until a car is paired. "Name your car" gives each paired car
@@ -59,8 +59,10 @@ function OutputChoice({ output, paired, chosen, onPress, testID }: { output: Car
   );
 }
 
-function CarLinkBody({ state, failed, onPair, onForget }: { state: CarLinkState; failed: boolean; onPair: (uid: string) => Promise<unknown>; onForget: (uid: string) => Promise<unknown> }) {
+function CarLinkBody({ state: all, failed, onPair, onForget }: { state: CarLinkState; failed: boolean; onPair: (uid: string) => Promise<unknown>; onForget: (uid: string) => Promise<unknown> }) {
   const th = useTheme();
+  // Only what could be a car shows as connected: headphones, earbuds or a hearing aid never do.
+  const state: CarLinkState = { ...all, current: all.current.filter(canPair) };
   const [chosenUid, setChosenUid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const chosen = preselect(state, chosenUid);
@@ -87,9 +89,8 @@ function CarLinkBody({ state, failed, onPair, onForget }: { state: CarLinkState;
           <Text variant="body" testID="car-ask">
             {chosenPaired ? copy.already(outputName(chosen)) : copy.ask(outputName(chosen))}
           </Text>
-          {!chosenPaired && !canPair(chosen) ? <Banner tone="warning" message={copy.headphones} testID="car-headphones" /> : null}
           {!chosenPaired && full ? <Banner tone="info" message={copy.full} testID="car-full" /> : null}
-          {chosenPaired ? null : <Button label={copy.use} onPress={() => run(onPair(chosen.uid))} disabled={full || !canPair(chosen)} loading={busy} testID="car-use" />}
+          {chosenPaired ? null : <Button label={copy.use} onPress={() => run(onPair(chosen.uid))} disabled={full} loading={busy} testID="car-use" />}
         </View>
       ) : null}
       {failed ? <Banner tone="danger" message={copy.failed} testID="car-failed" /> : null}
