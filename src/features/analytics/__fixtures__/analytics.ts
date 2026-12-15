@@ -13,7 +13,7 @@ export const SCORES: AxisScores = { speed: 88, braking: 72, acceleration: 95, tu
 export const NO_SCORES: AxisScores = { speed: null, braking: null, acceleration: null, turning: null, attention: null, phone: null };
 /**
  * The Safety Rating of `SCORES`: their weighted harmonic mean (Speed, Phone use and Attention 3,
- * Braking 2, Acceleration and Turning 1), 1 decimal: 13 / Σ (w / s) ≈ 85.8, radar '86'.
+ * Braking 2.5, Acceleration and Turning 2), 1 decimal: 15.5 / Σ (w / s) ≈ 86.6, radar '87'.
  */
 export const SCORES_RATING = Math.round(weightedScore(SCORES)! * 10) / 10;
 

@@ -84,11 +84,11 @@ test('Phone use: never what is on the screen; its speed from the scoring rules; 
   ]);
   expect(section(false, 'phone')).toEqual(section(true, 'phone'));
   expect(rules(true, N).find((s) => s.id === 'phone')).toMatchObject({ title: 'Phone use', icon: 'phone-portrait-outline' });
-  // The weights come from AXIS_WEIGHT, heaviest first, against the categories that weigh one; the total is a
-  // weighted harmonic mean, so a low score pulls it down more than a high one lifts it.
-  expect(AXIS_WEIGHT).toEqual({ speed: 3, phone: 3, attention: 3, braking: 2, acceleration: 1, turning: 1 });
+  // The weights come from AXIS_WEIGHT, grouped and heaviest first; the total is a weighted harmonic mean,
+  // so a low score pulls it down more than a high one lifts it.
+  expect(AXIS_WEIGHT).toEqual({ speed: 3, phone: 3, attention: 3, braking: 2.5, acceleration: 2, turning: 2 });
   expect(section(true, 'rating')).toContain(
-    'Speed, phone use, and attention count three times as much as starts and turns, and braking counts twice as much. A low score pulls your rating down more than a high score lifts it.'
+    'Speed, phone use, and attention count the most, then braking, then starts and turns. A low score pulls your rating down more than a high score lifts it.'
   );
   // A category with no slips is 100; each slip lowers it, less the more the driver drives.
   expect(section(true, 'rating')).toContain('A category with no slips scores 100. Each slip lowers it, and the more you drive, the less each one counts.');

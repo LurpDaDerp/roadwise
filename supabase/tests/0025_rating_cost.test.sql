@@ -1,7 +1,7 @@
 -- the rating's cost at scale: a driver with 3,000 back-dated drives (and about 9,000 events) in the
 -- 90-day window. private.rating_at agrees to the digit with the per-drive loop it replaced (kept
--- here as the reference, with Phone use since 0026, the 0028 weights and scoring version 13 since
--- 0048), get_profile reads the rating once, and
+-- here as the reference, with Phone use since 0026, the 0028 weights, scoring version 13 since 0048
+-- and the 0054 category weights), get_profile reads the rating once, and
 -- get_my_summary reads the stored week-ago rating instead of computing one. The timings print as a
 -- diag line.
 create extension if not exists pgtap with schema extensions;
@@ -89,11 +89,11 @@ begin
   s_s := private.rate_score(sw / (so + 3600::float8), 0.080::float8);
   s_p := case when po > 0 then private.rate_score(pw / (po + 3600::float8), 0.040::float8) end;
   s_att := case when aso > 0 then private.rate_score(ap / (aso + 3600::float8), 0.024::float8) end;
-  -- the weighted harmonic mean in radar order: acceleration 1, braking 2, turning 1, attention 3,
+  -- the weighted harmonic mean in radar order: acceleration 2, braking 2.5, turning 2, attention 3,
   -- phone use 3, speed 3; a null or non-positive score left out of both sums
-  if s_a > 0 then v_w := v_w + 1::float8; v_inv := v_inv + 1::float8 / s_a; end if;
-  if s_b > 0 then v_w := v_w + 2::float8; v_inv := v_inv + 2::float8 / s_b; end if;
-  if s_t > 0 then v_w := v_w + 1::float8; v_inv := v_inv + 1::float8 / s_t; end if;
+  if s_a > 0 then v_w := v_w + 2::float8; v_inv := v_inv + 2::float8 / s_a; end if;
+  if s_b > 0 then v_w := v_w + 2.5::float8; v_inv := v_inv + 2.5::float8 / s_b; end if;
+  if s_t > 0 then v_w := v_w + 2::float8; v_inv := v_inv + 2::float8 / s_t; end if;
   if s_att > 0 then v_w := v_w + 3::float8; v_inv := v_inv + 3::float8 / s_att; end if;
   if s_p > 0 then v_w := v_w + 3::float8; v_inv := v_inv + 3::float8 / s_p; end if;
   if s_s > 0 then v_w := v_w + 3::float8; v_inv := v_inv + 3::float8 / s_s; end if;

@@ -41,13 +41,13 @@ select is((select count(*)::int from pg_proc p where p.pronamespace = 'private':
 -- ---------------------------------------------------------------------------
 -- the weighted harmonic mean (scoring weightedScore)
 -- ---------------------------------------------------------------------------
-select is(private.weighted_score(95, 95, 95, null, 50, 95), 74.80314960629921::float8,
-  'the handoff check: 95, 95, 95, Phone use 50, Speed 95, no Attention is 74.80314960629921 (the arithmetic mean would be 81.5)');
+select is(private.weighted_score(95, 95, 95, null, 50, 95), 78.12500000000001::float8,
+  'the handoff check: 95, 95, 95, Phone use 50, Speed 95, no Attention is 78.12500000000001 (the arithmetic mean would be 84.2)');
 select is(array[private.weighted_score(90, 80, 70, 50, 40, 60), private.weighted_score(90, 80, 70, null, null, 60), private.weighted_score(100, 100, 100, 100, 100, 100)],
-  array[55.22589345920432, 69.72332015810277, 100]::float8[], 'sum(w) / sum(w / s) in radar order, weights 1, 2, 1, 3, 3, 3');
+  array[58.042945241102615, 71.94590533433508, 100]::float8[], 'sum(w) / sum(w / s) in radar order, weights 2, 2.5, 2, 3, 3, 3 (0054)');
 select is(array[private.weighted_score(90, 0, 'NaN', -5, 'Infinity', 60), private.weighted_score(90, null, null, null, null, 60),
     private.weighted_score(null, null, null, null, null, null), private.weighted_score(null, 0, null, null, 'NaN', null)],
-  array[65.45454545454545, 65.45454545454545, null, null]::float8[], 'a null, non-finite or non-positive score is left out of both sums; none scored is null');
+  array[69.23076923076923, 69.23076923076923, null, null]::float8[], 'a null, non-finite or non-positive score is left out of both sums; none scored is null');
 
 -- ---------------------------------------------------------------------------
 -- speeding against its limit (scoring speedingWeight)
@@ -145,12 +145,12 @@ select pg_temp.ev(4, 41, 'speeding', 'minor', 400, 12, '{"overMphS": 30}');
 select pg_temp.ev(4, 42, 'hard_brake', 'severe', 800, 2, '{}');
 
 select is(pg_temp.scores(1),
-  array[89.4, 90.99524011862842, 92.76448667220674, 97.18239574843152, 73.99513709786716, 97.38755758921346, 96.21447488637703]::float8[],
-  'pin W: 89.4 and every category to the digit, with speeding against its limit, DashPal events over watched seconds and pickups (scoring ratingAt)');
-select is(private.rating_at('00000000-0000-0000-0000-000000000001', now()) - 'scores', '{"miles": 71.00, "rating": 89.4, "ranked": true}'::jsonb, 'pin W: ranked over 71 mi');
-select is(pg_temp.wrapped(1), array[89, 79, 59, 74]::float8[], 'pin W: each drive''s Wrapped score is scoring driveScore''s (W4, W3, W2, W1)');
+  array[90.1, 90.99524011862842, 92.76448667220674, 97.18239574843152, 73.99513709786716, 97.38755758921346, 96.21447488637703]::float8[],
+  'pin W: 90.1 and every category to the digit, with speeding against its limit, DashPal events over watched seconds and pickups (scoring ratingAt)');
+select is(private.rating_at('00000000-0000-0000-0000-000000000001', now()) - 'scores', '{"miles": 71.00, "rating": 90.1, "ranked": true}'::jsonb, 'pin W: ranked over 71 mi');
+select is(pg_temp.wrapped(1), array[89, 81, 62, 77]::float8[], 'pin W: each drive''s Wrapped score is scoring driveScore''s (W4, W3, W2, W1)');
 select private.refresh_rating('00000000-0000-0000-0000-000000000001');
-select is((select row(safety_rating, ranked, miles_90d)::text from public.progress where user_id = '00000000-0000-0000-0000-000000000001'), row(89.4, true, 71.00)::text,
+select is((select row(safety_rating, ranked, miles_90d)::text from public.progress where user_id = '00000000-0000-0000-0000-000000000001'), row(90.1, true, 71.00)::text,
   'refresh_rating stores the v13 rating');
 
 -- pin R: one 8-mi drive an hour ago with a 5 s episode at 30 mph half an hour in. ben: eyes off,
@@ -162,18 +162,18 @@ select pg_temp.ev(12, 52, 'drowsy', 'severe', 1800, 5, '{"source": "dashcam", "s
 select pg_temp.trip(4, 13, now() - interval '1 hour', 8, 15, 15, 9, 840, 1136, 0);
 select pg_temp.ev(13, 53, 'drowsy', 'severe', 1800, 5, '{"source": "dashcam", "speedMph": 30}');
 select is(pg_temp.scores(2),
-  array[98.2, 100, 100, 100, 94.22632794457274, null, 100]::float8[],
+  array[98.6, 100, 100, 100, 94.22632794457274, null, 100]::float8[],
   'pin R: an eyes-off over 1200 watched seconds, Attention 94.22632794457274 with the prior');
 select is((pg_temp.scores(2))[5], private.rate_score(40::float8 / (1200::float8 + 3600::float8), 0.024::float8),
   'the prior: 3600 clean watched seconds');
 select is(pg_temp.scores(3),
-  array[96.5, 100, 100, 100, 89.08296943231441, null, 100]::float8[],
+  array[97.1, 100, 100, 100, 89.08296943231441, null, 100]::float8[],
   'pin R: a drowsy weighs 80, twice an eyes-off: Attention 89.08296943231441');
 select is(pg_temp.scores(4),
   array[100, 100, 100, 100, null, null, 100]::float8[],
   'pin R: no watched seconds, no Attention score, even with a DashPal event; the rating leaves it out');
-select is(array[pg_temp.wrapped(2), pg_temp.wrapped(3), pg_temp.wrapped(4)], array[array[93], array[87], array[100]]::float8[],
-  'pin R: the drive scores 93, 87, 100 (scoring driveScore)');
+select is(array[pg_temp.wrapped(2), pg_temp.wrapped(3), pg_temp.wrapped(4)], array[array[94], array[89], array[100]]::float8[],
+  'pin R: the drive scores 94, 89, 100 (scoring driveScore)');
 
 -- pin F (eve): one 3-mi drive with a 5 s eyes-off at 30 mph, watched 1800, 3600, 7200 and 0 seconds
 select pg_temp.trip(5, 21, now() - interval '4 hours', 3, 6, 6, 4, 400, 500, 450, 1800, 1800);
@@ -184,8 +184,8 @@ select pg_temp.trip(5, 23, now() - interval '2 hours', 3, 6, 6, 4, 400, 500, 450
 select pg_temp.ev(23, 63, 'eyes_off', 'severe', 60, 5, '{"source": "dashcam", "speedMph": 30}');
 select pg_temp.trip(5, 24, now() - interval '1 hour', 3, 6, 6, 4, 400, 500, 450);
 select pg_temp.ev(24, 64, 'eyes_off', 'severe', 60, 5, '{"source": "dashcam", "speedMph": 30}');
-select is(pg_temp.wrapped(5), array[93, 93, 96, 100]::float8[],
-  'pin F: a drive''s Attention reads at least 3600 watched seconds (1800 and 3600 both 93, 7200 is 96); none watched leaves it out (scoring driveScore)');
+select is(pg_temp.wrapped(5), array[94, 94, 97, 100]::float8[],
+  'pin F: a drive''s Attention reads at least 3600 watched seconds (1800 and 3600 both 94, 7200 is 97); none watched leaves it out (scoring driveScore)');
 
 -- pin P3 (fay): Phone use on a drive reads a fixed 300 s (scoring PHONE_DRIVE_REF_S), whatever the
 -- drive's phone seconds or seconds in hand. 20-minute drives (1200 s at driving speed) unless noted:
@@ -207,7 +207,7 @@ select pg_temp.ev(9, 76, 'phone_pickup', 'moderate', 60, 5, '{}');
 select pg_temp.trip(6, 10, now() - interval '1 hour', 10, 25, 25, 15, 1100, 1200, 1200);
 select pg_temp.ev(10, 77, 'phone_pickup', 'severe', 60, 300, '{"speedMph": 30, "maxSpeedMph": 30}');
 select pg_temp.ev(10, 78, 'phone_pickup', 'severe', 600, 600, '{"speedMph": 10, "maxSpeedMph": 10}');
-select is(pg_temp.wrapped(6), array[88, 72, 42, 88, 94, 31]::float8[],
+select is(pg_temp.wrapped(6), array[90, 76, 48, 90, 95, 36]::float8[],
   'pin P3: Phone use on a drive is the pickups'' weight over a fixed 300 s, no floor and no count term (scoring driveScore)');
 
 select * from finish();

@@ -100,9 +100,9 @@ select is((select d - 'rating' - 'tripId' from m1), '{"eventId": "a2000000-0000-
 select is((select row(status, (select n_events from pg_temp.t('a0000000-0000-4000-8000-0000000000a2')))::text from public.trip_events where client_event_id = 'a2000000-0000-4000-8000-000000000002'),
   row('removed', 2)::text, 'the pickup is removed and the drive''s events recounted');
 select is(pg_temp.scores('00000000-0000-0000-0000-000000000001'),
-  array[96.9, 100, 95.34873661221046, 100, null, 93.73361997777172, 99.44894607788609]::float8[],
-  'pin P: 96.9, Phone use 93.73361997777172 (each pickup weighed by its top speed since 0028) and every category to the digit (scoring ratingAt)');
-select is((select row(safety_rating, ranked, miles_90d)::text from public.progress where user_id = '00000000-0000-0000-0000-000000000001'), row(96.9, true, 43.00)::text,
+  array[97.4, 100, 95.34873661221046, 100, null, 93.73361997777172, 99.44894607788609]::float8[],
+  'pin P: 97.4, Phone use 93.73361997777172 (each pickup weighed by its top speed since 0028) and every category to the digit (scoring ratingAt)');
+select is((select row(safety_rating, ranked, miles_90d)::text from public.progress where user_id = '00000000-0000-0000-0000-000000000001'), row(97.4, true, 43.00)::text,
   'the stored rating counts Phone use');
 select is(private.dispute_event('00000000-0000-0000-0000-000000000001', 'a0000000-0000-4000-8000-0000000000a2', 'a2000000-0000-4000-8000-000000000002', 'mounted'), (select d from m1),
   'a repeat of the report answers what was stored');
@@ -114,7 +114,7 @@ select pg_temp.drive('00000000-0000-0000-0000-000000000002', 'b0000000-0000-4000
     {"id":"b1000000-0000-4000-8000-000000000003","type":"phone_pickup","tier":"severe","durationS":24,"at":300}]',
   pg_temp.exp(15, 15, 9, 840, 1136, 900));
 select is(pg_temp.scores('00000000-0000-0000-0000-000000000002'),
-  array[97, 100, 92.72727272727273, 100, null, 95.14925373134328, 100]::float8[], 'pin P1: 97.0, Phone use 95.14925373134328');
+  array[97.3, 100, 92.72727272727273, 100, null, 95.14925373134328, 100]::float8[], 'pin P1: 97.3, Phone use 95.14925373134328');
 
 -- ---------------------------------------------------------------------------
 -- not tracked, no score (cat, dan)
@@ -136,8 +136,8 @@ select is(pg_temp.scores('00000000-0000-0000-0000-000000000003'),
 select pg_temp.drive('00000000-0000-0000-0000-000000000004', 'd0000000-0000-4000-8000-0000000000d1', now() - interval '1 hour', 3600, 6,
   '[{"id":"d1000000-0000-4000-8000-000000000001","type":"phone_pickup","tier":"moderate","durationS":12,"at":400}]', pg_temp.exp(15, 15, 9, 840, 1136));
 select is(pg_temp.scores('00000000-0000-0000-0000-000000000004'),
-  array[99.2, 100, 100, 100, null, 97.38319535636121, 100]::float8[],
-  'a pickup with no phone seconds still scores Phone use: 97.38319535636121, the rating 99.2');
+  array[99.4, 100, 100, 100, null, 97.38319535636121, 100]::float8[],
+  'a pickup with no phone seconds still scores Phone use: 97.38319535636121, the rating 99.4');
 -- a removed pickup on such a drive leaves nothing to judge
 select is((private.dispute_event('00000000-0000-0000-0000-000000000004', 'd0000000-0000-4000-8000-0000000000d1', 'd1000000-0000-4000-8000-000000000001', 'mounted')) ->> 'clean', 'true',
   'a mounted report on the only event makes the drive clean');

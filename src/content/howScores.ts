@@ -78,29 +78,24 @@ const AXIS_WORD: Record<AxisKey, string> = {
 };
 /** The order a sentence names the categories in: the weightiest first, as `AXIS_WEIGHT` lists them. */
 const SAY_ORDER: readonly AxisKey[] = ['speed', 'phone', 'attention', 'braking', 'acceleration', 'turning'];
-const TIMES: Record<number, string> = { 2: 'twice', 3: 'three times' };
 
 /** "speed, phone use, and attention": a list in plain words, with the serial comma from three on. */
 const listOf = (names: string[]): string =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')}${names.length > 2 ? ',' : ''} and ${names[names.length - 1]}` : names[0]!;
 
 /**
- * "Speed, phone use, and attention count three times as much as starts and turns, and braking counts
- * twice as much.": the categories that weigh more than one, heaviest first, against those that weigh
- * one, all from `AXIS_WEIGHT`.
+ * "Speed, phone use, and attention count the most, then braking, then starts and turns.": the
+ * categories grouped by their `AXIS_WEIGHT`, heaviest group first, each lighter group after a
+ * "then". "Every category counts the same." when they all weigh the same.
  */
 function heavierLine(): string {
   const groups = new Map<number, string[]>();
   for (const a of SAY_ORDER) groups.set(AXIS_WEIGHT[a], [...(groups.get(AXIS_WEIGHT[a]) ?? []), AXIS_WORD[a]]);
-  const base = groups.get(1) ?? [];
-  const heavier = [...groups].filter(([w]) => w > 1).sort(([a], [b]) => b - a);
-  if (heavier.length === 0) return '';
-  const parts = heavier.map(([w, names], i) => {
-    const verb = names.length > 1 ? 'count' : 'counts';
-    const than = i === 0 && base.length > 0 ? ` as ${listOf(base)}` : '';
-    return `${listOf(names)} ${verb} ${TIMES[w] ?? `${w} times`} as much${than}`;
-  });
-  const line = parts.length > 1 ? `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}` : parts[0]!;
+  const byWeight = [...groups].sort(([a], [b]) => b - a).map(([, names]) => listOf(names));
+  if (byWeight.length < 2) return 'Every category counts the same.';
+  const [top, ...rest] = byWeight;
+  const verb = groups.get(Math.max(...groups.keys()))!.length > 1 ? 'count' : 'counts';
+  const line = `${top} ${verb} the most, ${rest.map((names) => `then ${names}`).join(', ')}`;
   return `${line.charAt(0).toUpperCase()}${line.slice(1)}.`;
 }
 
@@ -167,7 +162,7 @@ export const rules = (autoDrives: boolean, n: DriveNumbers): RuleSection[] => [
     icon: 'shield-checkmark-outline',
     lines: [
       `Your Safety Rating rolls your last ${RATING_WINDOW_DAYS} days of drives into one score from 0 to 100. Recent drives count more.`,
-      [heavierLine(), 'A low score pulls your rating down more than a high score lifts it.'].filter(Boolean).join(' '),
+      `${heavierLine()} A low score pulls your rating down more than a high score lifts it.`,
       'A category with no slips scores 100. Each slip lowers it, and the more you drive, the less each one counts.',
       `You get a rating once you’ve driven ${RANKED_MIN_MILES} mi in the last ${RATING_WINDOW_DAYS} days.`,
     ],

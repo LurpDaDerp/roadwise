@@ -52,9 +52,9 @@ export const RATE_AXES: readonly RateAxis[] = AXES;
 export const DASHPAL_AXIS: AxisKey = 'attention';
 /**
  * What each category weighs in the Safety Rating and the drive score: Phone use, Speed and Attention
- * 3, Braking 2, Acceleration and Turning 1.
+ * 3, Braking 2.5, Acceleration and Turning 2.
  */
-export const AXIS_WEIGHT: Readonly<Record<AxisKey, number>> = { speed: 3, phone: 3, attention: 3, braking: 2, acceleration: 1, turning: 1 };
+export const AXIS_WEIGHT: Readonly<Record<AxisKey, number>> = { speed: 3, phone: 3, attention: 3, braking: 2.5, acceleration: 2, turning: 2 };
 
 /**
  * The category an event counts toward; null for any other type (a stored type no score reads).
@@ -123,9 +123,9 @@ export const BASELINE: Readonly<Record<FlooredAxis, FlooredBaseline> & Record<'p
 export const DRIVE_STRICTNESS = 3;
 /**
  * The weight a drive's category shortfalls are shared over (`driveTotal`): Speed, Phone use,
- * Braking, Acceleration and Turning, the categories every drive has.
+ * Braking, Acceleration and Turning, the categories every drive has: 3 + 3 + 2.5 + 2 + 2 = 12.5.
  */
-export const DRIVE_WEIGHT_TOTAL = 10;
+export const DRIVE_WEIGHT_TOTAL = 12.5;
 /** What a phone pickup weighs on top of its seconds in hand: the reach and the look away. */
 export const PHONE_PICKUP_WEIGHT_S = 10;
 /**

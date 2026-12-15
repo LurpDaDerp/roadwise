@@ -441,11 +441,11 @@ describe('drive score', () => {
   test("DashPal's events score Attention over the seconds it watched, and only when it watched", () => {
     const eyes = event({ id: 'd', type: 'eyes_off', tier: 'severe', measured: { source: 'dashcam' } });
     // Under the 3600 s floor it is judged over 3600 s: Attention 100 / (1 + (40 / 3600 / 0.008) × 15/85) = 80.3,
-    // its shortfall × 3 of 10 (driveTotal) → 93.
-    expect(driveScoreOf(drive({ watchedMiles: 6, watchedS: 1200 }), [eyes])).toBe(93);
-    expect(driveScoreOf(drive({ watchedMiles: 1, watchedS: 200 }), [eyes])).toBe(93);
-    // Watched for longer than the floor, it is judged over its own seconds: Attention 89.1 → 96.
-    expect(driveScoreOf(drive({ watchedMiles: 12, watchedS: 7200 }), [eyes])).toBe(96);
+    // its shortfall × 3 of 12.5 (driveTotal) → 94.
+    expect(driveScoreOf(drive({ watchedMiles: 6, watchedS: 1200 }), [eyes])).toBe(94);
+    expect(driveScoreOf(drive({ watchedMiles: 1, watchedS: 200 }), [eyes])).toBe(94);
+    // Watched for longer than the floor, it is judged over its own seconds: Attention 89.1 → 97.
+    expect(driveScoreOf(drive({ watchedMiles: 12, watchedS: 7200 }), [eyes])).toBe(97);
     // Watched miles alone open nothing: Attention reads the seconds.
     expect(driveScoreOf(drive({ watchedMiles: 6, watchedS: 0 }), [eyes])).toBe(100);
   });

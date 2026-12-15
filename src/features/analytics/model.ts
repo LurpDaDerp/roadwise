@@ -8,8 +8,8 @@
  * chance to slip (hard brakes per slowdown, hard starts per speed-up, sharp turns per turn, time over
  * the limit per second with a known limit, phone pickups and their time in hand per second at
  * driving speed, Attention per second DashPal watched), smoothed toward a typical driver's, and the
- * rating is their weighted harmonic mean (Speed, Phone use and Attention weigh 3, Braking 2,
- * Acceleration and Turning 1), so a weak category pulls it down harder than a strong one lifts it.
+ * rating is their weighted harmonic mean (Speed, Phone use and Attention weigh 3, Braking 2.5,
+ * Acceleration and Turning 2), so a weak category pulls it down harder than a strong one lifts it.
  * Phone use has no score until a drive in the window was watched for it, Attention none until
  * DashPal watched one. The categories are shown as whole numbers, the
  * rating to 1 decimal. Time of day is not scored at all
