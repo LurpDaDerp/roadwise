@@ -10,7 +10,8 @@
 // is neither still nor carried holds the idle clock for up to an hour after the last movement,
 // without counting as movement, and so does a crawl once the drive has reached driving speed: place
 // travel the walking-pace veto refused, made with the phone mostly not carried (a car creeping in a
-// queue, not a driver walking off with the phone). Nothing else is movement: a stop, walking pace, an isolated
+// queue, not a driver walking off with the phone) or with a pedometer that counted next to no steps
+// on the way (a car, however the phone is held). Nothing else is movement: a stop, walking pace, an isolated
 // reading, a still or carried phone, OS motion reports.
 //
 // Driving speed: two consecutive rows with a known, trusted GPS speed of 10 mph or more (`droveAt`).
@@ -61,6 +62,8 @@ export const PED_SHARE = 1 / 3;
 export const FIXLESS_HOLD_MAX_S = 3600;
 /** A crawl: place travel at walking pace with under this share of its known-speed rows from a carried phone. */
 export const CRAWL_CARRIED_SHARE = 1 / 3;
+/** ...or, however the phone is held, with fewer steps than this counted over its 100 m (a walker takes over 100). */
+export const CRAWL_STEPS_MAX = 20;
 /** A run of pace rows in progress delays the automatic end this long after its latest row. */
 export const IDLE_FAST_GRACE_MS = 5000;
 /** An instant event may start this long after the cut and still be kept (finalize's own slack). */
@@ -158,6 +161,7 @@ const EMPTY_MOTION: Readonly<MotionTrack> = Object.freeze({
   speedRows: 0,
   walkRows: 0,
   carriedRows: 0,
+  anchorSteps: null,
   heldUntil: null,
   prevDrive: false,
 });
@@ -373,6 +377,14 @@ const markOf = (session: TripSession, rowTs: number): Readonly<MovementMark> =>
     speedTrace: session.speedTrace,
   });
 
+/** The row's pedometer count, or null without one. */
+export const stepsOf = (row: Pick<FeatureRow, 'steps'>): number | null =>
+  row.steps !== undefined && Number.isSafeInteger(row.steps) && row.steps >= 0 ? row.steps : null;
+
+/** The steps counted from `from` to `to`, or null when either is unknown or the pedometer started again between. */
+export const stepsBetween = (from: number | null, to: number | null): number | null =>
+  from === null || to === null || to < from ? null : to - from;
+
 /**
  * The movement step, after the row's accumulators. `prevFix` is the last valid fix before this
  * row. Replaces `session.motion` (and `session.moved` on movement); never mutates either.
@@ -409,12 +421,13 @@ function noteMovement(session: TripSession, row: FeatureRow, prevFix: Fix | null
     m.speedRows = 0;
     m.walkRows = 0;
     m.carriedRows = 0;
+    m.anchorSteps = stepsOf(row);
     m.placePending = false;
     anchoredNow = true;
   }
   // Place: two consecutive valid fixes past the threshold, unless the way there was at walking pace.
-  // At walking pace after the drive reached driving speed, with the phone mostly not carried, it is
-  // a crawl: the clock is held (within `FIXLESS_HOLD_MAX_S`) and the next 100 m measured from here.
+  // At walking pace after the drive reached driving speed, with the phone mostly not carried or next
+  // to no steps counted on the way, it is a crawl: the clock is held (within `FIXLESS_HOLD_MAX_S`) and the next 100 m measured from here.
   let crawl = false;
   if (valid && !jump && !anchoredNow && m.anchor !== null) {
     const speed = knownSpeed(row);
@@ -428,7 +441,7 @@ function noteMovement(session: TripSession, row: FeatureRow, prevFix: Fix | null
     if (d >= Math.max(MOVE_MIN_M, MOVE_HACC_FACTOR * (m.anchor.hAcc + row.hAcc))) {
       const onFoot = m.speedRows > 0 && m.walkRows >= m.speedRows * PED_SHARE;
       if (m.placePending && !onFoot) moved = true;
-      else if (m.placePending && session.droveAt !== null && m.carriedRows < m.speedRows * CRAWL_CARRIED_SHARE) crawl = true;
+      else if (m.placePending && session.droveAt !== null && carCrawl(m, stepsOf(row))) crawl = true;
       else m.placePending = true;
     } else {
       m.placePending = false;
@@ -441,6 +454,7 @@ function noteMovement(session: TripSession, row: FeatureRow, prevFix: Fix | null
     m.speedRows = 0;
     m.walkRows = 0;
     m.carriedRows = 0;
+    m.anchorSteps = stepsOf(row);
     m.heldUntil = null;
     const mark = markOf(session, row.ts);
     session.moved = mark;
@@ -451,11 +465,18 @@ function noteMovement(session: TripSession, row: FeatureRow, prevFix: Fix | null
     m.speedRows = 0;
     m.walkRows = 0;
     m.carriedRows = 0;
+    m.anchorSteps = stepsOf(row);
     if (row.ts < (lastMovedAt(session) ?? session.startedAt) + FIXLESS_HOLD_MAX_S * 1000) m.heldUntil = row.ts + ROW_MS;
   } else if (holdsClock(session, row)) {
     m.heldUntil = row.ts + ROW_MS;
   }
   session.motion = Object.freeze(m);
+}
+
+/** Place travel at walking pace was the car's: the phone mostly not carried, or a pedometer that counted next to no steps. */
+function carCrawl(m: MotionTrack, steps: number | null): boolean {
+  const walked = stepsBetween(m.anchorSteps, steps);
+  return m.carriedRows < m.speedRows * CRAWL_CARRIED_SHARE || (walked !== null && walked < CRAWL_STEPS_MAX);
 }
 
 /** A frozen copy, arrays included, so a callback holding it sees what it was handed. */

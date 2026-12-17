@@ -4,7 +4,9 @@
 // speed and no g-force. The engine uses it for one thing, the walking end (`machine.ts`):
 // - A report counts only if its walk began after the car was last at driving speed
 //   (`session.lastDroveAt`): two driving rows in a row, the second at or after the walk began, void
-//   it for good, whenever the report arrives (before or after those rows).
+//   it for good, whenever the report arrives (before or after those rows). So does `MISREAD_M` (50 m)
+//   covered since the report with next to no steps counted (`walkMisread`): a report misread in
+//   stop-and-go never waits for the next stop to end the drive.
 // - W1: once the car has reached driving speed (`session.droveAt`), such a report that stays the
 //   latest report ends the drive `WALK_END_MS` (10 s, `WALK_END_S`) after its walk began, as the
 //   phone dates it, and never before it has stood `WALK_STAND_MIN_MS` (3 s, `WALK_STAND_MIN_S`),
@@ -26,7 +28,8 @@
 //   or of a saved place, and positive evidence the car is parked: a confident report that is not
 //   in a vehicle (still, walking, running, cycling or unknown) arrived since the stop began, with no
 //   confident in-a-vehicle report after it. No such report (motion not granted, none yet) and the
-//   rule never applies: the 5-min still end remains. The drive ends as a still end (`stopped`), cut
+//   rule never applies: the 5-min still end remains. A car creeping through a jam is not stopped:
+//   each `CREEP_M` (25 m) it covers at 3 mph or less starts the minute again (`nextCreep`). The drive ends as a still end (`stopped`), cut
 //   at the stop. Only once the drive has reached
 //   driving speed, and never on a replayed row (no motion reports come with one).
 // - The car link (iOS): the paired car or CarPlay gone `CAR_GONE_MS` (10 s) continuously during a
@@ -53,7 +56,7 @@ import { matchPlace } from '@/core/places/match';
 import { haversineMeters } from '@/lib/geo';
 
 import type { PlaceSpot, TrackPoint, TripSession } from './engine.types';
-import { END_CRAWL_MPS, WALK_BAND_MPH } from './session';
+import { carried, CRAWL_CARRIED_SHARE, END_CRAWL_MPS, stepsBetween, stepsOf, WALK_BAND_MPH } from './session';
 import type { FeatureRow } from './types';
 
 /** What one report says: on foot, nothing either way (a low-confidence walk), or not on foot. */
@@ -92,6 +95,31 @@ export const WALKER_PACE_MAX_MPS = WALK_BAND_MPH.max * MPS_PER_MPH;
 export function carStillDriving(last: TripSession['lastSpeed'], t: number): boolean {
   if (last === null || !(last.mps > END_CRAWL_MPS) || t - last.ts > WALK_STALE_FIX_MS) return false;
   return !(last.carried && last.mps <= WALKER_PACE_MAX_MPS);
+}
+
+/** A reported walk that covers this much ground… */
+export const MISREAD_M = 50;
+/** …with fewer steps than this counted on the way was the car (50 m on foot is over 40, so a late count never reads as none). */
+export const MISREAD_STEPS_MAX = 20;
+
+/** Where the phone was, and its step count, on the first good row after an on-foot report arrived. */
+export interface WalkFrom extends Spot {
+  hAcc: number;
+  steps: number;
+}
+
+/** `row` as a `WalkFrom`, or null without a fix accurate to 20 m or a step count. */
+export function walkFrom(row: FeatureRow): WalkFrom | null {
+  const steps = stepsOf(row);
+  return steps !== null && row.gnssValid && goodFix(row) ? { lat: row.lat, lng: row.lng, hAcc: row.hAcc, steps } : null;
+}
+
+/** The pedometer disproves the walk reported at `from`: `row` is `MISREAD_M` from there with next to no steps counted. Pure. */
+export function walkMisread(from: WalkFrom, row: FeatureRow): boolean {
+  const here = walkFrom(row);
+  if (here === null) return false;
+  const steps = stepsBetween(from.steps, here.steps);
+  return steps !== null && steps < MISREAD_STEPS_MAX && haversineMeters(from, here) >= Math.max(MISREAD_M, from.hAcc + here.hAcc);
 }
 
 // --- the step walk ------------------------------------------------------------------------------
@@ -177,6 +205,50 @@ export const PARK_SPOTS_MAX = 50;
 export interface Spot {
   lat: number;
   lng: number;
+}
+
+/** A car at 3 mph or less that covers this much ground is creeping in traffic, not parked. */
+export const CREEP_M = 25;
+/** ...when its GPS speed accounts for at least this share of it (a parked phone's position drifts with no speed)... */
+export const CREEP_SPEED_SHARE = 0.5;
+/** ...and the pedometer counted fewer steps than this on the way (25 m on foot is over 30). */
+export const CREEP_STEPS_MAX = 10;
+
+/** Where the car's latest slow stretch is measured from, and what its rows since said. */
+export interface CreepClock extends Spot {
+  hAcc: number;
+  steps: number | null;
+  /** Metres by the rows' trusted GPS speeds. */
+  bySpeedM: number;
+  rows: number;
+  carriedRows: number;
+}
+
+/**
+ * The creep clock after `row`, and whether the car has just crept `CREEP_M` since it began (it then
+ * starts again from here). A row over 3 mph clears it; a fix worse than 20 m, or none, only adds its
+ * speed. Position and GPS speed must both show the ground covered, and a driver strolling off is no
+ * creep: told by the steps where the pedometer counts, else by a phone carried for a third of the
+ * rows or more. A parked car therefore never creeps, whatever its GPS does. Pure.
+ */
+export function nextCreep(clock: CreepClock | null, row: FeatureRow): { clock: CreepClock | null; crept: boolean } {
+  if (fastRow(row)) return { clock: null, crept: false };
+  const good = row.gnssValid && goodFix(row);
+  const from = (): CreepClock => ({ lat: row.lat, lng: row.lng, hAcc: row.hAcc, steps: stepsOf(row), bySpeedM: 0, rows: 0, carriedRows: 0 });
+  if (clock === null) return { clock: good ? from() : null, crept: false };
+  const speed = knownSpeed(row);
+  const next: CreepClock = {
+    ...clock,
+    bySpeedM: clock.bySpeedM + (speed !== null && speedTrusted(row) ? speed : 0),
+    rows: clock.rows + 1,
+    carriedRows: clock.carriedRows + (carried(row) ? 1 : 0),
+  };
+  if (!good) return { clock: next, crept: false };
+  const d = haversineMeters(clock, row);
+  if (d < Math.max(CREEP_M, clock.hAcc + row.hAcc) || next.bySpeedM < d * CREEP_SPEED_SHARE) return { clock: next, crept: false };
+  const steps = stepsBetween(clock.steps, stepsOf(row));
+  const car = steps !== null ? steps < CREEP_STEPS_MAX : next.carriedRows < next.rows * CRAWL_CARRIED_SHARE;
+  return { clock: from(), crept: car };
 }
 
 /**

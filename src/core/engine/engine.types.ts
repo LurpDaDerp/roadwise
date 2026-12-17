@@ -123,6 +123,8 @@ export interface MotionTrack {
   walkRows: number;
   /** Of those, the rows from a carried phone (`session.carried`): a crawl needs few. */
   carriedRows: number;
+  /** The pedometer's count when the anchor was set (`FeatureRow.steps`), or null without one. */
+  anchorSteps: number | null;
   /** End of the latest row that held the clock since the last movement (fix-less, or a crawl). */
   heldUntil: number | null;
   /** The previous row was a driving row (`session.drivingRow`). */

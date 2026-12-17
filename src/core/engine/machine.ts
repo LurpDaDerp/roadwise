@@ -61,6 +61,7 @@ import {
   fastRow,
   footReading,
   nearSpot,
+  nextCreep,
   nextArrive,
   notePlacesLeft,
   noteSteps,
@@ -71,9 +72,13 @@ import {
   vehicleReading,
   WALK_END_MS,
   WALK_STAND_MIN_MS,
+  walkFrom,
+  walkMisread,
   welcomeAt,
   type ArriveClock,
+  type CreepClock,
   type StepMark,
+  type WalkFrom,
 } from './motion';
 import { appendRow, autoEndAt, closeAtLastMovement, closeSession, createSession, idleSince, limitFlags, noteWarmup, snapshotSession } from './session';
 import type { DetectorContext, DetectorSuite, FeatureRow, LimitSample } from './types';
@@ -127,13 +132,17 @@ export function createEngine(deps: EngineDeps): Engine {
   let shownLimit: DisplayLimit = NO_DISPLAY_LIMIT;
   /**
    * The latest on-foot report still standing (`motion.ts`): `since` when the walk began, `at` when it
-   * arrived, both on the row clock. Null when none, or once cleared or cancelled by driving.
+   * arrived, both on the row clock; `from` the first good row with a step count after it (or null).
+   * Null when none, or once cleared or cancelled by driving.
    */
-  let foot: { since: number; at: number } | null = null;
+  let foot: { since: number; at: number; from: WalkFrom | null } | null = null;
   /** The drive's rows' pedometer counts within the step window (`motion.ts` `noteSteps`). */
   let stepLog: StepMark[] = [];
   /** The drive's last row with a trusted GPS speed over 3 mph (`motion.ts` `fastRow`), or null. */
   let lastFastAt: number | null = null;
+  /** The slow stretch under way (`motion.ts` `nextCreep`), and the last row the car was seen creeping on, or null. */
+  let creep: CreepClock | null = null;
+  let lastCreepAt: number | null = null;
   /**
    * When the latest confident report not in a vehicle and the latest confident in-a-vehicle report
    * arrived (`motion.ts` `vehicleReading`; the row clock while recording, the host's clock before),
@@ -251,7 +260,7 @@ export function createEngine(deps: EngineDeps): Engine {
     shownLimit = NO_DISPLAY_LIMIT;
     foot = null;
     stepLog = [];
-    lastFastAt = null;
+    resetSlow();
     resetArrive();
     prefetchedAtM = null;
     lastAlert = null;
@@ -262,6 +271,26 @@ export function createEngine(deps: EngineDeps): Engine {
     weatherSpeeding = null;
     limitSettle = createLimitSettle();
     touch();
+  }
+
+  function resetSlow(): void {
+    lastFastAt = null;
+    creep = null;
+    lastCreepAt = null;
+  }
+
+  /**
+   * What `row` says of a car in slow traffic: its last row over 3 mph, its creep, and (once the
+   * drive has reached driving speed) a standing on-foot report the pedometer disproves, which goes.
+   */
+  function noteSlow(row: FeatureRow): void {
+    if (fastRow(row)) lastFastAt = row.ts;
+    const c = nextCreep(creep, row);
+    creep = c.clock;
+    if (c.crept) lastCreepAt = row.ts;
+    if (foot === null || session === null || session.droveAt === null) return;
+    if (foot.from === null) foot.from = walkFrom(row);
+    else if (walkMisread(foot.from, row)) foot = null;
   }
 
   function resetArrive(): void {
@@ -458,7 +487,7 @@ export function createEngine(deps: EngineDeps): Engine {
       }
     }
     appendRow(s, row, { unsafe: det.unsafe(), limitUsable: det.speedingNow() !== null, platform: ctx.platform, ...limitFlags(row, limit) });
-    if (fastRow(row)) lastFastAt = row.ts;
+    noteSlow(row);
     stepLog = noteSteps(stepLog, row);
     noteArrive(s, row);
     // A replayed row is where the car was, not where it is going: the tiles ahead are asked for from
@@ -553,7 +582,7 @@ export function createEngine(deps: EngineDeps): Engine {
 
   /**
    * The known parking spot at `t` (row clock): once the drive has reached driving speed, no trusted
-   * fix over 3 mph for `PARK_STOP_MS`, the last fix within `PARK_NEAR_M` of a spot the host gave
+   * fix over 3 mph and no creep (`motion.ts` `nextCreep`: a jam) for `PARK_STOP_MS`, the last fix within `PARK_NEAR_M` of a spot the host gave
    * (`deps.parkingSpots`), and positive evidence the car is parked: a confident report not in a
    * vehicle arrived since the stop began, with no confident in-a-vehicle report after it. With no
    * such report the rule never applies (the 5-min still end remains). A still end (`stopped`), cut at the last movement. Never on a replayed row: the motion
@@ -562,7 +591,7 @@ export function createEngine(deps: EngineDeps): Engine {
   async function checkParked(t: number): Promise<boolean> {
     if (status !== 'recording' || held() || replaying) return false;
     const s = session as TripSession;
-    if (s.droveAt === null || s.lastFix === null || !calmFor(lastFastAt, t, PARK_STOP_MS)) return false;
+    if (s.droveAt === null || s.lastFix === null || !calmFor(lastFastAt, t, PARK_STOP_MS) || !calmFor(lastCreepAt, t, PARK_STOP_MS)) return false;
     // The stop began at the end of the last fast row (never null here: driving rows are fast).
     const stopAt = (lastFastAt ?? s.startedAt) + ROW_MS;
     if (lastClearAt === null || lastClearAt < stopAt || (lastVehicleAt !== null && lastVehicleAt >= lastClearAt)) return false;
@@ -643,7 +672,7 @@ export function createEngine(deps: EngineDeps): Engine {
     else if (reading === 'onFoot' && foot === null) {
       // A walk that began before the car was last at driving speed (a late or replayed report of
       // the walk to the car, or a misread the driving since contradicts) is void at once in `checkFoot`.
-      foot = { since: Math.min(Math.max(a.ts, s.startedAt), t), at: t };
+      foot = { since: Math.min(Math.max(a.ts, s.startedAt), t), at: t, from: null };
     }
     // The place arrival's deadline (`arriveAt`, the host's timer) moves with the walk.
     if (s.droveAt !== null && !held() && arriveDue(s) !== dueBefore) touch();
@@ -728,7 +757,7 @@ export function createEngine(deps: EngineDeps): Engine {
     if (status !== 'idle') return;
     foot = null;
     stepLog = [];
-    lastFastAt = null;
+    resetSlow();
     resetArrive();
     const made = deps.createDetectors();
     session = createSession({
@@ -763,6 +792,7 @@ export function createEngine(deps: EngineDeps): Engine {
     limitSettle = createLimitSettle();
     foot = null;
     stepLog = [];
+    resetSlow();
     resetArrive();
     // How long the car has stood is not known from the rebuilt session: as if it moved at its last row.
     lastFastAt = trip.session.lastRowTs;
