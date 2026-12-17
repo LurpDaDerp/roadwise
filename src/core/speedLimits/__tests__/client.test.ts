@@ -990,7 +990,7 @@ describe('fix round 1', () => {
       expect(client.lookup(LAT, LNG0, EAST, MOVING)?.limitMps).toBeCloseTo(mphToMps(35));
       expect(client.stats().truncatedTiles).toBe(0);
     }
-    expect(TILE_DATA_VERSION).toBe(3);
+    expect(TILE_DATA_VERSION).toBe(4);
   });
 
   it("I1: a truncated tile that dropped the car's road but kept a parallel one never answers confidently", async () => {
