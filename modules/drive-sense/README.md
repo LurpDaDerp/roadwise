@@ -357,16 +357,17 @@ throughout, constants under the names in `src/extract/constants.ts`. The golden 
 
 ### Gravity filter (Android only; `gravityFilter.ts`)
 
-State `{ g, t, mags }`, initially `{ null, null, [] }`, carried across batches (`mags` = |a| of
-the last ≤ 4 samples, oldest first). Per raw sample, in order:
+State `{ g, t, mags, ref }`, initially `{ null, null, [], 1 }`, carried across batches (`mags` = |a| of
+the last ≤ 4 samples, oldest first; `ref` = what this phone's accelerometer reads at rest). Per raw sample, in order:
 
 ```
 dt = (t − t_prev) / 1000                       (0 when t_prev is null)
-if g is null or dt ≤ 0 or dt > GRAVITY_RESET_GAP_S (1 s):   g = a, mags = [|a|]      (seed)
+if g is null or dt ≤ 0 or dt > GRAVITY_RESET_GAP_S (1 s):   g = a, mags = [|a|]      (seed; ref is kept)
 else:
     mags ← the last GRAVITY_GATE_SAMPLES (5) of mags + [|a|];  m = mean(mags) (summed oldest first)
+    ref ← clamp(ref + (|a| − ref)·dt / (GRAVITY_REF_TAU_S + dt), 1 ± GRAVITY_REF_SPAN_G)   (60 s, 0.06 g)
     g_pred = g + (g × w)·dt                    (dg/dt = −w × g: gravity is fixed in the world)
-    if | m − 1 | ≤ GRAVITY_GATE_G (0.02 g):                (no dynamic acceleration)
+    if | m − ref | ≤ GRAVITY_GATE_G (0.02 g):              (no dynamic acceleration)
         α = GRAVITY_TAU_S / (GRAVITY_TAU_S + dt)           (GRAVITY_TAU_S = 5 s)
         g = α·g_pred + (1 − α)·a
     else:                                                  (braking, cornering, a bump)
@@ -374,6 +375,12 @@ else:
 ua = a − g
 emit { t, ua, g, w }
 ```
+
+The gate compares with `ref`, not with 1 g, because phones' accelerometers read up to a few
+hundredths of a g off at rest. Against a fixed 1 g, one reading 40 mg high kept the gate shut
+(gravity left to the gyro's drift, hard brakes missed) and one reading 40 mg low opened it during
+gentle brakes and flagged them as hard. `ref` starts at 1 rather than at the first sample, so a
+capture that begins mid-acceleration does not learn that as rest.
 
 `g` is not renormalised. Batch boundaries do not change the output.
 
@@ -608,7 +615,9 @@ completes in (the largest `|D|` if several do).
 | `HANDLING_STABLE_GS` | 0.95 | steady-gravity threshold |
 | `HANDLING_STABLE_FACTOR` | 0.5 | handling multiplier when steady |
 | `GRAVITY_TAU_S` | 5 | gravity filter time constant |
-| `GRAVITY_GATE_G` | 0.02 | accelerometer correction only while \|mean ‖a‖ − 1\| ≤ this |
+| `GRAVITY_GATE_G` | 0.02 | accelerometer correction only while \|mean ‖a‖ − ref\| ≤ this |
+| `GRAVITY_REF_TAU_S` | 60 | time constant of `ref`, the phone's own ‖a‖ at rest |
+| `GRAVITY_REF_SPAN_G` | 0.06 | `ref` stays within this of 1 g |
 | `GRAVITY_GATE_SAMPLES` | 5 | samples averaged for the gate (200 ms) |
 | `GRAVITY_RESET_GAP_S` | 1 | gravity filter re-seed gap |
 | `LIFT_RING_S` | 2.5 | the lift ring (63 samples) |

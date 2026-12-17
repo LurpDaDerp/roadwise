@@ -51,6 +51,9 @@ const val GRAVITY_TAU_S = 5
 const val GRAVITY_GATE_G = 0.02
 /** The gate reads the mean |a| over this many samples (200 ms at 25 Hz), restarted on a re-seed. */
 const val GRAVITY_GATE_SAMPLES = 5
+/** What the phone reads at rest: the running mean of |a| (s), kept within the span (g) of 1 g. */
+const val GRAVITY_REF_TAU_S = 60
+const val GRAVITY_REF_SPAN_G = 0.06
 const val GRAVITY_RESET_GAP_S = 1
 
 // ——— Phone lifts (`lift.ts`, [LiftStage]): loose pre-filters; the tight lines live in JS ———

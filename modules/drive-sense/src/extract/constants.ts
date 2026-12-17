@@ -82,7 +82,8 @@ export const HANDLING_STABLE_FACTOR = 0.5;
  */
 export const GRAVITY_TAU_S = 5;
 /**
- * The accelerometer corrects gravity only while its magnitude is within this (g) of 1 g, so
+ * The accelerometer corrects gravity only while its magnitude is within this (g) of what this phone
+ * reads at rest (`GRAVITY_REF_TAU_S`; 1 g on a perfect one), so
  * dynamic acceleration (a hard brake, a corner) never tilts the estimate; the gyro alone carries it.
  * A horizontal acceleration h moves |a| by √(1 + h²) − 1 ≈ h²/2, so this gate trips at
  * h = √((1 + GATE)² − 1) ≈ 0.2 g — it must stay below HARSH_ACCEL_G (0.28; a test enforces it).
@@ -95,6 +96,15 @@ export const GRAVITY_GATE_G = 0.02;
  * (N1 fix round 4). The mean restarts when the filter re-seeds.
  */
 export const GRAVITY_GATE_SAMPLES = 5;
+/**
+ * What the phone's accelerometer reads at rest: a running mean of |a| with this time constant (s),
+ * from 1 g at the start of a capture and kept across re-seeds. Many phones read a few hundredths of
+ * a g off 1; against a fixed 1 g the gate would stay shut on them (gravity left to the gyro's
+ * drift) or open in the middle of a brake. Far longer than any brake, so a brake never moves it.
+ */
+export const GRAVITY_REF_TAU_S = 60;
+/** The running mean stays within this (g) of 1 g: no working accelerometer is further off. */
+export const GRAVITY_REF_SPAN_G = 0.06;
 /** A gap between raw samples longer than this (s), or a non-increasing timestamp, re-seeds gravity from the accelerometer. */
 export const GRAVITY_RESET_GAP_S = 1;
 

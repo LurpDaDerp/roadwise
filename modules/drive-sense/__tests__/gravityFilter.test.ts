@@ -36,7 +36,7 @@ test('Android accelerometer values convert to the reference sign', () => {
 test('the first sample seeds gravity: g = a, ua = 0', () => {
   const { imu, state } = gravityFilter([at(0, [0.1, -0.9, -0.4], [0.2, 0, 0])], initialGravityState());
   expect(imu[0]).toEqual({ t: T0, ua: [0, 0, 0], g: [0.1, -0.9, -0.4], w: [0.2, 0, 0] });
-  expect(state).toEqual({ g: [0.1, -0.9, -0.4], t: T0, mags: [norm([0.1, -0.9, -0.4])] });
+  expect(state).toEqual({ g: [0.1, -0.9, -0.4], t: T0, mags: [norm([0.1, -0.9, -0.4])], ref: 1 });
 });
 
 test('at rest with a steady accelerometer, gravity stays put and ua is 0', () => {
@@ -80,6 +80,25 @@ test(`the gate reads the mean |a| of the last ${GRAVITY_GATE_SAMPLES} samples, n
   expect(one.imu[3]!.g).not.toEqual(g0); // corrected toward the spike
   const two = gravityFilter([at(1, g0), at(2, g0), at(3, spike), at(4, spike)], state);
   expect(two.imu[3]!.g).toEqual(two.imu[2]!.g); // gated: the gyro alone (w = 0) carries g
+});
+
+test.each([1.04, 0.96])('a phone that reads %s g at rest is corrected again once its own rest reading is learned', (k) => {
+  // gravity seeded 0.1 rad off and a still phone: against a fixed 1 g the gate would never open
+  const rest: Vec3 = [0, 0, -k];
+  const input = [at(0, [0, -k * Math.sin(0.1), -k * Math.cos(0.1)]), ...Array.from({ length: 25 * 120 }, (_, i) => at(i + 1, rest))];
+  const { imu, state } = gravityFilter(input, initialGravityState());
+  expect(angle(imu[25]!.g, rest)).toBeCloseTo(0.1, 6);
+  expect(angle(imu.at(-1)!.g, rest)).toBeLessThan(0.001);
+  // a long 0.3 g brake after it still closes the gate: gravity does not move
+  const braked = gravityFilter(Array.from({ length: 150 }, (_, i) => at(3001 + i, [0, 0.3 * k, -k])), state);
+  expect(angle(braked.imu.at(-1)!.g, rest)).toBeLessThan(0.01);
+});
+
+test('the rest reading is kept across a re-seed and never leaves 0.94 to 1.06 g', () => {
+  const far = gravityFilter(Array.from({ length: 25 * 300 }, (_, i) => at(i, [0, 0, -1.2])), initialGravityState());
+  expect(far.state.ref).toBe(1.06);
+  const gap = gravityFilter([{ t: T0 + 400_000, a: [0, 0, -1], w: [0, 0, 0] }], far.state);
+  expect(gap.state.ref).toBe(1.06);
 });
 
 test(`the accelerometer is ignored while |‖a‖ − 1| > GRAVITY_GATE_G (${GRAVITY_GATE_G} g)`, () => {

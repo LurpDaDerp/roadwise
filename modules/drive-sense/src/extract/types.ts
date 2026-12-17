@@ -44,6 +44,8 @@ export interface GravityState {
   t: number | null;
   /** |a| of the last ≤ GRAVITY_GATE_SAMPLES − 1 samples, oldest first, for the smoothed gate */
   mags: number[];
+  /** what this phone's accelerometer reads at rest, g: the slow mean of |a| the gate compares with */
+  ref: number;
 }
 
 /** One GNSS fix as the platform delivered it (unknowns as negative numbers). */

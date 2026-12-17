@@ -8,8 +8,8 @@ data class ImuSample(val t: Double, val ua: Vec3, val g: Vec3, val w: Vec3)
 /** One raw sample in the reference sign convention: `a` includes gravity, in g (face-up ≈ [0, 0, −1]). */
 data class RawImuSample(val t: Double, val a: Vec3, val w: Vec3)
 
-/** The gravity filter's carry-over between batches (`mags`: |a| of the last ≤ GRAVITY_GATE_SAMPLES − 1 samples, oldest first). */
-data class GravityState(val g: Vec3?, val t: Double?, val mags: List<Double>)
+/** The gravity filter's carry-over between batches (`mags`: |a| of the last ≤ GRAVITY_GATE_SAMPLES − 1 samples, oldest first; `ref`: what this phone's accelerometer reads at rest, the slow mean of |a|). */
+data class GravityState(val g: Vec3?, val t: Double?, val mags: List<Double>, val ref: Double)
 
 /**
  * One GNSS fix as delivered (unknowns as negative numbers), `t` in epoch ms. `mock` (v3, plan §6):

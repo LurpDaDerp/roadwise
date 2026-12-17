@@ -15,6 +15,10 @@ import kotlin.math.abs
  * at 40 000 µs with 1 s of FIFO batching, so the sensor hub buffers samples and the CPU wakes about
  * once a second rather than 50 times. Registered only while capturing at `full` rate.
  *
+ * The requested period is only a hint: many phones deliver 50 Hz or more, above all while a
+ * navigation app asks for a faster rate. Each sensor is therefore thinned to 25–31 Hz as it arrives
+ * ([SampleThinner]), since the smoothing, the lift stage and the pairing buffers count samples.
+ *
  * Each accelerometer sample is paired with the gyroscope sample nearest in time (sensor stamps,
  * within [PAIR_MAX_GAP_MS]), converted through the capture's [ClockAnchor], converted to the
  * reference sign with [androidAccelToReference], and run through [GravityFilter] (state carried) —
@@ -62,6 +66,11 @@ class SensorSource(
   private val accelerometer: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
   private val gyroscope: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
 
+  /** The gyroscope delivers: false without one, and where Android refused to register it. */
+  private var gyroOn = false
+  private val accelThinner = SampleThinner()
+  private val gyroThinner = SampleThinner()
+
   private val pendingAccel = ArrayList<Timed>()
   private val gyro = ArrayList<Timed>()
   private var gravity = GravityFilter.initialState()
@@ -85,9 +94,11 @@ class SensorSource(
     gravity = GravityFilter.initialState()
     pendingAccel.clear()
     gyro.clear()
+    accelThinner.reset()
+    gyroThinner.reset()
     try {
       sm.registerListener(this, accel, SAMPLING_PERIOD_US, MAX_REPORT_LATENCY_US, handler)
-      gyroscope?.let { sm.registerListener(this, it, SAMPLING_PERIOD_US, MAX_REPORT_LATENCY_US, handler) }
+      gyroOn = gyroscope?.let { sm.registerListener(this, it, SAMPLING_PERIOD_US, MAX_REPORT_LATENCY_US, handler) } ?: false
     } catch (_: Exception) {
       stop()
       return false
@@ -111,8 +122,15 @@ class SensorSource(
 
   override fun onSensorChanged(event: SensorEvent) {
     if (!running || event.values.size < 3) return
+    val clockMs = event.timestamp / 1e6
+    val thinner = when (event.sensor.type) {
+      Sensor.TYPE_ACCELEROMETER -> accelThinner
+      Sensor.TYPE_GYROSCOPE -> gyroThinner
+      else -> return
+    }
+    if (!thinner.keep(clockMs)) return
     val sample = Timed(
-      clockMs = event.timestamp / 1e6,
+      clockMs = clockMs,
       arrivalClockMs = SystemClock.elapsedRealtimeNanos() / 1e6,
       x = event.values[0].toDouble(),
       y = event.values[1].toDouble(),
@@ -140,7 +158,7 @@ class SensorSource(
     val iter = pendingAccel.iterator()
     while (iter.hasNext()) {
       val s = iter.next()
-      val ready = gyroscope == null ||
+      val ready = !gyroOn ||
         (latestGyro != null && latestGyro >= s.clockMs) ||
         nowArrivalMs - s.arrivalClockMs > PAIR_WAIT_ARRIVAL_MS
       if (!ready) break
@@ -155,7 +173,7 @@ class SensorSource(
   private fun emitOne(s: Timed, a: ClockAnchor) {
     val w = partner(s.clockMs)
     if (w == null) {
-      if (gyroscope != null) unpaired++
+      if (gyroOn) unpaired++
     }
     // Arrival on the capture's anchored boot clock, so a wall-clock step cannot trip the fallback.
     val converted = TimeBase.toEpochMs(s.clockMs, a, TimeBase.anchoredNow(a, s.arrivalClockMs))
